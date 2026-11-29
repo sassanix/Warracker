@@ -402,3 +402,126 @@ def test_i18n_js_guards_missing_keys_and_status_details_has_no_dead_data_i18n():
     status_js = (FRONTEND / "status.js").read_text(encoding="utf-8")
     assert '<strong data-i18n=' not in status_js
 
+
+def test_dynamic_i18n_fields_are_not_overwritten_back_to_loading():
+    """Populating dynamic fields before i18n finishes must not revert them to Loading..."""
+    settings_js = (FRONTEND / "settings-new.js").read_text(encoding="utf-8")
+    assert "function setDynamicText(element, text)" in settings_js
+    assert "element.removeAttribute('data-i18n');" in settings_js
+    assert "setDynamicText(userNameDisplay, displayName);" in settings_js
+    assert "setDynamicText(userEmailDisplay, currentUser.email || 'N/A');" in settings_js
+    assert "setDynamicText(userEmailDisplay, userData.email || 'N/A');" in settings_js
+    assert "setDynamicText(appriseStatusBadge, 'Active');" in settings_js
+
+    auth_redirect = (FRONTEND / "auth-redirect.html").read_text(encoding="utf-8")
+    assert "function setStatusMessage(el, text)" in auth_redirect
+    assert "el.removeAttribute('data-i18n');" in auth_redirect
+
+    status_js = (FRONTEND / "status.js").read_text(encoding="utf-8")
+    show_err_start = status_js.index("function showError(")
+    show_err_end = status_js.index("function hideError(")
+    assert "errorMessage.removeAttribute('data-i18n');" in status_js[show_err_start:show_err_end]
+
+    vc_js = (FRONTEND / "version-checker.js").read_text(encoding="utf-8")
+    assert "updateStatus.removeAttribute('data-i18n');" in vc_js
+    assert "versionDisplay.removeAttribute('data-i18n');" in vc_js
+
+    i18n_js = (FRONTEND / "js" / "i18n.js").read_text(encoding="utf-8")
+    tp_start = i18n_js.index("function translatePage()")
+    tp_end = i18n_js.index("function updateDynamicTitles()")
+    tp_body = i18n_js[tp_start:tp_end]
+    assert tp_body.index("document.querySelectorAll('[data-i18n]')") < tp_body.index("updateDynamicTitles();")
+
+    node = shutil.which("node")
+    if node is None:
+        return
+
+    # Execute actual setDynamicText + i18n.js translatePage() in Node to prove
+    # late i18n initialization cannot overwrite loaded profile fields or global title.
+    script = """
+    const fs = require('fs');
+    const vm = require('vm');
+
+    function makeEl(id, tag, attrs, text) {
+      const a = Object.assign({}, attrs);
+      return {
+        id,
+        tagName: tag,
+        textContent: text,
+        innerHTML: text,
+        getAttribute: (k) => (k in a ? a[k] : null),
+        hasAttribute: (k) => (k in a),
+        setAttribute: (k, v) => { a[k] = v; },
+        removeAttribute: (k) => { delete a[k]; },
+      };
+    }
+
+    const nameEl = makeEl('currentUserNameDisplay', 'SPAN', { 'data-i18n': 'settings.loading' }, 'Loading...');
+    const emailEl = makeEl('currentUserEmailDisplay', 'SPAN', { 'data-i18n': 'settings.loading' }, 'Loading...');
+    const labelEl = makeEl('profileLabel', 'STRONG', { 'data-i18n': 'settings.current_user' }, 'Editing Profile for:');
+    const panelTitle = makeEl('warrantiesPanelTitle', 'H2', { 'data-i18n': 'warranties.title' }, 'Your Warranties');
+    const allEls = [nameEl, emailEl, labelEl, panelTitle];
+
+    const settingsSrc = fs.readFileSync('./frontend/settings-new.js', 'utf8');
+    const fnMatch = settingsSrc.match(/function setDynamicText\\(element, text\\) \\{[\\s\\S]*?\\n\\}/);
+    if (!fnMatch) throw new Error('setDynamicText not found');
+
+    const i18nSrc = fs.readFileSync('./frontend/js/i18n.js', 'utf8');
+    const sandbox = {
+      console,
+      window: {},
+      isGlobalView: true,
+      updateWarrantiesPanelTitle: (isGlobal) => {
+        panelTitle.textContent = isGlobal ? "All Users' Warranties" : 'Your Warranties';
+      },
+      document: {
+        readyState: 'loading',
+        addEventListener: () => {},
+        querySelectorAll: (sel) => {
+          const m = sel.match(/^\\[(data-i18n(?:-[a-z]+)?)\\]$/);
+          if (!m) return [];
+          return allEls.filter((el) => el.hasAttribute(m[1]));
+        },
+      },
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(fnMatch[0], sandbox);
+    vm.runInContext(i18nSrc, sandbox);
+
+    // Simulate loadUserData populating profile BEFORE i18n finishes fetching translations
+    sandbox.setDynamicText(nameEl, 'Ada Lovelace');
+    sandbox.setDynamicText(emailEl, 'ada@example.com');
+
+    // Now i18n finishes and translates the page
+    const dict = {
+      'settings.loading': 'Loading...',
+      'settings.current_user': 'Modifier le profil pour :',
+      'warranties.title': 'Your Warranties',
+    };
+    sandbox.i18n.t = (k) => dict[k] || k;
+    sandbox.translatePage();
+
+    if (nameEl.textContent !== 'Ada Lovelace') {
+      throw new Error('nameEl was clobbered to: ' + nameEl.textContent);
+    }
+    if (emailEl.textContent !== 'ada@example.com') {
+      throw new Error('emailEl was clobbered to: ' + emailEl.textContent);
+    }
+    if (labelEl.textContent !== 'Modifier le profil pour :') {
+      throw new Error('static label was not translated: ' + labelEl.textContent);
+    }
+    if (panelTitle.textContent !== "All Users' Warranties") {
+      throw new Error('global panel title was clobbered to: ' + panelTitle.textContent);
+    }
+    """
+    result = subprocess.run(
+        [node, "-e", script],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, f"Node test failed:\n{result.stdout}\n{result.stderr}"
+
+

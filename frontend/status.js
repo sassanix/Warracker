@@ -101,7 +101,10 @@
     }
 
     function showError(message, details = '') {
-        if (errorMessage) errorMessage.textContent = message;
+        if (errorMessage) {
+            errorMessage.removeAttribute('data-i18n');
+            errorMessage.textContent = message;
+        }
         if (errorDetails) errorDetails.textContent = details;
         if (errorContainer) errorContainer.style.display = 'block';
         if (dashboardContent) dashboardContent.style.display = 'none';

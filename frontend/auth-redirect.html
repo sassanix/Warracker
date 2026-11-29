@@ -11,7 +11,7 @@
     <script src="js/lib/i18nextHttpBackend.min.js?v=20250119001"></script>
     <script src="js/lib/i18nextBrowserLanguageDetector.min.js?v=20250119001"></script>
     <!-- i18n Configuration -->
-    <script src="js/i18n.js?v=20261127001"></script>
+    <script src="js/i18n.js?v=20261129001"></script>
     <style>
         body {
             display: flex;
@@ -61,13 +61,19 @@
             return fallback;
         }
 
+        function setStatusMessage(el, text) {
+            if (!el) return;
+            el.removeAttribute('data-i18n');
+            el.textContent = text;
+        }
+
         async function fetchUserInfoAndRedirect(token, isNewUser) {
             const statusMessage = document.getElementById('statusMessage');
             const errorMessageEl = document.getElementById('errorMessage');
             const loginLink = document.getElementById('loginLink');
             
             try {
-                statusMessage.textContent = tAuth('auth.fetching_user_info', 'Fetching user information...');
+                setStatusMessage(statusMessage, tAuth('auth.fetching_user_info', 'Fetching user information...'));
                 
                 // Fetch user info using the token
                 const response = await fetch('/api/auth/validate-token', {
@@ -82,9 +88,9 @@
                         
                         // Update status message
                         if (isNewUser) {
-                            statusMessage.textContent = tAuth('auth.account_created_redirecting', 'Account created successfully! Redirecting...');
+                            setStatusMessage(statusMessage, tAuth('auth.account_created_redirecting', 'Account created successfully! Redirecting...'));
                         } else {
-                            statusMessage.textContent = tAuth('auth.login_success_redirecting', 'Login successful! Redirecting...');
+                            setStatusMessage(statusMessage, tAuth('auth.login_success_redirecting', 'Login successful! Redirecting...'));
                         }
                         
                         // Redirect to the main application page
@@ -104,7 +110,7 @@
                 localStorage.removeItem('auth_token');
                 localStorage.removeItem('user_info');
                 
-                statusMessage.textContent = tAuth('auth.sso_login_failed', 'SSO Login Failed');
+                setStatusMessage(statusMessage, tAuth('auth.sso_login_failed', 'SSO Login Failed'));
                 errorMessageEl.textContent = tAuth('auth.sso_fetch_user_failed', 'Failed to fetch user information. Please try logging in again.');
                 errorMessageEl.style.display = 'block';
                 loginLink.style.display = 'inline';
@@ -158,7 +164,7 @@
                         message = tAuth('auth.sso_err_internal', 'An internal server error occurred during SSO login. Please try again later.');
                         break;
                 }
-                statusMessage.textContent = tAuth('auth.sso_login_failed', 'SSO Login Failed');
+                setStatusMessage(statusMessage, tAuth('auth.sso_login_failed', 'SSO Login Failed'));
                 errorMessageEl.textContent = message;
                 errorMessageEl.style.display = 'block';
                 loginLink.style.display = 'inline';
@@ -166,7 +172,7 @@
                 // AUTH-03: exchange the single-use code for the JWT over
                 // POST. The token never appears in the URL, so it cannot
                 // persist in browser history.
-                statusMessage.textContent = tAuth('auth.exchanging_login_code', 'Exchanging login code...');
+                setStatusMessage(statusMessage, tAuth('auth.exchanging_login_code', 'Exchanging login code...'));
                 try {
                     const exchange = await fetch('/api/auth/oidc-exchange', {
                         method: 'POST',
@@ -188,14 +194,14 @@
                     fetchUserInfoAndRedirect(token, newUser === 'true');
                 } catch (error) {
                     console.error('Error exchanging login code:', error);
-                    statusMessage.textContent = tAuth('auth.sso_login_failed', 'SSO Login Failed');
+                    setStatusMessage(statusMessage, tAuth('auth.sso_login_failed', 'SSO Login Failed'));
                     errorMessageEl.textContent = tAuth('auth.sso_code_expired', 'The login code expired or was already used. Please try logging in again.');
                     errorMessageEl.style.display = 'block';
                     loginLink.style.display = 'inline';
                 }
             } else {
                 // No code and no error, unexpected state, redirect to login
-                statusMessage.textContent = tAuth('auth.redirecting_to_login', 'Redirecting to login...');
+                setStatusMessage(statusMessage, tAuth('auth.redirecting_to_login', 'Redirecting to login...'));
                 setTimeout(() => {
                     window.location.href = 'login.html';
                 }, 1000);

@@ -302,9 +302,6 @@ function translatePage() {
     console.log('Starting page translation...');
     let translatedCount = 0;
     
-    // Update dynamic titles that are set by JavaScript
-    updateDynamicTitles();
-    
     // Translate elements with data-i18n attribute
     document.querySelectorAll('[data-i18n]').forEach(element => {
         const raw = element.getAttribute('data-i18n');
@@ -370,6 +367,10 @@ function translatePage() {
             translatedCount++;
         }
     });
+
+    // Update dynamic titles that are set by JavaScript after static data-i18n
+    // attributes have been translated so Global View titles are preserved.
+    updateDynamicTitles();
     
     console.log(`Page translation completed. Translated ${translatedCount} elements.`);
     
