@@ -15,6 +15,72 @@ function tNotes(key, fallback) {
 	return fallback;
 }
 
+const NOTES_SORT_STORAGE_KEY = 'teamNotesSortOrder';
+
+function normalizeSortOrder(value) {
+	return value === 'oldest' || value === 'asc' ? 'oldest' : 'newest';
+}
+
+function getPreferencePrefix() {
+	try {
+		if (typeof window !== 'undefined' && typeof window.getPreferenceKeyPrefix === 'function') {
+			return window.getPreferenceKeyPrefix();
+		}
+	} catch (_) {}
+	return 'user_';
+}
+
+function loadSavedSortOrder() {
+	try {
+		const saved = localStorage.getItem(`${getPreferencePrefix()}${NOTES_SORT_STORAGE_KEY}`);
+		return normalizeSortOrder(saved);
+	} catch (_) {
+		return 'newest';
+	}
+}
+
+function saveSortOrder(sortOrder) {
+	try {
+		localStorage.setItem(`${getPreferencePrefix()}${NOTES_SORT_STORAGE_KEY}`, normalizeSortOrder(sortOrder));
+	} catch (_) {}
+}
+
+function parseEntryTimestamp(entry) {
+	if (!entry || !entry.created_at) return null;
+	const ts = Date.parse(entry.created_at);
+	return Number.isFinite(ts) ? ts : null;
+}
+
+export function sortNoteEntries(entries, sortOrder = 'newest') {
+	if (!Array.isArray(entries)) return [];
+	const ascending = normalizeSortOrder(sortOrder) === 'oldest';
+	return [...entries].sort((a, b) => {
+		const tsA = parseEntryTimestamp(a);
+		const tsB = parseEntryTimestamp(b);
+		if (tsA !== null && tsB !== null && tsA !== tsB) {
+			return ascending ? tsA - tsB : tsB - tsA;
+		}
+		if (tsA === null && tsB !== null) return 1;
+		if (tsA !== null && tsB === null) return -1;
+		const idA = Number(a?.id) || 0;
+		const idB = Number(b?.id) || 0;
+		return ascending ? idA - idB : idB - idA;
+	});
+}
+
+function buildThreadHeaderHtml() {
+	return `
+		<span id="notesThreadTitle" class="notes-thread-title" data-i18n="warranties.team_notes">${tNotes('warranties.team_notes', 'Team Notes')}</span>
+		<div class="notes-sort-control">
+			<label for="notesSortSelect" id="notesSortLabel" class="notes-sort-label" data-i18n="filters.sort_by">${tNotes('filters.sort_by', 'Sort By')}</label>
+			<select id="notesSortSelect" class="notes-sort-select">
+				<option value="newest" data-i18n="warranties.notes_sort_newest">${tNotes('warranties.notes_sort_newest', 'Newest first')}</option>
+				<option value="oldest" data-i18n="warranties.notes_sort_oldest">${tNotes('warranties.notes_sort_oldest', 'Oldest first')}</option>
+			</select>
+		</div>
+	`;
+}
+
 function buildDefaultModalHtml() {
 	return `
 	<div class="modal" style="max-width: 500px;">
@@ -25,7 +91,8 @@ function buildDefaultModalHtml() {
 		<div class="modal-body">
 			<div id="notesModalContent" style="white-space: pre-line;"></div>
 			<textarea id="notesModalTextarea" style="display:none;width:100%;min-height:100px;"></textarea>
-			<div id="notesThread" style="margin-top: 12px;"></div>
+			<div id="notesThreadHeader" class="notes-thread-header" style="display:none;">${buildThreadHeaderHtml()}</div>
+			<div id="notesThread" style="margin-top: 8px;"></div>
 			<div id="notesAddBox" style="margin-top: 12px;">
 				<textarea id="notesAddTextarea" data-i18n-placeholder="warranties.team_note_placeholder" placeholder="${tNotes('warranties.team_note_placeholder', 'Add a note for the team...')}" style="width:100%;min-height:60px;"></textarea>
 				<button class="btn btn-primary" id="addNoteEntryBtn" data-i18n="actions.add_note" style="margin-top: 6px;">${tNotes('actions.add_note', 'Add Note')}</button>
@@ -44,6 +111,8 @@ function buildDefaultModalHtml() {
 const state = {
 	warrantyId: null,
 	warranty: null,
+	entries: [],
+	sortOrder: 'newest',
 };
 
 let dom = null;
@@ -70,6 +139,18 @@ function canEditWarranty(warranty) {
 	return Boolean(currentUser.is_admin) || Number(warranty.user_id) === Number(currentUser.id);
 }
 
+function ensureThreadHeader(modal) {
+	if (!modal || modal.querySelector('#notesThreadHeader')) return;
+	const threadEl = modal.querySelector('#notesThread');
+	if (!threadEl || !threadEl.parentNode) return;
+	const header = document.createElement('div');
+	header.id = 'notesThreadHeader';
+	header.className = 'notes-thread-header';
+	header.style.display = 'none';
+	header.innerHTML = buildThreadHeaderHtml();
+	threadEl.parentNode.insertBefore(header, threadEl);
+}
+
 function ensureModal() {
 	let modal = document.getElementById('notesModal');
 	if (!modal) {
@@ -78,6 +159,8 @@ function ensureModal() {
 		modal.className = 'modal-backdrop';
 		modal.innerHTML = buildDefaultModalHtml();
 		document.body.appendChild(modal);
+	} else {
+		ensureThreadHeader(modal);
 	}
 	refreshDomRefs();
 	bindEvents();
@@ -89,6 +172,10 @@ function refreshDomRefs() {
 		modal: document.getElementById('notesModal'),
 		content: document.getElementById('notesModalContent'),
 		textarea: document.getElementById('notesModalTextarea'),
+		threadHeader: document.getElementById('notesThreadHeader'),
+		threadTitle: document.getElementById('notesThreadTitle'),
+		sortLabel: document.getElementById('notesSortLabel'),
+		sortSelect: document.getElementById('notesSortSelect'),
 		thread: document.getElementById('notesThread'),
 		addTextarea: document.getElementById('notesAddTextarea'),
 		addBtn: document.getElementById('addNoteEntryBtn'),
@@ -100,8 +187,20 @@ function refreshDomRefs() {
 	};
 }
 
+function handleSortChange() {
+	if (!dom?.sortSelect) return;
+	state.sortOrder = normalizeSortOrder(dom.sortSelect.value);
+	saveSortOrder(state.sortOrder);
+	renderNoteEntries(state.entries);
+}
+
 function bindEvents() {
-	if (!dom || dom.modal?._notesBound) return;
+	if (!dom) return;
+	if (dom.sortSelect && !dom.sortSelect._notesSortBound) {
+		dom.sortSelect.addEventListener('change', handleSortChange);
+		dom.sortSelect._notesSortBound = true;
+	}
+	if (dom.modal?._notesBound) return;
 	dom.closeBtn?.addEventListener('click', hideModal);
 	dom.editBtn?.addEventListener('click', enterEditMode);
 	dom.saveBtn?.addEventListener('click', saveNotes);
@@ -320,8 +419,14 @@ function canDeleteNoteEntry(entry) {
 function renderNoteEntries(entries) {
 	if (!dom || !dom.thread) return;
 	dom.thread.innerHTML = '';
-	if (!entries || entries.length === 0) return;
-	for (const entry of entries) {
+	if (!Array.isArray(entries) || entries.length === 0) {
+		if (dom.threadHeader) dom.threadHeader.style.display = 'none';
+		return;
+	}
+	if (dom.threadHeader) dom.threadHeader.style.display = '';
+	if (dom.sortSelect) dom.sortSelect.value = state.sortOrder;
+	const sortedEntries = sortNoteEntries(entries, state.sortOrder);
+	for (const entry of sortedEntries) {
 		const row = document.createElement('div');
 		row.className = 'note-entry';
 		const content = document.createElement('div');
@@ -367,8 +472,9 @@ async function loadNoteEntries() {
 		if (!response.ok) return;
 		const entries = await response.json();
 		if (requestToken !== noteEntriesRequestToken || state.warrantyId !== requestedWarrantyId) return;
-		renderNoteEntries(entries);
-		updateStoreNoteEntryCount(Array.isArray(entries) ? entries.length : 0);
+		state.entries = Array.isArray(entries) ? entries : [];
+		renderNoteEntries(state.entries);
+		updateStoreNoteEntryCount(state.entries.length);
 	} catch (error) {
 		console.error('[notes] Failed to load note entries', error);
 	}
@@ -438,10 +544,21 @@ export function showNotesModal(notes, warrantyOrId = null) {
 	}
 	state.warrantyId = warranty?.id || (typeof warrantyOrId === 'number' ? warrantyOrId : null);
 	state.warranty = warranty || null;
+	state.entries = [];
+	state.sortOrder = loadSavedSortOrder();
 	const contentText = typeof notes === 'string' ? notes : warranty?.notes || '';
 	if (!refs.modal) return;
 	const titleEl = refs.modal.querySelector('.modal-title');
 	if (titleEl) titleEl.textContent = tNotes('warranties.notes_title', 'Warranty Notes');
+	if (refs.threadTitle) refs.threadTitle.textContent = tNotes('warranties.team_notes', 'Team Notes');
+	if (refs.sortLabel) refs.sortLabel.textContent = tNotes('filters.sort_by', 'Sort By');
+	if (refs.sortSelect) {
+		const newestOpt = refs.sortSelect.querySelector('option[value="newest"]');
+		const oldestOpt = refs.sortSelect.querySelector('option[value="oldest"]');
+		if (newestOpt) newestOpt.textContent = tNotes('warranties.notes_sort_newest', 'Newest first');
+		if (oldestOpt) oldestOpt.textContent = tNotes('warranties.notes_sort_oldest', 'Oldest first');
+		refs.sortSelect.value = state.sortOrder;
+	}
 	if (refs.addTextarea) refs.addTextarea.placeholder = tNotes('warranties.team_note_placeholder', 'Add a note for the team...');
 	if (refs.addBtn) refs.addBtn.textContent = tNotes('actions.add_note', 'Add Note');
 	if (refs.editBtn) refs.editBtn.textContent = tNotes('actions.edit_notes', 'Edit Notes');
@@ -450,6 +567,7 @@ export function showNotesModal(notes, warrantyOrId = null) {
 	if (refs.cancelBtn) refs.cancelBtn.textContent = tNotes('actions.cancel', 'Cancel');
 	refs.content.textContent = contentText || '';
 	refs.textarea.value = contentText || '';
+	if (refs.threadHeader) refs.threadHeader.style.display = 'none';
 	if (refs.thread) refs.thread.innerHTML = '';
 	if (refs.editWarrantyBtn) {
 		const canEdit = canEditWarranty(warranty);
@@ -488,5 +606,6 @@ if (typeof window !== 'undefined') {
 	window.components.notes = {
 		init,
 		showNotesModal,
+		sortNoteEntries,
 	};
 }

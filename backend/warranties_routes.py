@@ -3299,7 +3299,11 @@ def _note_entry_dict(row):
 @warranties_bp.route('/warranties/<int:warranty_id>/notes', methods=['GET'])
 @token_required
 def get_warranty_note_entries(warranty_id):
-    """List the team note entries on a warranty, oldest first.
+    """List the team note entries on a warranty, newest first by default.
+
+    Accepts an optional ``sort`` query parameter (``newest``/``desc`` or
+    ``oldest``/``asc``); omitted or unrecognized values default to newest
+    first.
 
     Viewable by anyone who may view the warranty: the owner, an admin,
     or any authenticated user when global view allows it.
@@ -3309,17 +3313,28 @@ def get_warranty_note_entries(warranty_id):
     try:
         user_id = request.user['id']
         is_admin = request.user.get('is_admin', False)
+        sort_param = (request.args.get('sort') or 'newest').strip().lower()
         conn = get_db_connection()
         cur = conn.cursor()
         if not _warranty_viewable_by(cur, warranty_id, user_id, is_admin):
             return jsonify({'error': 'Warranty not found'}), 404
-        cur.execute("""
-            SELECT e.id, e.warranty_id, e.user_id, u.username, e.note_text, e.created_at
-            FROM warranty_note_entries e
-            JOIN users u ON e.user_id = u.id
-            WHERE e.warranty_id = %s
-            ORDER BY e.created_at ASC, e.id ASC
-        """, (warranty_id,))
+        if sort_param in ('oldest', 'asc'):
+            query = """
+                SELECT e.id, e.warranty_id, e.user_id, u.username, e.note_text, e.created_at
+                FROM warranty_note_entries e
+                JOIN users u ON e.user_id = u.id
+                WHERE e.warranty_id = %s
+                ORDER BY e.created_at ASC, e.id ASC
+            """
+        else:
+            query = """
+                SELECT e.id, e.warranty_id, e.user_id, u.username, e.note_text, e.created_at
+                FROM warranty_note_entries e
+                JOIN users u ON e.user_id = u.id
+                WHERE e.warranty_id = %s
+                ORDER BY e.created_at DESC, e.id DESC
+            """
+        cur.execute(query, (warranty_id,))
         return jsonify([_note_entry_dict(row) for row in cur.fetchall()]), 200
     except Exception as e:
         logger.error(f"Error getting note entries: {e}")

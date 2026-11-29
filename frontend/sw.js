@@ -1,4 +1,4 @@
-const CACHE_NAME = 'warracker-cache-v20261129001';
+const CACHE_NAME = 'warracker-cache-v20261129002';
 const urlsToCache = [
   // HTML pages
   './',
@@ -13,13 +13,13 @@ const urlsToCache = [
   './auth-redirect.html',
 
   // Stylesheets (versioned)
-  './style.css?v=20261127001',
+  './style.css?v=20261129002',
   './settings-styles.css?v=20261127001',
   './header-fix.css?v=20250119001',
   './mobile-header.css?v=20261127001',
 
   // JavaScript (versioned)
-  './script.js?v=20261127001',
+  './script.js?v=20261129002',
   './auth.js?v=20250119001',
   './settings-new.js?v=20261129001',
   './status.js?v=20261129001',

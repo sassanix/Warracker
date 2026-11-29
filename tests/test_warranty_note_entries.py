@@ -86,8 +86,11 @@ def _add(client, scenario, headers, text):
     )
 
 
-def _list(client, scenario, headers):
-    return client.get(f"/api/warranties/{scenario.wid}/notes", headers=headers)
+def _list(client, scenario, headers, sort=None):
+    url = f"/api/warranties/{scenario.wid}/notes"
+    if sort is not None:
+        url = f"{url}?sort={sort}"
+    return client.get(url, headers=headers)
 
 
 def test_owner_adds_entry(client, scenario, _global_view):
@@ -126,7 +129,7 @@ def test_viewer_add_forbidden_admin_only(client, scenario, _global_view):
     assert r.status_code == 404
 
 
-def test_list_entries_oldest_first(client, scenario, _global_view):
+def test_list_entries_newest_first_by_default(client, scenario, _global_view):
     _global_view("true", "false")
     first = _add(client, scenario, scenario.owner["headers"], "list first").get_json()
     second = _add(client, scenario, scenario.viewer["headers"], "list second").get_json()
@@ -134,11 +137,63 @@ def test_list_entries_oldest_first(client, scenario, _global_view):
     assert r.status_code == 200, r.get_data(as_text=True)
     entries = r.get_json()
     ids = [e["id"] for e in entries]
-    assert ids.index(first["id"]) < ids.index(second["id"])
+    assert ids.index(second["id"]) < ids.index(first["id"])
     by_id = {e["id"]: e for e in entries}
     assert by_id[first["id"]]["username"] == scenario.owner["username"]
     assert by_id[second["id"]]["text"] == "list second"
     assert by_id[second["id"]]["created_at"]
+
+
+def test_list_entries_sort_by_date_posted_and_query_param(
+    client, user_factory, warranty_factory, db_connection, _global_view
+):
+    _global_view("true", "false")
+    owner = user_factory()
+    created = warranty_factory(owner["headers"], product_name="SortNotesWidget")
+    assert created.status_code == 201, created.get_data(as_text=True)
+    wid = created.get_json()["id"]
+
+    # Insert three notes and assign explicit created_at dates whose order
+    # intentionally differs from insertion id order to verify date-based sorting.
+    e_mid = client.post(
+        f"/api/warranties/{wid}/notes", json={"text": "middle"}, headers=owner["headers"]
+    ).get_json()
+    e_new = client.post(
+        f"/api/warranties/{wid}/notes", json={"text": "newest"}, headers=owner["headers"]
+    ).get_json()
+    e_old = client.post(
+        f"/api/warranties/{wid}/notes", json={"text": "oldest"}, headers=owner["headers"]
+    ).get_json()
+
+    with db_connection.cursor() as cur:
+        cur.execute(
+            "UPDATE warranty_note_entries SET created_at = %s WHERE id = %s",
+            ("2026-01-10T12:00:00+00:00", e_old["id"]),
+        )
+        cur.execute(
+            "UPDATE warranty_note_entries SET created_at = %s WHERE id = %s",
+            ("2026-01-15T12:00:00+00:00", e_mid["id"]),
+        )
+        cur.execute(
+            "UPDATE warranty_note_entries SET created_at = %s WHERE id = %s",
+            ("2026-01-20T12:00:00+00:00", e_new["id"]),
+        )
+    db_connection.commit()
+
+    newest_expected = [e_new["id"], e_mid["id"], e_old["id"]]
+    oldest_expected = [e_old["id"], e_mid["id"], e_new["id"]]
+
+    # Default, explicit newest/desc, and unrecognized values all return newest first.
+    for query in ("", "?sort=newest", "?sort=desc", "?sort=invalid"):
+        r = client.get(f"/api/warranties/{wid}/notes{query}", headers=owner["headers"])
+        assert r.status_code == 200, r.get_data(as_text=True)
+        assert [e["id"] for e in r.get_json()] == newest_expected
+
+    # Explicit oldest/asc return oldest first.
+    for query in ("?sort=oldest", "?sort=asc"):
+        r = client.get(f"/api/warranties/{wid}/notes{query}", headers=owner["headers"])
+        assert r.status_code == 200, r.get_data(as_text=True)
+        assert [e["id"] for e in r.get_json()] == oldest_expected
 
 
 def test_list_forbidden_global_view_off(client, scenario, _global_view):
