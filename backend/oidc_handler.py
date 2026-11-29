@@ -156,9 +156,23 @@ def oidc_login_route():
 
     # Prefer an explicitly configured public base URL so OIDC redirect_uri
     # cannot be influenced by spoofed Host/X-Forwarded-* headers (H-03).
-    # Falls back to url_for(..., _external=True) for zero-config installs.
-    configured_base = (os.environ.get('APP_BASE_URL') or os.environ.get('FRONTEND_URL') or '').strip()
-    if configured_base.startswith(('http://', 'https://')):
+    # Match oidc_callback_route's precedence (FRONTEND_URL then APP_BASE_URL)
+    # and prefer a non-localhost URL over a Compose default like localhost:8005
+    # so users who only override one variable don't hit redirect_uri_mismatch.
+    from urllib.parse import urlparse
+    candidates = [
+        val for val in (
+            (os.environ.get('FRONTEND_URL') or '').strip(),
+            (os.environ.get('APP_BASE_URL') or '').strip(),
+        )
+        if val.startswith(('http://', 'https://'))
+    ]
+    non_local = [
+        val for val in candidates
+        if (urlparse(val).hostname or '').lower() not in ('localhost', '127.0.0.1', '::1')
+    ]
+    configured_base = (non_local[0] if non_local else (candidates[0] if candidates else ''))
+    if configured_base:
         callback_path = url_for('oidc.oidc_callback_route', _external=False)
         redirect_uri = f"{configured_base.rstrip('/')}{callback_path}"
     else:
