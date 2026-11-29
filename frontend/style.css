@@ -1244,6 +1244,58 @@ input.invalid {
 }
 
 /* Team note entries in the notes modal */
+.notes-thread-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  margin-bottom: 4px;
+}
+
+.notes-thread-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.notes-sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.notes-sort-label {
+  font-size: 0.85rem;
+  color: var(--text-muted, var(--dark-gray, #666));
+  margin: 0;
+  white-space: nowrap;
+}
+
+.notes-sort-select {
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 0.85rem;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 6px;
+  background-color: var(--input-background, var(--card-bg));
+  color: var(--text-color);
+  cursor: pointer;
+}
+
+.notes-sort-select:focus {
+  outline: none;
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 2px rgba(var(--primary-rgb, 52, 152, 219), 0.2);
+}
+
+:root[data-theme="dark"] .notes-sort-select option {
+  background-color: var(--input-background);
+  color: var(--text-color);
+}
+
 .note-entry {
   display: flex;
   align-items: flex-start;

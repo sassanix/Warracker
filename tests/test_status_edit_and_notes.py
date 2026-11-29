@@ -17,7 +17,12 @@ Pins for the two fixes Sassan ordered before 1.0.7:
   same as the Edit Warranty button, because notes save through the
   same ownership-gated PUT.
 """
+import json
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -71,10 +76,12 @@ def test_warranty_list_stops_after_logout_before_second_fetch():
 
 def test_notes_modal_renders_team_entry_thread():
     """Team note entries (next release): the notes modal must carry the
-    thread container and add box, fetch entries when it opens, and
-    render each entry's author and time with textContent, never
-    interpolated into HTML."""
+    thread container, sort control, and add box, fetch entries when it
+    opens, and render each entry's author and time with textContent,
+    never interpolated into HTML."""
     notes = (REPO / "frontend" / "js" / "components" / "notes.js").read_text()
+    assert 'id="notesThreadHeader"' in notes
+    assert 'id="notesSortSelect"' in notes
     assert 'id="notesThread"' in notes
     assert 'id="notesAddTextarea"' in notes
     assert 'id="addNoteEntryBtn"' in notes
@@ -88,6 +95,8 @@ def test_notes_modal_renders_team_entry_thread():
     assert "btn-danger note-entry-delete" not in notes
     assert "refs.editBtn.disabled = !canEdit" in notes
     css = (REPO / "frontend" / "style.css").read_text()
+    assert ".notes-thread-header {" in css
+    assert ".notes-sort-select {" in css
     assert ".note-entry {" in css
     assert "display: flex;" in css
     assert ".note-entry-delete {" in css
@@ -95,8 +104,10 @@ def test_notes_modal_renders_team_entry_thread():
     assert "height: 40px;" in css
     # The live modal markup is the legacy one script.js injects at load
     # time; the module reuses it when it exists. It must carry the same
-    # thread and add-box elements, or the modal opens without them.
+    # sort header, thread, and add-box elements, or the modal opens without them.
     legacy = (REPO / "frontend" / "script.js").read_text()
+    assert 'id="notesThreadHeader"' in legacy
+    assert 'id="notesSortSelect"' in legacy
     assert 'id="notesThread"' in legacy
     assert 'id="notesAddTextarea"' in legacy
     assert 'id="addNoteEntryBtn"' in legacy
@@ -107,6 +118,8 @@ def test_note_entry_endpoints_exist():
     assert "'/warranties/<int:warranty_id>/notes', methods=['GET']" in routes
     assert "'/warranties/<int:warranty_id>/notes', methods=['POST']" in routes
     assert "'/warranties/<int:warranty_id>/notes/<int:entry_id>', methods=['DELETE']" in routes
+    assert "ORDER BY e.created_at DESC, e.id DESC" in routes
+    assert "ORDER BY e.created_at ASC, e.id ASC" in routes
 
 
 def test_notes_link_always_rendered_and_modal_guards_race_and_double_submit():
@@ -123,4 +136,164 @@ def test_notes_link_always_rendered_and_modal_guards_race_and_double_submit():
     assert "refs.thread.innerHTML = ''" in notes
     assert "noteEntriesRequestToken" in notes
     assert "dom.addBtn.disabled = true" in notes
+
+
+def test_team_notes_sorting_behavior_in_node():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+
+    notes_url = (REPO / "frontend" / "js" / "components" / "notes.js").as_uri()
+    script = f"""
+    const storage = new Map();
+    globalThis.localStorage = {{
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    }};
+    globalThis.window = {{
+      auth: {{ getToken: () => 'tok', getCurrentUser: () => ({{ id: 1, is_admin: false }}) }},
+      getPreferenceKeyPrefix: () => 'user_1_',
+    }};
+
+    function makeEl(tag, id = '') {{
+      const listeners = {{}};
+      const attrs = {{}};
+      const classes = new Set();
+      const el = {{
+        tagName: tag.toUpperCase(),
+        id,
+        className: '',
+        textContent: '',
+        value: '',
+        disabled: false,
+        title: '',
+        placeholder: '',
+        style: {{}},
+        children: [],
+        parentNode: null,
+        classList: {{
+          add: (c) => classes.add(c),
+          remove: (c) => classes.delete(c),
+          contains: (c) => classes.has(c),
+        }},
+        setAttribute: (k, v) => {{ attrs[k] = String(v); }},
+        removeAttribute: (k) => {{ delete attrs[k]; }},
+        getAttribute: (k) => attrs[k] ?? null,
+        addEventListener: (ev, fn) => {{
+          listeners[ev] = listeners[ev] || [];
+          listeners[ev].push(fn);
+        }},
+        dispatchEvent: (ev) => {{
+          for (const fn of listeners[ev.type] || []) fn(ev);
+        }},
+        appendChild: (child) => {{
+          child.parentNode = el;
+          el.children.push(child);
+          return child;
+        }},
+        insertBefore: (child, ref) => {{
+          child.parentNode = el;
+          const i = el.children.indexOf(ref);
+          if (i >= 0) el.children.splice(i, 0, child);
+          else el.children.push(child);
+          return child;
+        }},
+        focus: () => {{}},
+        querySelector: (sel) => {{
+          if (sel === '.modal-title') return byId.get('modalTitle') || null;
+          if (sel === '#notesThreadHeader') return byId.get('notesThreadHeader') || null;
+          if (sel === '#notesThread') return byId.get('notesThread') || null;
+          if (sel === 'option[value="newest"]') return byId.get('optNewest') || null;
+          if (sel === 'option[value="oldest"]') return byId.get('optOldest') || null;
+          return null;
+        }},
+      }};
+      Object.defineProperty(el, 'innerHTML', {{
+        get: () => '',
+        set: (val) => {{ if (val === '') el.children = []; }},
+      }});
+      return el;
+    }}
+
+    const byId = new Map();
+    const ids = [
+      'notesModal', 'modalTitle', 'notesModalContent', 'notesModalTextarea',
+      'notesThreadHeader', 'notesThreadTitle', 'notesSortLabel', 'notesSortSelect',
+      'optNewest', 'optOldest', 'notesThread', 'notesAddTextarea',
+      'addNoteEntryBtn', 'editNotesBtn', 'saveNotesBtn', 'cancelEditNotesBtn',
+      'editWarrantyBtn', 'closeNotesModal',
+    ];
+    for (const id of ids) byId.set(id, makeEl('div', id));
+    byId.get('notesSortSelect').value = 'newest';
+
+    globalThis.document = {{
+      getElementById: (id) => byId.get(id) || null,
+      createElement: (tag) => makeEl(tag),
+      body: makeEl('body'),
+    }};
+
+    const sample = [
+      {{ id: 10, user_id: 1, username: 'alice', text: 'older note', created_at: '2026-01-10T10:00:00Z' }},
+      {{ id: 11, user_id: 2, username: 'bob', text: 'newest note', created_at: '2026-01-20T10:00:00Z' }},
+      {{ id: 12, user_id: 1, username: 'alice', text: 'middle note', created_at: '2026-01-15T10:00:00Z' }},
+    ];
+
+    let fetchPayload = sample;
+    globalThis.fetch = async () => ({{ ok: true, json: async () => fetchPayload }});
+
+    const {{ sortNoteEntries, showNotesModal }} = await import({json.dumps(notes_url)});
+
+    function eq(actual, expected, label) {{
+      if (JSON.stringify(actual) !== JSON.stringify(expected)) {{
+        throw new Error(`${{label}}: expected ${{JSON.stringify(expected)}}, got ${{JSON.stringify(actual)}}`);
+      }}
+    }}
+
+    // Pure comparator checks
+    const origOrder = sample.map((e) => e.id);
+    eq(sortNoteEntries(sample).map((e) => e.id), [11, 12, 10], 'default newest first by date');
+    eq(sample.map((e) => e.id), origOrder, 'does not mutate input array');
+    eq(sortNoteEntries(sample, 'oldest').map((e) => e.id), [10, 12, 11], 'oldest first by date');
+
+    // Same timestamp tie-break by id + missing date sorted last
+    const tied = [
+      {{ id: 1, created_at: '2026-02-01T12:00:00Z' }},
+      {{ id: 2, created_at: '2026-02-01T12:00:00Z' }},
+      {{ id: 3, created_at: null }},
+    ];
+    eq(sortNoteEntries(tied, 'newest').map((e) => e.id), [2, 1, 3], 'tie-break newest + null last');
+    eq(sortNoteEntries(tied, 'oldest').map((e) => e.id), [1, 2, 3], 'tie-break oldest + null last');
+
+    // Modal DOM flow: default newest on top, toggle to oldest re-renders immediately & persists
+    showNotesModal('owner note', {{ id: 42, user_id: 1, notes: 'owner note' }});
+    await new Promise((r) => setTimeout(r, 0));
+
+    const renderedTexts = () =>
+      byId.get('notesThread').children.map((row) => row.children[0].children[1].textContent);
+
+    eq(byId.get('notesThreadHeader').style.display, '', 'sort header visible when entries exist');
+    eq(byId.get('notesSortSelect').value, 'newest', 'select defaults to newest');
+    eq(renderedTexts(), ['newest note', 'middle note', 'older note'], 'modal defaults newest on top');
+
+    byId.get('notesSortSelect').value = 'oldest';
+    byId.get('notesSortSelect').dispatchEvent({{ type: 'change' }});
+    eq(renderedTexts(), ['older note', 'middle note', 'newest note'], 'switching to oldest re-renders');
+    eq(storage.get('user_1_teamNotesSortOrder'), 'oldest', 'sort preference persisted');
+
+    // Empty thread hides sort header
+    fetchPayload = [];
+    showNotesModal('', {{ id: 43, user_id: 1, notes: '' }});
+    await new Promise((r) => setTimeout(r, 0));
+    eq(byId.get('notesThreadHeader').style.display, 'none', 'sort header hidden when empty');
+    """
+    result = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        cwd=str(REPO),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, f"Node test failed:\nstdout={result.stdout}\nstderr={result.stderr}"
+
 

@@ -6374,7 +6374,17 @@ if (!document.getElementById('notesModal')) {
             <div class="modal-body">
                 <div id="notesModalContent" style="white-space: pre-line;"></div>
                 <textarea id="notesModalTextarea" style="display:none;width:100%;min-height:100px;"></textarea>
-                <div id="notesThread" style="margin-top: 12px;"></div>
+                <div id="notesThreadHeader" class="notes-thread-header" style="display:none;">
+                    <span id="notesThreadTitle" class="notes-thread-title" data-i18n="warranties.team_notes">${tScript('warranties.team_notes', 'Team Notes')}</span>
+                    <div class="notes-sort-control">
+                        <label for="notesSortSelect" id="notesSortLabel" class="notes-sort-label" data-i18n="filters.sort_by">${tScript('filters.sort_by', 'Sort By')}</label>
+                        <select id="notesSortSelect" class="notes-sort-select">
+                            <option value="newest" data-i18n="warranties.notes_sort_newest">${tScript('warranties.notes_sort_newest', 'Newest first')}</option>
+                            <option value="oldest" data-i18n="warranties.notes_sort_oldest">${tScript('warranties.notes_sort_oldest', 'Oldest first')}</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="notesThread" style="margin-top: 8px;"></div>
                 <div id="notesAddBox" style="margin-top: 12px;">
                     <textarea id="notesAddTextarea" data-i18n-placeholder="warranties.team_note_placeholder" placeholder="${tScript('warranties.team_note_placeholder', 'Add a note for the team...')}" style="width:100%;min-height:60px;"></textarea>
                     <button class="btn btn-primary" id="addNoteEntryBtn" data-i18n="actions.add_note" style="margin-top: 6px;">${tScript('actions.add_note', 'Add Note')}</button>
