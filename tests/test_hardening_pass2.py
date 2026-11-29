@@ -110,6 +110,7 @@ def test_h03_oidc_login_uses_configured_app_base_url(client, app, monkeypatch):
             return ("ok", 200)
 
     monkeypatch.setattr(oidc_handler.oauth, "create_client", lambda name: _StubOIDCClient())
+    monkeypatch.setenv("FRONTEND_URL", "http://localhost:8005")
     monkeypatch.setenv("APP_BASE_URL", "https://warracker.trusted.example")
     app.config["OIDC_ENABLED"] = True
     app.config["OIDC_PROVIDER_NAME"] = "testidp"
@@ -124,6 +125,14 @@ def test_h03_oidc_login_uses_configured_app_base_url(client, app, monkeypatch):
         )
         assert r.status_code == 200
         assert captured["redirect_uri"] == "https://warracker.trusted.example/api/oidc/callback"
+
+        # Compose users who only override FRONTEND_URL (leaving APP_BASE_URL at localhost:8005)
+        # must get their public FRONTEND_URL rather than localhost.
+        monkeypatch.setenv("FRONTEND_URL", "https://warracker.frontend.example")
+        monkeypatch.setenv("APP_BASE_URL", "http://localhost:8005")
+        r2 = client.get("/api/oidc/login")
+        assert r2.status_code == 200
+        assert captured["redirect_uri"] == "https://warracker.frontend.example/api/oidc/callback"
     finally:
         app.config["OIDC_ENABLED"] = False
         app.config.pop("OIDC_PROVIDER_NAME", None)
