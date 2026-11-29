@@ -31,7 +31,7 @@
     <script src="js/lib/i18nextHttpBackend.min.js?v=20250119001"></script>
     <script src="js/lib/i18nextBrowserLanguageDetector.min.js?v=20250119001"></script>
     <!-- i18n initialization script -->
-    <script src="js/i18n.js?v=20261127001"></script>
+    <script src="js/i18n.js?v=20261129001"></script>
     <script src="mobile-menu.js?v=20261127001" defer></script>
 
     <style>
@@ -438,7 +438,7 @@
     <script src="auth.js?v=20250119001"></script>
     
     <!-- Version Checker -->
-    <script src="version-checker.js?v=20261127001" defer></script> <!-- Version checker script -->
+    <script src="version-checker.js?v=20261129001" defer></script> <!-- Version checker script -->
     
     <!-- Footer Width Fix -->
     <script src="footer-fix.js?v=20251024001"></script>
@@ -458,9 +458,11 @@
             
             // Update version display dynamically
             const versionDisplay = document.getElementById('versionDisplay');
-            if (versionDisplay && window.i18next) {
+            if (versionDisplay && window.i18next && window.i18next.isInitialized) {
                 const currentVersion = '1.0.8'; // This should match version-checker.js
-                versionDisplay.textContent = window.i18next.t('about.version') + ' v' + currentVersion;
+                const label = window.i18next.t('about.version');
+                versionDisplay.removeAttribute('data-i18n');
+                versionDisplay.textContent = (label && label !== 'about.version' ? label : 'Version') + ' v' + currentVersion;
             }
             
             // Add safe loading functions for about page

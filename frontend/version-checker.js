@@ -33,7 +33,8 @@ document.addEventListener('DOMContentLoaded', () => {
             
             if (comparison > 0) {
                 // New version available
-                if (window.i18next && window.i18next.t) {
+                updateStatus.removeAttribute('data-i18n');
+                if (window.i18next && window.i18next.isInitialized && window.i18next.t) {
                     updateStatus.textContent = window.i18next.t('about.new_version_available', { version: data.tag_name });
                 } else {
                     updateStatus.textContent = `New version ${data.tag_name} available!`;
@@ -43,7 +44,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 updateLink.style.display = 'inline-block';
             } else {
                 // Up to date
-                if (window.i18next && window.i18next.t) {
+                updateStatus.removeAttribute('data-i18n');
+                if (window.i18next && window.i18next.isInitialized && window.i18next.t) {
                     updateStatus.textContent = window.i18next.t('about.latest_version');
                 } else {
                     updateStatus.textContent = 'You are using the latest version';
@@ -52,7 +54,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (error) {
             console.error('Error checking for updates:', error);
-            if (window.i18next && window.i18next.t) {
+            updateStatus.removeAttribute('data-i18n');
+            if (window.i18next && window.i18next.isInitialized && window.i18next.t) {
                 updateStatus.textContent = window.i18next.t('about.update_check_failed');
             } else {
                 updateStatus.textContent = 'Failed to check for updates';
@@ -63,20 +66,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Update version display if element exists
     if (versionDisplay) {
-        // Wait for i18next to be ready
         const updateVersionDisplay = () => {
-            if (window.i18next && window.i18next.t) {
-                versionDisplay.textContent = window.i18next.t('about.version') + ' v' + currentVersion;
+            versionDisplay.removeAttribute('data-i18n');
+            if (window.i18next && window.i18next.isInitialized && window.i18next.t) {
+                const label = window.i18next.t('about.version');
+                versionDisplay.textContent = (label && label !== 'about.version' ? label : 'Version') + ' v' + currentVersion;
             } else {
                 versionDisplay.textContent = 'Version v' + currentVersion;
             }
         };
         
-        // Try immediately and also after a delay for i18next
         updateVersionDisplay();
-        setTimeout(updateVersionDisplay, 500);
+        window.addEventListener('i18nReady', updateVersionDisplay);
+        window.addEventListener('languageChanged', updateVersionDisplay);
     }
 
     // Check for updates when the page loads
     checkForUpdates();
-}); 
+});

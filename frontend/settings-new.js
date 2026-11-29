@@ -12,6 +12,12 @@ function tSettings(key, fallback, opts) {
     return fallback;
 }
 
+function setDynamicText(element, text) {
+    if (!element) return;
+    element.removeAttribute('data-i18n');
+    element.textContent = text;
+}
+
 // DOM Elements
 const darkModeToggle = document.getElementById('darkModeToggle');
 const darkModeToggleSetting = document.getElementById('darkModeToggleSetting');
@@ -696,6 +702,21 @@ async function loadUserData() {
     const userEmailDisplay = document.getElementById('currentUserEmailDisplay');
 
     try {
+        const applyOidcProfileUi = (user) => {
+            if (!user || !user.oidc_managed) return;
+            if (firstNameInput) firstNameInput.disabled = true;
+            if (lastNameInput) lastNameInput.disabled = true;
+            if (emailInput) emailInput.disabled = true;
+            if (saveProfileBtn) saveProfileBtn.style.display = 'none';
+            const userEditDesc = document.querySelector('#currentUserInfoDisplay > p > strong');
+            if (userEditDesc) {
+                userEditDesc.setAttribute('data-i18n', 'settings.current_user_oidc');
+                userEditDesc.textContent = 'OIDC managed profile for:';
+            }
+            const securitySection = document.getElementById('securitySection');
+            if (securitySection) securitySection.style.display = 'none';
+        };
+
         // Get user from localStorage first
         const currentUser = window.auth.getCurrentUser();
 
@@ -712,22 +733,9 @@ async function loadUserData() {
             } else {
                 displayName = currentUser.username || 'User';
             }
-            if (userNameDisplay) userNameDisplay.textContent = displayName;
-            if (userEmailDisplay) userEmailDisplay.textContent = currentUser.email || 'N/A';
-
-            if (currentUser.oidc_managed) {
-                if (firstNameInput) firstNameInput.disabled = true;
-                if (lastNameInput) lastNameInput.disabled = true;
-                if (emailInput) emailInput.disabled = true;
-                if (saveProfileBtn) saveProfileBtn.style.display = 'none';
-                userEditDesc = document.querySelector('#currentUserInfoDisplay > p > strong')
-                if (userEditDesc) {
-                    userEditDesc.setAttribute('data-i18n', 'settings.current_user_oidc')
-                    userEditDesc.textContent = 'OIDC managed profile for:'
-                }
-                securitySection = document.getElementById('securitySection');
-                if (securitySection) securitySection.style.display = 'none';
-            }
+            setDynamicText(userNameDisplay, displayName);
+            setDynamicText(userEmailDisplay, currentUser.email || 'N/A');
+            applyOidcProfileUi(currentUser);
             // --- END UPDATE ---
 
             // Admin section visibility will be determined after API call
@@ -757,8 +765,9 @@ async function loadUserData() {
                 } else {
                     displayName = userData.username || 'User';
                 }
-                 if (userNameDisplay) userNameDisplay.textContent = displayName;
-                 if (userEmailDisplay) userEmailDisplay.textContent = userData.email || 'N/A';
+                setDynamicText(userNameDisplay, displayName);
+                setDynamicText(userEmailDisplay, userData.email || 'N/A');
+                applyOidcProfileUi(userData);
                 // --- END UPDATE ---
 
                 // Show admin section if user is admin and load admin-specific data
@@ -795,7 +804,8 @@ async function loadUserData() {
                     email: currentUser ? currentUser.email : userData.email,
                     username: currentUser ? currentUser.username : userData.username,
                     is_admin: currentUser ? currentUser.is_admin : userData.is_admin,
-                    id: currentUser ? currentUser.id : userData.id
+                    id: currentUser ? currentUser.id : userData.id,
+                    ...(typeof userData.oidc_managed === 'boolean' ? { oidc_managed: userData.oidc_managed } : {})
                 };
                 
                 // Convert both to JSON strings for reliable comparison
@@ -825,8 +835,8 @@ async function loadUserData() {
     } catch (error) {
         console.error('Error loading user data:', error);
         showToast(tSettings('messages.failed_load_user_data', 'Failed to load user data. Please try again.'), 'error');
-        if (userNameDisplay) userNameDisplay.textContent = 'Error';
-        if (userEmailDisplay) userEmailDisplay.textContent = 'Error';
+        setDynamicText(userNameDisplay, 'Error');
+        setDynamicText(userEmailDisplay, 'Error');
     } finally {
         hideLoading();
     }
@@ -1708,6 +1718,7 @@ async function saveProfile() {
 
     showLoading();
     const userNameDisplay = document.getElementById('currentUserNameDisplay');
+    const userEmailDisplay = document.getElementById('currentUserEmailDisplay');
 
     try {
         const response = await fetch('/api/auth/profile', {
@@ -1751,7 +1762,8 @@ async function saveProfile() {
             } else {
                 displayName = updatedUser.username || 'User';
             }
-            if (userNameDisplay) userNameDisplay.textContent = displayName;
+            setDynamicText(userNameDisplay, displayName);
+            setDynamicText(userEmailDisplay, userData.email || 'N/A');
             // --- END UPDATE ---
 
             // Update UI (Header, etc.) - Ensure auth module is loaded
@@ -4494,7 +4506,7 @@ async function loadAppriseSettings() {
         if (statusResponse.status === 503) {
             // Apprise not available
             if (appriseNotAvailable) appriseNotAvailable.style.display = 'block';
-            if (appriseStatusBadge) appriseStatusBadge.textContent = 'Not Available';
+            setDynamicText(appriseStatusBadge, 'Not Available');
             if (appriseStatusBadge) appriseStatusBadge.className = 'badge badge-danger';
             return;
         }
@@ -4504,13 +4516,13 @@ async function loadAppriseSettings() {
         // Update status badge
         if (appriseStatusBadge) {
             if (statusData.available && statusData.enabled) {
-                appriseStatusBadge.textContent = 'Active';
+                setDynamicText(appriseStatusBadge, 'Active');
                 appriseStatusBadge.className = 'badge badge-success';
             } else if (statusData.available) {
-                appriseStatusBadge.textContent = 'Disabled';
+                setDynamicText(appriseStatusBadge, 'Disabled');
                 appriseStatusBadge.className = 'badge badge-warning';
             } else {
-                appriseStatusBadge.textContent = 'Not Available';
+                setDynamicText(appriseStatusBadge, 'Not Available');
                 appriseStatusBadge.className = 'badge badge-danger';
             }
         }
@@ -4525,7 +4537,7 @@ async function loadAppriseSettings() {
     } catch (error) {
         console.error('Error loading Apprise settings:', error);
         if (appriseStatusBadge) {
-            appriseStatusBadge.textContent = 'Error';
+            setDynamicText(appriseStatusBadge, 'Error');
             appriseStatusBadge.className = 'badge badge-danger';
         }
     }
