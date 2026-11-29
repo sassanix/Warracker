@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "Registrace nových uživatelů přes SSO je momentálně zakázána. Přihlásit se mohou pouze stávající uživatelé. Kontaktujte prosím správce.",
     "sso_err_user_processing": "Nepodařilo se zpracovat informace o uživateli po přihlášení přes SSO.",
     "sso_err_db": "Během přihlašování přes SSO došlo k chybě databáze. Zkuste to prosím později.",
-    "sso_err_internal": "Během přihlašování přes SSO došlo k interní chybě serveru. Zkuste to prosím později."
+    "sso_err_internal": "Během přihlašování přes SSO došlo k interní chybě serveru. Zkuste to prosím později.",
+    "sso_err_oidc_disabled": "Přihlášení přes SSO je momentálně zakázáno.",
+    "sso_err_oidc_misconfigured": "SSO není správně nakonfigurováno. Kontaktujte prosím svého správce.",
+    "sso_err_subject_mismatch": "Ověření identity uživatele u poskytovatele SSO selhalo. Zkuste to prosím znovu nebo kontaktujte svého správce.",
+    "sso_err_account_inactive": "Váš účet je neaktivní. Kontaktujte prosím svého správce."
   },
   "warranties": {
     "title": "Vaše záruky",

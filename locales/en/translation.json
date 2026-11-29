@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "New user registration via SSO is currently disabled. Only existing users can log in with SSO. Please contact your administrator if you need an account.",
     "sso_err_user_processing": "Failed to process user information after SSO login.",
     "sso_err_db": "A database error occurred during SSO login. Please try again later.",
-    "sso_err_internal": "An internal server error occurred during SSO login. Please try again later."
+    "sso_err_internal": "An internal server error occurred during SSO login. Please try again later.",
+    "sso_err_oidc_disabled": "SSO login is currently disabled.",
+    "sso_err_oidc_misconfigured": "SSO is not properly configured. Please contact your administrator.",
+    "sso_err_subject_mismatch": "User identity verification failed with the SSO provider. Please try again or contact your administrator.",
+    "sso_err_account_inactive": "Your account is inactive. Please contact your administrator."
   },
   "warranties": {
     "title": "Your Warranties",

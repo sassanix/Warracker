@@ -559,7 +559,11 @@
     "sso_err_registration_disabled": "SSO üzerinden yeni kullanıcı kaydı şu anda devre dışı. Yalnızca mevcut kullanıcılar SSO ile giriş yapabilir. Hesap gerekiyorsa yöneticinizle iletişime geçin.",
     "sso_err_user_processing": "SSO girişinden sonra kullanıcı bilgileri işlenemedi.",
     "sso_err_db": "SSO girişi sırasında bir veritabanı hatası oluştu. Lütfen daha sonra tekrar deneyin.",
-    "sso_err_internal": "SSO girişi sırasında bir sunucu hatası oluştu. Lütfen daha sonra tekrar deneyin."
+    "sso_err_internal": "SSO girişi sırasında bir sunucu hatası oluştu. Lütfen daha sonra tekrar deneyin.",
+    "sso_err_oidc_disabled": "SSO ile giriş şu anda devre dışı.",
+    "sso_err_oidc_misconfigured": "SSO doğru şekilde yapılandırılmamış. Lütfen yöneticinizle iletişime geçin.",
+    "sso_err_subject_mismatch": "SSO sağlayıcısıyla kullanıcı kimliği doğrulaması başarısız oldu. Lütfen tekrar deneyin veya yöneticinizle iletişime geçin.",
+    "sso_err_account_inactive": "Hesabınız etkin değil. Lütfen yöneticinizle iletişime geçin."
   },
   "warranties": {
     "title": "Garantileriniz",

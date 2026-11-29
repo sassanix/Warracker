@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "SSOによる新規ユーザー登録は現在無効です。既存のユーザーのみSSOでログインできます。アカウントが必要な場合は管理者にお問い合わせください。",
     "sso_err_user_processing": "SSOログイン後のユーザー情報の処理に失敗しました。",
     "sso_err_db": "SSOログイン中にデータベースエラーが発生しました。後でもう一度お試しください。",
-    "sso_err_internal": "SSOログイン中に内部サーバーエラーが発生しました。後でもう一度お試しください。"
+    "sso_err_internal": "SSOログイン中に内部サーバーエラーが発生しました。後でもう一度お試しください。",
+    "sso_err_oidc_disabled": "SSOログインは現在無効になっています。",
+    "sso_err_oidc_misconfigured": "SSOが正しく設定されていません。管理者にお問い合わせください。",
+    "sso_err_subject_mismatch": "SSOプロバイダーとのユーザー本人確認に失敗しました。もう一度お試しいただくか、管理者にお問い合わせください。",
+    "sso_err_account_inactive": "アカウントが無効になっています。管理者にお問い合わせください。"
   },
   "warranties": {
     "title": "あなたの保証",

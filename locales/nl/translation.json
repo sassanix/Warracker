@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "Registratie van nieuwe gebruikers via SSO is momenteel uitgeschakeld. Alleen bestaande gebruikers kunnen met SSO inloggen. Neem contact op met je beheerder.",
     "sso_err_user_processing": "Kan gebruikersinformatie niet verwerken na SSO-inloggen.",
     "sso_err_db": "Er is een databasefout opgetreden tijdens SSO-inloggen. Probeer het later opnieuw.",
-    "sso_err_internal": "Er is een interne serverfout opgetreden tijdens SSO-inloggen. Probeer het later opnieuw."
+    "sso_err_internal": "Er is een interne serverfout opgetreden tijdens SSO-inloggen. Probeer het later opnieuw.",
+    "sso_err_oidc_disabled": "Inloggen met SSO is momenteel uitgeschakeld.",
+    "sso_err_oidc_misconfigured": "SSO is niet correct geconfigureerd. Neem contact op met uw beheerder.",
+    "sso_err_subject_mismatch": "Identiteitsverificatie bij de SSO-provider is mislukt. Probeer het opnieuw of neem contact op met uw beheerder.",
+    "sso_err_account_inactive": "Uw account is inactief. Neem contact op met uw beheerder."
   },
   "warranties": {
     "title": "Uw garanties",

@@ -119,10 +119,10 @@
                 let errorMessage = tLogin('auth.sso_err_unknown', 'An unknown error occurred during SSO login.');
                 switch (oidcError) {
                     case 'oidc_disabled':
-                        errorMessage = 'SSO login is currently disabled.';
+                        errorMessage = tLogin('auth.sso_err_oidc_disabled', 'SSO login is currently disabled.');
                         break;
                     case 'oidc_misconfigured':
-                        errorMessage = 'SSO is not properly configured. Please contact your administrator.';
+                        errorMessage = tLogin('auth.sso_err_oidc_misconfigured', 'SSO is not properly configured. Please contact your administrator.');
                         break;
                     case 'token_exchange_failed':
                         errorMessage = tLogin('auth.sso_err_token_exchange', 'Failed to exchange authorization code for tokens with the SSO provider.');
@@ -138,6 +138,12 @@
                         break;
                     case 'subject_missing':
                         errorMessage = tLogin('auth.sso_err_subject_missing', 'User subject identifier (sub) was missing from SSO provider response.');
+                        break;
+                    case 'subject_mismatch':
+                        errorMessage = tLogin('auth.sso_err_subject_mismatch', 'User identity verification failed with the SSO provider. Please try again or contact your administrator.');
+                        break;
+                    case 'account_inactive':
+                        errorMessage = tLogin('auth.sso_err_account_inactive', 'Your account is inactive. Please contact your administrator.');
                         break;
                     case 'email_missing_for_new_user':
                         errorMessage = tLogin('auth.sso_err_email_missing', 'Email address was not provided by SSO provider, which is required for new user registration.');

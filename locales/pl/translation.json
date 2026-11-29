@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "Rejestracja nowych użytkowników przez SSO jest obecnie wyłączona. Tylko istniejący użytkownicy mogą logować się przez SSO. Skontaktuj się z administratorem.",
     "sso_err_user_processing": "Nie udało się przetworzyć danych użytkownika po logowaniu SSO.",
     "sso_err_db": "Wystąpił błąd bazy danych podczas logowania SSO. Spróbuj ponownie później.",
-    "sso_err_internal": "Wystąpił wewnętrzny błąd serwera podczas logowania SSO. Spróbuj ponownie później."
+    "sso_err_internal": "Wystąpił wewnętrzny błąd serwera podczas logowania SSO. Spróbuj ponownie później.",
+    "sso_err_oidc_disabled": "Logowanie SSO jest obecnie wyłączone.",
+    "sso_err_oidc_misconfigured": "SSO nie jest poprawnie skonfigurowane. Skontaktuj się z administratorem.",
+    "sso_err_subject_mismatch": "Weryfikacja tożsamości użytkownika u dostawcy SSO nie powiodła się. Spróbuj ponownie lub skontaktuj się z administratorem.",
+    "sso_err_account_inactive": "Twoje konto jest nieaktywne. Skontaktuj się z administratorem."
   },
   "warranties": {
     "title": "Twoje gwarancje",

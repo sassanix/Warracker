@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "O cadastro de novos usuários via SSO está desativado no momento. Apenas usuários existentes podem entrar via SSO. Contate seu administrador.",
     "sso_err_user_processing": "Falha ao processar informações do usuário após o login SSO.",
     "sso_err_db": "Ocorreu um erro de banco de dados durante o login SSO. Tente novamente mais tarde.",
-    "sso_err_internal": "Ocorreu um erro interno do servidor durante o login SSO. Tente novamente mais tarde."
+    "sso_err_internal": "Ocorreu um erro interno do servidor durante o login SSO. Tente novamente mais tarde.",
+    "sso_err_oidc_disabled": "O login via SSO está desativado no momento.",
+    "sso_err_oidc_misconfigured": "O SSO não está configurado corretamente. Entre em contato com o administrador.",
+    "sso_err_subject_mismatch": "Falha na verificação de identidade do usuário com o provedor SSO. Tente novamente ou entre em contato com o administrador.",
+    "sso_err_account_inactive": "Sua conta está inativa. Entre em contato com o administrador."
   },
   "warranties": {
     "title": "Suas Garantias",

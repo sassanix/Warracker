@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "当前已禁用通过 SSO 注册新用户，仅限现有用户使用 SSO 登录。如需账户，请联系管理员。",
     "sso_err_user_processing": "SSO 登录后处理用户信息失败。",
     "sso_err_db": "SSO 登录期间发生数据库错误，请稍后重试。",
-    "sso_err_internal": "SSO 登录期间发生内部服务器错误，请稍后重试。"
+    "sso_err_internal": "SSO 登录期间发生内部服务器错误，请稍后重试。",
+    "sso_err_oidc_disabled": "当前已禁用 SSO 登录。",
+    "sso_err_oidc_misconfigured": "SSO 配置不正确。请联系您的管理员。",
+    "sso_err_subject_mismatch": "与 SSO 提供商的用户身份验证失败。请重试或联系您的管理员。",
+    "sso_err_account_inactive": "您的账户已停用。请联系您的管理员。"
   },
   "warranties": {
     "title": "我的保修",

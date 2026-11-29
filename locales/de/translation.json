@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "Die Registrierung neuer Benutzer über SSO ist derzeit deaktiviert. Nur bestehende Benutzer können sich per SSO anmelden. Bitte wende dich an deinen Administrator.",
     "sso_err_user_processing": "Benutzerinformationen konnten nach der SSO-Anmeldung nicht verarbeitet werden.",
     "sso_err_db": "Bei der SSO-Anmeldung ist ein Datenbankfehler aufgetreten. Bitte versuche es später erneut.",
-    "sso_err_internal": "Bei der SSO-Anmeldung ist ein interner Serverfehler aufgetreten. Bitte versuche es später erneut."
+    "sso_err_internal": "Bei der SSO-Anmeldung ist ein interner Serverfehler aufgetreten. Bitte versuche es später erneut.",
+    "sso_err_oidc_disabled": "Die SSO-Anmeldung ist derzeit deaktiviert.",
+    "sso_err_oidc_misconfigured": "SSO ist nicht ordnungsgemäß konfiguriert. Bitte wenden Sie sich an Ihren Administrator.",
+    "sso_err_subject_mismatch": "Die Überprüfung der Benutzeridentität beim SSO-Anbieter ist fehlgeschlagen. Bitte versuchen Sie es erneut oder wenden Sie sich an Ihren Administrator.",
+    "sso_err_account_inactive": "Ihr Konto ist inaktiv. Bitte wenden Sie sich an Ihren Administrator."
   },
   "warranties": {
     "title": "Ihre Garantien",

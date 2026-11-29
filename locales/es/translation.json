@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "El registro de nuevos usuarios mediante SSO está deshabilitado actualmente. Solo los usuarios existentes pueden iniciar sesión con SSO. Contacta con tu administrador si necesitas una cuenta.",
     "sso_err_user_processing": "No se pudo procesar la información del usuario tras el inicio de sesión SSO.",
     "sso_err_db": "Ocurrió un error de base de datos durante el inicio de sesión SSO. Inténtalo de nuevo más tarde.",
-    "sso_err_internal": "Ocurrió un error interno del servidor durante el inicio de sesión SSO. Inténtalo de nuevo más tarde."
+    "sso_err_internal": "Ocurrió un error interno del servidor durante el inicio de sesión SSO. Inténtalo de nuevo más tarde.",
+    "sso_err_oidc_disabled": "El inicio de sesión SSO está deshabilitado actualmente.",
+    "sso_err_oidc_misconfigured": "El SSO no está configurado correctamente. Póngase en contacto con su administrador.",
+    "sso_err_subject_mismatch": "Error al verificar la identidad del usuario con el proveedor SSO. Inténtelo de nuevo o póngase en contacto con su administrador.",
+    "sso_err_account_inactive": "Su cuenta está inactiva. Póngase en contacto con su administrador."
   },
   "warranties": {
     "title": "Tus Garantías",

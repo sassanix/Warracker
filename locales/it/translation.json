@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "La registrazione di nuovi utenti tramite SSO è attualmente disabilitata. Solo gli utenti esistenti possono accedere tramite SSO. Contatta l'amministratore.",
     "sso_err_user_processing": "Impossibile elaborare le informazioni utente dopo l'accesso SSO.",
     "sso_err_db": "Si è verificato un errore del database durante l'accesso SSO. Riprova più tardi.",
-    "sso_err_internal": "Si è verificato un errore interno del server durante l'accesso SSO. Riprova più tardi."
+    "sso_err_internal": "Si è verificato un errore interno del server durante l'accesso SSO. Riprova più tardi.",
+    "sso_err_oidc_disabled": "L'accesso SSO è attualmente disabilitato.",
+    "sso_err_oidc_misconfigured": "SSO non è configurato correttamente. Contatta il tuo amministratore.",
+    "sso_err_subject_mismatch": "Verifica dell'identità utente non riuscita con il provider SSO. Riprova o contatta il tuo amministratore.",
+    "sso_err_account_inactive": "Il tuo account non è attivo. Contatta il tuo amministratore."
   },
   "languages": {
     "en": "English",

@@ -2,6 +2,12 @@
 
 ## 1.0.8 - Unreleased
 
+- **Fix and redesign the OIDC SSO redirect page (`auth-redirect.html`):**
+  - Replaced the broken row-flex `height: 100vh` layout (which placed `#warrackerFooter` side by side with the status card on desktop and squeezed it on mobile) with a column-flex `min-height: 100dvh` layout, removed conflicting `footer-fix.js` / inline `applyFooterStyles()` overrides and the redundant `auth-redirect.js` include, and replaced colliding `.container` / `.error-message` classes with scoped `.oidc-*` styles.
+  - Redesigned the page to match Warracker's light/dark theme system with favicons, early `user_info.theme` reflection, brand lockup, instant inline SVG status indicators across loading/success/error states, step progress bar, styled high-contrast error box, full-width primary Return to Login button, RTL support, and `prefers-reduced-motion` handling.
+  - Fixed the `i18nReady` translation race so dynamic status and error messages re-translate once locale files load, scrubbed single-use `?code=` params from browser history via `history.replaceState`, added 15s `AbortController` fetch timeouts, switched redirects to `window.location.replace(...)`, added localized messages across all 20 locales for `oidc_disabled`, `oidc_misconfigured`, `subject_mismatch`, and `account_inactive` in both `auth-redirect.html` and `login.html`, bumped the Service Worker cache (`warracker-cache-v20261129003`), and added layout/error-parity/runtime Node tests.
+  - _Files: `frontend/auth-redirect.html`, `frontend/login.html`, `frontend/sw.js`, `locales/*/translation.json`, `tests/test_auth_redirect_script.py`_
+
 - **Prevent i18n translation passes from overwriting loaded Settings profile fields back to `Loading...`:**
   - Cleared `data-i18n` attributes when JavaScript populates dynamic elements so asynchronous `translation.json` loads and `translatePage()` calls can no longer revert `#currentUserNameDisplay`, `#currentUserEmailDisplay`, and `#appriseStatusBadge` on the Settings page back to `Loading...` (and also updated `#currentUserEmailDisplay` on profile save and applied OIDC-managed profile UI from `/api/auth/user`).
   - Applied the same guard to `#statusMessage` on `auth-redirect.html`, `#errorMessage` on `status.js`, and `#updateStatus`/`#versionDisplay` in `version-checker.js`/`about.html`; moved `updateDynamicTitles()` in `frontend/js/i18n.js` after the `[data-i18n]` loop so Global View titles are preserved; and bumped the Service Worker cache and modified script asset versions.

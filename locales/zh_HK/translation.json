@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "目前已停用透過 SSO 註冊新用戶，只有現有用戶可以 SSO 登入。如需帳戶，請聯絡管理員。",
     "sso_err_user_processing": "SSO 登入後處理用戶資料失敗。",
     "sso_err_db": "SSO 登入期間發生資料庫錯誤，請稍後再試。",
-    "sso_err_internal": "SSO 登入期間發生內部伺服器錯誤，請稍後再試。"
+    "sso_err_internal": "SSO 登入期間發生內部伺服器錯誤，請稍後再試。",
+    "sso_err_oidc_disabled": "目前已停用 SSO 登入。",
+    "sso_err_oidc_misconfigured": "SSO 未正確設定。請聯絡管理員。",
+    "sso_err_subject_mismatch": "與 SSO 供應商驗證用戶身份失敗。請再試一次或聯絡管理員。",
+    "sso_err_account_inactive": "您的帳戶已停用。請聯絡管理員。"
   },
   "warranties": {
     "title": "您的保養",

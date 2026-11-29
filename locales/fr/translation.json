@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "L'inscription de nouveaux utilisateurs via SSO est actuellement désactivée. Seuls les utilisateurs existants peuvent se connecter via SSO. Veuillez contacter votre administrateur.",
     "sso_err_user_processing": "Impossible de traiter les informations utilisateur après la connexion SSO.",
     "sso_err_db": "Une erreur de base de données s'est produite lors de la connexion SSO. Veuillez réessayer plus tard.",
-    "sso_err_internal": "Une erreur interne du serveur s'est produite lors de la connexion SSO. Veuillez réessayer plus tard."
+    "sso_err_internal": "Une erreur interne du serveur s'est produite lors de la connexion SSO. Veuillez réessayer plus tard.",
+    "sso_err_oidc_disabled": "La connexion SSO est actuellement désactivée.",
+    "sso_err_oidc_misconfigured": "Le SSO n'est pas correctement configuré. Veuillez contacter votre administrateur.",
+    "sso_err_subject_mismatch": "La vérification de l'identité utilisateur auprès du fournisseur SSO a échoué. Veuillez réessayer ou contacter votre administrateur.",
+    "sso_err_account_inactive": "Votre compte est inactif. Veuillez contacter votre administrateur."
   },
   "warranties": {
     "title": "Vos Garanties",

@@ -80,7 +80,11 @@
     "sso_err_registration_disabled": "SSO를 통한 신규 사용자 등록이 현재 비활성화되어 있습니다. 기존 사용자만 SSO로 로그인할 수 있습니다. 계정이 필요하면 관리자에게 문의하세요.",
     "sso_err_user_processing": "SSO 로그인 후 사용자 정보를 처리하지 못했습니다.",
     "sso_err_db": "SSO 로그인 중 데이터베이스 오류가 발생했습니다. 나중에 다시 시도해 주세요.",
-    "sso_err_internal": "SSO 로그인 중 내부 서버 오류가 발생했습니다. 나중에 다시 시도해 주세요."
+    "sso_err_internal": "SSO 로그인 중 내부 서버 오류가 발생했습니다. 나중에 다시 시도해 주세요.",
+    "sso_err_oidc_disabled": "SSO 로그인이 현재 비활성화되어 있습니다.",
+    "sso_err_oidc_misconfigured": "SSO가 올바르게 구성되지 않았습니다. 관리자에게 문의하세요.",
+    "sso_err_subject_mismatch": "SSO 공급자와의 사용자 신원 확인에 실패했습니다. 다시 시도하거나 관리자에게 문의하세요.",
+    "sso_err_account_inactive": "계정이 비활성화되어 있습니다. 관리자에게 문의하세요."
   },
   "warranties": {
     "title": "내 보증",
