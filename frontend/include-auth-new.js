@@ -87,42 +87,5 @@ window.addEventListener('storage', function(event) {
     if (event.key === 'auth_token' || event.key === 'user_info') {
         console.log(`include-auth-new.js: Storage event detected for ${event.key}. Updating UI.`);
         updateAuthUI(); // Update UI instead of reloading
-        // window.location.reload(); // <-- Keep commented out / Remove permanently
     }
 });
-
-/**
- * Script to include the new authentication script in existing HTML files
- * This script should be included at the end of the body in each HTML file
- */
-
-// Function to load and execute the new authentication script
-function loadAuthNewScript() {
-    // Create a script element
-    const script = document.createElement('script');
-    script.src = 'auth-new.js';
-    script.async = true;
-    
-    // Add the script to the document
-    document.body.appendChild(script);
-    
-    console.log('Added auth-new.js script to the page');
-}
-
-// Function to check if we're using the new UI
-function isNewUI() {
-    // Check for elements that are specific to the new UI
-    const loginButton = document.querySelector('a[href="login.html"].auth-btn, a.login');
-    const registerButton = document.querySelector('a[href="register.html"].auth-btn, a.register');
-    
-    // If we find these elements, we're using the new UI
-    return !!(loginButton || registerButton);
-}
-
-// Load the new authentication script if we're using the new UI
-if (isNewUI()) {
-    console.log('Detected new UI, loading auth-new.js');
-    loadAuthNewScript();
-} else {
-    console.log('Using old UI, not loading auth-new.js');
-} 

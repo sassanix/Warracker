@@ -64,8 +64,7 @@ import urllib.parse
 import requests
 from werkzeug.exceptions import RequestEntityTooLarge
 
-# Add pytz import for timezone functionality
-import pytz
+from zoneinfo import available_timezones
 
 # Use relative imports for project modules
 try:
@@ -2902,7 +2901,7 @@ def get_timezones():
     """Get list of available timezones grouped by region"""
     try:
         # Get all timezones and group them by region
-        all_timezones = pytz.all_timezones
+        all_timezones = available_timezones()
         grouped_timezones = {}
         
         for tz in sorted(all_timezones):

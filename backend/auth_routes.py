@@ -11,7 +11,7 @@ import json
 import os
 import re
 import threading
-import pytz
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import psycopg2
 from psycopg2.extras import Json
 
@@ -864,16 +864,16 @@ def has_currency_symbol_column(cursor):
     except Exception:
         return False
 
-# Note: re and pytz are already imported at the top
+# Note: re and ZoneInfo are already imported at the top
 
 def is_valid_timezone(tz):
     """Validate if a timezone string is valid"""
     if not isinstance(tz, str) or not tz.strip():
         return False
     try:
-        pytz.timezone(tz)
+        ZoneInfo(tz)
         return True
-    except pytz.exceptions.UnknownTimeZoneError:
+    except (ZoneInfoNotFoundError, ValueError, KeyError):
         return False
 
 @auth_bp.route('/registration-status', methods=['GET'])

@@ -11,7 +11,6 @@ logger = logging.getLogger(__name__)
 oauth = OAuth()
 cors = CORS()
 bcrypt = Bcrypt()
-babel = None  # Will be initialized in initialize_extensions
 db_pool = None  # Database connection pool
 
 def cors_settings():
@@ -39,7 +38,7 @@ def cors_settings():
 
 def initialize_extensions(app):
     """Initialize all extensions with the Flask app object."""
-    global babel, db_pool
+    global db_pool
     
     logger.info("Initializing Flask extensions...")
     
@@ -63,20 +62,6 @@ def initialize_extensions(app):
     # Initialize Bcrypt
     bcrypt.init_app(app)
     logger.info("Bcrypt initialized")
-    
-    # Initialize Babel for localization
-    try:
-        from .localization import init_babel, get_current_language
-        babel = init_babel(app)
-        logger.info("Babel localization initialized successfully")
-    except ImportError:
-        try:
-            from localization import init_babel, get_current_language
-            babel = init_babel(app)
-            logger.info("Babel localization initialized successfully")
-        except ImportError as e:
-            logger.error(f"Failed to initialize localization: {e}")
-            babel = None
     
     # Initialize the database connection pool
     try:

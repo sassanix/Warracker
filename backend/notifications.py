@@ -19,8 +19,7 @@ from email.mime.text import MIMEText
 from threading import Lock
 from decimal import Decimal
 
-import pytz
-from pytz import timezone as pytz_timezone
+from zoneinfo import ZoneInfo
 from flask import current_app
 
 try:
@@ -264,8 +263,8 @@ def format_expiration_email(user, warranties, get_db_connection, release_db_conn
 def is_notification_due(utc_now, notification_time, timezone, channel_name, user_id):
     """Check if a notification is due for a user based on their timezone and preferences"""
     try:
-        user_tz = pytz_timezone(timezone or 'UTC')
-        user_local_time = utc_now.replace(tzinfo=pytz.UTC).astimezone(user_tz)
+        user_tz = ZoneInfo(timezone or 'UTC')
+        user_local_time = utc_now.replace(tzinfo=UTC).astimezone(user_tz)
         time_hour, time_minute = map(int, notification_time.split(':'))
         
         user_minutes = time_hour * 60 + time_minute
@@ -842,8 +841,8 @@ def send_expiration_notifications(manual_trigger=False, get_db_connection=None, 
                         if channel in ['email', 'both']:
                             # Check frequency
                             should_send = False
-                            user_tz = pytz_timezone(tz or 'UTC')
-                            user_local_time = utc_now.replace(tzinfo=pytz.UTC).astimezone(user_tz)
+                            user_tz = ZoneInfo(tz or 'UTC')
+                            user_local_time = utc_now.replace(tzinfo=UTC).astimezone(user_tz)
                             
                             if frequency == 'daily':
                                 should_send = True

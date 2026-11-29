@@ -92,15 +92,10 @@ if ! python /app/migrations/apply_migrations.py; then
 fi
 
 log "Fixing permissions (database and upload folder)..."
-if ! python /app/fix_permissions.py; then
+if ! python /app/backend/fix_permissions.py; then
     log "ERROR: Fixing permissions failed, startup stopped. The messages above show the cause."
     exit 1
 fi
-
-# Translation compilation
-log "Compiling translations..."
-cd /app
-pybabel compile -d locales 2>/dev/null || log "Warning: Translation compilation failed"
 
 # Nginx configuration (written into root-only /run/nginx-init, never world-writable /tmp)
 log "Preparing nginx configuration..."
@@ -148,16 +143,11 @@ log "Setup completed successfully!"
 # the supervisor start below is not delayed by it, and if the app never
 # becomes healthy the banner simply never prints.
 print_banner_when_ready() {
-    local backend_url="http://127.0.0.1:5000/api/health"
-    local health_url="http://localhost/api/health"
-    if [ "${DISABLE_NGINX:-false}" = "true" ]; then
-        health_url="$backend_url"
-    fi
     for i in {1..45}; do
-        # Check gunicorn directly first so nginx does not log transient
+        # Probes gunicorn directly first so nginx does not log transient
         # "connect() failed (111: Connection refused)" errors during boot,
-        # then verify the public health URL (through nginx when enabled).
-        if curl -fs "$backend_url" > /dev/null 2>&1 && curl -fs "$health_url" > /dev/null 2>&1; then
+        # then verifies the public health URL (through nginx when enabled).
+        if python /app/healthcheck.py > /dev/null 2>&1; then
             cat <<'BANNER'
 █     █                               █
 █  ▄  █  ▀▀▀▄ █▀▀▀▄ █▀▀▀▄  ▀▀▀▄ ▄▀▀▀▄ █  ▄▀ ▄▀▀▀▄ █▀▀▀▄

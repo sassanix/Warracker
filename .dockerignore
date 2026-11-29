@@ -3,6 +3,7 @@
 # Ignore git files
 .git
 .gitignore
+.gitattributes
 
 # Ignore developer scripts and tools
 scripts/
@@ -11,9 +12,28 @@ scripts/
 *.pyc
 __pycache__/
 .env
+.venv/
+venv/
+uploads/
 
 # Ignore CI and test files (never copied into the image, keep the build
 # context small)
 .github/
 tests/
 .pytest_cache/
+pytest.ini
+renovate.json
+
+# Ignore docs, screenshots/demo GIF, and platform deployment templates
+images/
+*.md
+LICENSE
+ca_profile.xml
+docker-compose.yml
+env.example
+Docker/docker-compose.yml
+Docker/.env.example
+proxmox/
+truenas/
+unraid/
+

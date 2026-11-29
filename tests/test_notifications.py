@@ -89,3 +89,37 @@ def test_expiring_selection_honors_user_preference(client, user_factory,
     selected = _selected_ids(user_id)
     assert near in selected
     assert far not in selected  # 10 days is outside this user's 7-day window
+
+
+def test_is_notification_due_uses_zoneinfo_timezones(monkeypatch):
+    from datetime import datetime, UTC
+    from backend import notifications
+
+    monkeypatch.setattr(notifications, "last_notification_sent", {})
+
+    # 2026-01-15 14:00 UTC is 09:00 EST (UTC-5) in America/New_York
+    utc_winter = datetime(2026, 1, 15, 14, 0, tzinfo=UTC)
+    assert notifications.is_notification_due(
+        utc_winter, "09:00", "America/New_York", "email", 42
+    ) is True
+    # Second call on the same local date is deduplicated
+    assert notifications.is_notification_due(
+        utc_winter, "09:00", "America/New_York", "email", 42
+    ) is False
+    # Invalid timezone returns False cleanly without raising
+    assert notifications.is_notification_due(
+        utc_winter, "09:00", "Mars/Olympus_Mons", "email", 99
+    ) is False
+
+
+def test_is_valid_timezone_with_zoneinfo():
+    from backend.auth_routes import is_valid_timezone
+
+    assert is_valid_timezone("UTC") is True
+    assert is_valid_timezone("America/New_York") is True
+    assert is_valid_timezone("Europe/London") is True
+    assert is_valid_timezone("Mars/Olympus_Mons") is False
+    assert is_valid_timezone("../etc/passwd") is False
+    assert is_valid_timezone("") is False
+    assert is_valid_timezone(None) is False
+
