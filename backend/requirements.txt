@@ -9,7 +9,7 @@ flask-cors==6.0.5
 Flask-Bcrypt==1.0.1
 PyJWT==2.15.1
 APScheduler==3.11.3
-python-dateutil==3.0.0
+python-dateutil==4.0.0
 Authlib==1.9.10
 requests==2.34.2
 gevent==26.9.0
