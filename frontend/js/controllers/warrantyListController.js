@@ -37,6 +37,8 @@ import { openEditModal, saveWarranty as saveEditedWarranty } from '../components
 // Incremental extraction of main list responsibilities with strict backward compatibility.
 
 let inFlightLoad = null;
+let loadRequestSeq = 0;
+let scopeRequestToken = 0;
 let isUpdatingWarrantiesFromLoad = false;
 let viewControlsInitPromise = null;
 
@@ -52,12 +54,15 @@ const DEFAULT_SCOPE = 'personal';
 const VIEW_SCOPE_KEY = 'viewScope';
 
 function getPreferenceKeyPrefix() {
-	let prefix = getUserPreferencePrefix();
-	if (prefix) return prefix;
 	const user = authService.getCurrentUser();
-	prefix = user && user.is_admin ? 'admin_' : 'user_';
-	setUserPreferencePrefix(prefix);
-	return prefix;
+	if (user && typeof user.is_admin === 'boolean') {
+		const resolved = user.is_admin ? 'admin_' : 'user_';
+		if (getUserPreferencePrefix() !== resolved) {
+			setUserPreferencePrefix(resolved);
+		}
+		return resolved;
+	}
+	return getUserPreferencePrefix() || 'user_';
 }
 
 function saveViewScopePreference(scope) {
@@ -146,17 +151,32 @@ function processWarranty(warranty) {
 }
 
 // Public API (delegations kept for now until full extraction of implementations)
-export async function loadWarranties(isAuthenticatedOverride) {
+export async function loadWarranties(isAuthenticatedOverride, options = {}) {
 	const isAuthenticated =
 		typeof isAuthenticatedOverride === 'boolean' ? isAuthenticatedOverride : authService.isAuthenticated();
 
 	const filters = getFilters();
-	const scope = isAuthenticated ? loadViewScopePreference() : DEFAULT_SCOPE;
+	const scope = isAuthenticated
+		? (options && (options.scopeOverride === 'global' || options.scopeOverride === 'personal')
+			? options.scopeOverride
+			: loadViewScopePreference())
+		: DEFAULT_SCOPE;
 	const loadKey = `${isAuthenticated}:${scope}:${filters.status}`;
 
 	if (inFlightLoad && inFlightLoad.key === loadKey) {
 		return inFlightLoad.promise;
 	}
+
+	// Cancel any superseded in-flight request (e.g. switching Global -> Personal)
+	// so its slower response can never overwrite the newly selected scope.
+	if (inFlightLoad && inFlightLoad.controller) {
+		try {
+			inFlightLoad.controller.abort();
+		} catch { /* ignore */ }
+	}
+
+	const myLoadSeq = ++loadRequestSeq;
+	const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
 	const runLoad = (async () => {
 		showLoading();
@@ -164,12 +184,14 @@ export async function loadWarranties(isAuthenticatedOverride) {
 			loadViewPreference();
 
 			if (!isAuthenticated) {
+				if (myLoadSeq !== loadRequestSeq) return;
 				renderEmptyState(
 					getWarrantiesListElement(),
 					(window.i18next && window.i18next.t('messages.login_to_view_warranties') || 'Please log in to view warranties.'),
 				);
 				isUpdatingWarrantiesFromLoad = true;
 				try {
+					setIsGlobalView(false);
 					setWarranties([], { warrantiesLoaded: false, lastLoadedArchived: false, lastLoadedIncludesArchived: false });
 				} finally {
 					isUpdatingWarrantiesFromLoad = false;
@@ -177,7 +199,9 @@ export async function loadWarranties(isAuthenticatedOverride) {
 				return;
 			}
 
-			setIsGlobalView(scope === 'global');
+			// Update scope header indicators immediately, but keep store's
+			// isGlobalView synchronized with the warranties currently in store
+			// until the new scope's response arrives.
 			updateScopeButtons(scope);
 			updateScopeIcon(scope);
 			updateWarrantiesPanelTitle(scope === 'global');
@@ -189,7 +213,13 @@ export async function loadWarranties(isAuthenticatedOverride) {
 				scope,
 				archived: lastLoadedArchived,
 				includeArchived: lastLoadedIncludesArchived,
+				signal: abortController?.signal,
 			});
+
+			// Drop stale responses if a newer load/scope switch has started.
+			if (myLoadSeq !== loadRequestSeq || abortController?.signal?.aborted) {
+				return;
+			}
 
 			// The user may have logged out while the fetch was in flight.
 			// Stop here instead of updating store state or rendering for a logged-out user.
@@ -208,6 +238,7 @@ export async function loadWarranties(isAuthenticatedOverride) {
 			const processed = combined.map(processWarranty);
 			isUpdatingWarrantiesFromLoad = true;
 			try {
+				setIsGlobalView(scope === 'global');
 				setWarranties(processed, {
 					warrantiesLoaded: true,
 					lastLoadedArchived,
@@ -230,7 +261,19 @@ export async function loadWarranties(isAuthenticatedOverride) {
 			populateWarrantyTypeFilter();
 			applyFilters();
 		} catch (error) {
+			if (error?.name === 'AbortError' || myLoadSeq !== loadRequestSeq) {
+				return;
+			}
 			console.error('[controller.loadWarranties] Error:', error);
+			// Clear stale warranties from a prior scope so a later applyFilters()
+			// cannot re-render them under the newly selected scope.
+			isUpdatingWarrantiesFromLoad = true;
+			try {
+				setIsGlobalView(scope === 'global');
+				setWarranties([], { warrantiesLoaded: false, lastLoadedArchived: false, lastLoadedIncludesArchived: false });
+			} finally {
+				isUpdatingWarrantiesFromLoad = false;
+			}
 			renderEmptyState(
 				getWarrantiesListElement(),
 				(window.i18next && window.i18next.t('messages.error_loading_warranties_try_again') || 'Error loading warranties. Please try again.'),
@@ -241,11 +284,13 @@ export async function loadWarranties(isAuthenticatedOverride) {
 				'error',
 			);
 		} finally {
-			hideLoading();
+			if (myLoadSeq === loadRequestSeq) {
+				hideLoading();
+			}
 		}
 	})();
 
-	const entry = { key: loadKey, promise: runLoad };
+	const entry = { key: loadKey, promise: runLoad, controller: abortController };
 	inFlightLoad = entry;
 	try {
 		return await runLoad;
@@ -460,17 +505,18 @@ async function ensureGlobalScopeEnabled() {
 	}
 }
 
-async function switchScope(scope) {
+async function switchScope(scope, expectedScopeToken) {
+	const myScopeToken = expectedScopeToken ?? ++scopeRequestToken;
 	const isGlobal = scope === 'global';
-	setIsGlobalView(isGlobal);
 	saveViewScopePreference(scope);
 	updateScopeButtons(scope);
 	updateScopeIcon(scope);
 	updateWarrantiesPanelTitle(isGlobal);
 	try {
-		await loadWarranties(authService.isAuthenticated());
-		applyFilters();
+		await loadWarranties(authService.isAuthenticated(), { scopeOverride: scope });
+		if (myScopeToken !== scopeRequestToken) return;
 	} catch (error) {
+		if (myScopeToken !== scopeRequestToken) return;
 		console.error('[warrantyListController] Error switching scope', error);
 		showToast(
 			window.t
@@ -484,12 +530,16 @@ async function switchScope(scope) {
 export const switchToPersonalView = () => switchScope('personal');
 
 export async function switchToGlobalView() {
+	const myScopeToken = ++scopeRequestToken;
 	const enabled = await ensureGlobalScopeEnabled();
+	if (myScopeToken !== scopeRequestToken) {
+		return;
+	}
 	if (!enabled) {
 		showToast(window.t ? window.t('messages.global_view_disabled') : 'Global view is disabled', 'error');
 		return;
 	}
-	switchScope('global');
+	return switchScope('global', myScopeToken);
 }
 
 export async function initViewControls(force = false) {
@@ -508,6 +558,9 @@ export async function initViewControls(force = false) {
 			const enabled = !!status?.enabled;
 			if (scopeDropdown) scopeDropdown.style.display = enabled ? 'block' : 'none';
 			if (!enabled) {
+				if (loadViewScopePreference() === 'global') {
+					saveViewScopePreference('personal');
+				}
 				if (getIsGlobalView()) {
 					await switchScope('personal');
 				}

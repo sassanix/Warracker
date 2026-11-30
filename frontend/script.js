@@ -1836,9 +1836,12 @@ async function renderWarranties(warrantiesToRender) {
         })();
         
         // Check if current user can edit/delete this warranty
-        // Allow if: not in global view, user owns the warranty, or user is admin
+        // Only the warranty owner or an admin can edit/delete, regardless of scope.
         const isAdmin = getUserType() === 'admin';
-        const canEdit = !isGlobalView || (warranty.user_id === currentUserId) || isAdmin;
+        const isOwner = warranty.user_id !== undefined && warranty.user_id !== null &&
+            currentUserId !== undefined && currentUserId !== null &&
+            Number(warranty.user_id) === Number(currentUserId);
+        const canEdit = isAdmin || isOwner;
         
         // Determine claims button class and title based on claim status
         let claimsButtonClass = 'action-btn claims-link';
@@ -3578,7 +3581,10 @@ async function openClaimsModal(warrantyId) {
             }
         })();
         const isAdmin = getUserType() === 'admin';
-        currentClaimsCanEdit = !isGlobalView || (warranty.user_id === currentUserId) || isAdmin;
+        const isOwner = warranty.user_id !== undefined && warranty.user_id !== null &&
+            currentUserId !== undefined && currentUserId !== null &&
+            Number(warranty.user_id) === Number(currentUserId);
+        currentClaimsCanEdit = isAdmin || isOwner;
         
         // Show/hide the Add New Claim button based on edit permissions
         if (addClaimBtn) {
@@ -4186,8 +4192,8 @@ function generateDocumentLink(warranty, docType) {
     const config = docConfig[docType];
     if (!config) return '';
     
-    // Check Global View permissions for "other" documents
-    if (docType === 'other' && isGlobalView) {
+    // Only the warranty owner or an admin may view "other" private documents
+    if (docType === 'other') {
         // Get current user ID to check warranty ownership
         const currentUserId = (() => {
             try {
@@ -4199,9 +4205,11 @@ function generateDocumentLink(warranty, docType) {
         })();
         
         const isAdmin = getUserType() === 'admin';
-        const canViewOtherDocs = !isGlobalView || (warranty.user_id === currentUserId) || isAdmin;
+        const isOwner = warranty.user_id !== undefined && warranty.user_id !== null &&
+            currentUserId !== undefined && currentUserId !== null &&
+            Number(warranty.user_id) === Number(currentUserId);
+        const canViewOtherDocs = isAdmin || isOwner;
         
-        // Hide "other" documents in Global View unless user owns the warranty or is admin
         if (!canViewOtherDocs) {
             return '';
         }

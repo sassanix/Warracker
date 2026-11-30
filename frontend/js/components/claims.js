@@ -653,11 +653,16 @@ export async function openClaimsModal(warrantyId) {
 	state.warrantyVoided = Boolean(warranty.voided_at);
 	const currentUser = authService.getCurrentUser?.() || null;
 	const isAdmin = Boolean(currentUser?.is_admin);
-	const globalView = getIsGlobalView();
 	if (typeof warranty.permissions?.canEdit === 'boolean') {
 		state.canEdit = warranty.permissions.canEdit;
 	} else {
-		state.canEdit = !globalView || warranty.user_id === currentUser?.id || isAdmin;
+		const isOwner =
+			warranty.user_id !== undefined &&
+			warranty.user_id !== null &&
+			currentUser?.id !== undefined &&
+			currentUser?.id !== null &&
+			Number(warranty.user_id) === Number(currentUser.id);
+		state.canEdit = isAdmin || isOwner;
 	}
 	updateAddClaimVisibility();
 	updateWarrantyInfo(warranty);

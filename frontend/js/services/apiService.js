@@ -69,10 +69,10 @@ export async function getStatistics() {
   return res.json();
 }
 
-export async function listWarranties({ scope = 'personal', archived = false, includeArchived = false } = {}) {
+export async function listWarranties({ scope = 'personal', archived = false, includeArchived = false, signal } = {}) {
   const base = scope === 'global' ? '/api/warranties/global' : '/api/warranties';
   const path = archived ? `${base}/archived` : (includeArchived ? `${base}?include_archived=true` : base);
-  const res = await baseRequest(path);
+  const res = await baseRequest(path, signal ? { signal } : {});
   return res.json();
 }
 

@@ -1348,9 +1348,9 @@
         <div class="loading-spinner"></div>
     </div>
     
-    <script type="module" src="js/index.js?v=20261129003"></script>
+    <script type="module" src="js/index.js?v=20261129004"></script>
     <script src="auth.js?v=20250119001"></script>
-    <script src="script.js?v=20261129003"></script>
+    <script src="script.js?v=20261129004"></script>
     <script>
         // Lightweight UI logic for Filter/Sort popovers (no change to core logic)
         document.addEventListener('DOMContentLoaded', function () {
@@ -1532,8 +1532,18 @@
                         if (scopeGlobalOption) scopeGlobalOption.classList.toggle('active', scope === 'global');
                     } catch (e) { /* no-op */ }
                 }
-                if (scopePersonalOption) scopePersonalOption.addEventListener('click', function () { if (window.switchToPersonalView) window.switchToPersonalView(); setScopeIconFrom('personal'); scopeMenu.classList.remove('active'); });
-                if (scopeGlobalOption) scopeGlobalOption.addEventListener('click', function () { if (window.switchToGlobalView) window.switchToGlobalView(); setScopeIconFrom('global'); scopeMenu.classList.remove('active'); });
+                if (scopePersonalOption) scopePersonalOption.addEventListener('click', function () {
+                    if (window.warrantyListController) return;
+                    if (window.switchToPersonalView) window.switchToPersonalView();
+                    setScopeIconFrom('personal');
+                    scopeMenu.classList.remove('active');
+                });
+                if (scopeGlobalOption) scopeGlobalOption.addEventListener('click', function () {
+                    if (window.warrantyListController) return;
+                    if (window.switchToGlobalView) window.switchToGlobalView();
+                    setScopeIconFrom('global');
+                    scopeMenu.classList.remove('active');
+                });
                 // Initialize scope label from saved preference
                 try {
                     var prefix2 = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');

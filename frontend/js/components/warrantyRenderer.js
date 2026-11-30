@@ -254,14 +254,15 @@ function generateDocumentLink(warranty, docType) {
 
 	if (!config) return '';
 
-	const globalView = getIsGlobalView();
 	const currentUser = authService.getCurrentUser?.() || null;
 	const currentUserId = currentUser?.id;
 	const isAdmin = Boolean(currentUser?.is_admin);
 
-	if (docType === 'other' && globalView) {
-		const canViewOtherDocs = warranty.user_id === currentUserId || isAdmin;
-		if (!canViewOtherDocs) return '';
+	if (docType === 'other') {
+		const isOwner = warranty.user_id !== undefined && warranty.user_id !== null &&
+			currentUserId !== undefined && currentUserId !== null &&
+			Number(warranty.user_id) === Number(currentUserId);
+		if (!isAdmin && !isOwner) return '';
 	}
 
 	const hasLocal = config.localPath && config.localPath !== 'null';
@@ -326,14 +327,22 @@ function buildUserInfo(warranty, isGlobalView) {
 	return `<div><strong>${ownerLabel}:</strong> <span>${escapeHtml(warranty.user_display_name)}</span></div>`;
 }
 
-function resolveCanEdit(warranty, isGlobalView) {
-	if (!isGlobalView) return warranty.permissions?.canEdit !== false;
+function resolveCanEdit(warranty) {
 	if (typeof warranty.permissions?.canEdit === 'boolean') {
 		return warranty.permissions.canEdit;
 	}
-	const currentUser = authService.getCurrentUser?.() || {};
-	const isAdmin = Boolean(currentUser?.is_admin);
-	return isAdmin || warranty.user_id === currentUser?.id;
+	const currentUser = authService.getCurrentUser?.() || null;
+	if (!currentUser) return false;
+	if (Boolean(currentUser.is_admin)) return true;
+	if (
+		warranty.user_id !== undefined &&
+		warranty.user_id !== null &&
+		currentUser.id !== undefined &&
+		currentUser.id !== null
+	) {
+		return Number(warranty.user_id) === Number(currentUser.id);
+	}
+	return false;
 }
 
 function buildClaimsMeta(warranty) {
@@ -639,7 +648,7 @@ export function renderWarrantiesList(warranties, options = {}) {
 			? t('warranties.lifetime', 'Lifetime')
 			: (expirationDateValue ? formatDate(expirationDateValue) : t('warranties.na', 'N/A'));
 		const userInfoHtml = buildUserInfo(warranty, isGlobalView);
-		const canEdit = resolveCanEdit(warranty, isGlobalView);
+		const canEdit = resolveCanEdit(warranty);
 		const claimsMeta = buildClaimsMeta(warranty);
 		const actionButtons = buildActionButtons(warranty, { canEdit, isArchivedView, claimsMeta, view: currentView });
 

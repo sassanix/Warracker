@@ -355,8 +355,11 @@
         }
     }
 
+    let scopeSwitchToken = 0;
+
     async function switchToPersonalView() {
-        if (!isGlobalView) return; // Already in personal view
+        const myToken = ++scopeSwitchToken;
+        if (!isGlobalView && loadViewScopePreference() === 'personal') return; // Already in personal view
         
         isGlobalView = false;
         updateViewButtons();
@@ -367,11 +370,13 @@
         saveViewScopePreference('personal');
         
         isDashboardInitialized = false; // Reset to allow refresh with new view
-        await initDashboard();
+        await initDashboard(true);
+        if (myToken !== scopeSwitchToken) return;
     }
 
     async function switchToGlobalView() {
         if (isGlobalView) return; // Already in global view
+        const myToken = ++scopeSwitchToken;
         
         try {
             // Check if global view is still available
@@ -380,9 +385,11 @@
                 method: 'GET',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
+            if (myToken !== scopeSwitchToken) return;
             
             if (response.ok) {
                 const result = await response.json();
+                if (myToken !== scopeSwitchToken) return;
                 if (result.enabled) {
                     isGlobalView = true;
                     updateViewButtons();
@@ -393,7 +400,7 @@
                     saveViewScopePreference('global');
                     
                     isDashboardInitialized = false; // Reset to allow refresh with new view
-                    await initDashboard();
+                    await initDashboard(true);
                 } else {
                     showToast(tStatus('messages.global_view_not_available', 'Global view is not available'), 'error');
                     // Switch back to personal view if global is disabled
@@ -403,6 +410,7 @@
                 throw new Error('Failed to check global view status');
             }
         } catch (error) {
+            if (myToken !== scopeSwitchToken) return;
             console.error('Error switching to global view:', error);
             showToast(tStatus('messages.unable_switch_global_view', 'Unable to switch to global view'), 'error');
             // Switch back to personal view on error
@@ -1165,23 +1173,26 @@
         });
     }
 
-    async function initDashboard() {
+    let dashboardLoadSeq = 0;
+
+    async function initDashboard(forceRefresh = false) {
         // If already initialized and not being refreshed, skip
-        if (isDashboardInitialized && !initDashboardPromise) {
+        if (!forceRefresh && isDashboardInitialized && !initDashboardPromise) {
             console.log('Dashboard already initialized, skipping...');
             return;
         }
         
-        // If currently initializing, wait for the existing promise
-        if (initDashboardPromise) {
+        // If currently initializing and not forcing a scope refresh, wait for the existing promise
+        if (!forceRefresh && initDashboardPromise) {
             console.log('Dashboard initialization already in progress, waiting...');
             return initDashboardPromise;
         }
         
         console.log('Initializing dashboard (status.js IIFE)...');
+        const mySeq = ++dashboardLoadSeq;
         
         // Create promise to track initialization
-        initDashboardPromise = (async () => {
+        const runPromise = (async () => {
             try {
                 showLoading();
                 const [, , data] = await Promise.all([
@@ -1189,6 +1200,9 @@
                     initViewControls(),
                     fetchStatistics(),
                 ]);
+                if (mySeq !== dashboardLoadSeq) {
+                    return;
+                }
                 hideError();
 
                 // 1. Use data.all_warranties for the main table content
@@ -1272,16 +1286,23 @@
                 isDashboardInitialized = true;
                 
             } catch (error) {
+                if (mySeq !== dashboardLoadSeq) {
+                    return;
+                }
                 console.error('Failed to initialize dashboard (status.js IIFE):', error);
                 showError('Failed to load dashboard data.', error.message);
                 isDashboardInitialized = false; // Allow retry on error
             } finally {
-                hideLoading();
-                initDashboardPromise = null; // Clear the promise
+                if (mySeq === dashboardLoadSeq) {
+                    hideLoading();
+                }
+                if (initDashboardPromise === runPromise) {
+                    initDashboardPromise = null; // Clear the promise
+                }
             }
         })();
-        
-        return initDashboardPromise;
+        initDashboardPromise = runPromise;
+        return runPromise;
     }
 
     async function loadUserPreferences() {
