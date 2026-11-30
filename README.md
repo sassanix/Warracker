@@ -285,6 +285,7 @@ This project is licensed under the GNU Affero General Public License v3.0 - see 
 ### Security researchers
 *   [humidnhefty](https://github.com/humidnhefty) and the CSCE 413 (Texas A&M University) vulnerability-research team — Carrigan Royer, Jayani Singh, Seshadithya Saravanan, Aaditya Srinivasan, Miko Quinones — for the responsible disclosure of a stored XSS vulnerability.
 *   [humidnhefty](https://github.com/humidnhefty) (Malik Abdullah, Lupine Security) — for the responsible disclosure of an authorization bypass on the `/api/files/` document-serving route.
+*   [abyilmaz-BatuhanYILMAZ](https://github.com/abyilmaz-BatuhanYILMAZ) (Batuhan Yilmaz), for the responsible disclosure of an SSRF DNS rebinding issue in product photo URL fetching.
 
 
 ## ⭐Star History
