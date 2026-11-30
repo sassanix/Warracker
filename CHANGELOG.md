@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.9 - Unreleased
+
+- **Dependency, Docker base image, and CI updates (#283, #308, #309, #310, #311):** packaging moves from 26.3 to 26.4, the pinned `python:3.15-slim-trixie` Docker base image digest was refreshed, the CI Postgres 15 service image digest was refreshed, CI now runs Python 3.15.2, and `renovatebot/github-action` moves from v46.3.14 to v46.3.15.
+  - _Files: `.github/workflows/renovate.yml`, `.github/workflows/tests.yml`, `Dockerfile`, `backend/requirements.txt`_
+
 ## 1.0.8 - 2026-11-30
 
 - **Fix Global-to-Personal scope switching showing other users' warranties as editable:**
