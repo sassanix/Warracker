@@ -6,8 +6,10 @@ class AuthManager {
     this.logoutCallbacks = [];
     this.globalClickListenerAttached = false;
     this.storageListenerAttached = false;
+    this.dropdownHandlersAttached = false;
     this.registrationObserver = null;
     this.initialized = false;
+    this.initPromise = null;
   }
 
   readStateFromStorage() {
@@ -138,14 +140,20 @@ class AuthManager {
   }
 
   attachDropdownHandlers() {
+    if (this.dropdownHandlersAttached) return;
     const logoutMenuItem = document.getElementById('logoutMenuItem');
+    const userMenuBtnOriginal = document.getElementById('userMenuBtn');
+    const settingsBtnOriginal = document.getElementById('settingsBtn');
+    if (logoutMenuItem || userMenuBtnOriginal || settingsBtnOriginal) {
+      this.dropdownHandlersAttached = true;
+    }
+
     if (logoutMenuItem) {
       const clone = logoutMenuItem.cloneNode(true);
       logoutMenuItem.parentNode.replaceChild(clone, logoutMenuItem);
       clone.addEventListener('click', () => this.logout());
     }
 
-    const userMenuBtnOriginal = document.getElementById('userMenuBtn');
     const userMenuDropdown = document.getElementById('userMenuDropdown');
     if (userMenuBtnOriginal && userMenuDropdown) {
       const userMenuBtn = userMenuBtnOriginal.cloneNode(true);
@@ -156,7 +164,6 @@ class AuthManager {
       });
     }
 
-    const settingsBtnOriginal = document.getElementById('settingsBtn');
     const settingsMenu = document.getElementById('settingsMenu');
     if (settingsBtnOriginal && settingsMenu) {
       const settingsBtn = settingsBtnOriginal.cloneNode(true);
@@ -243,21 +250,38 @@ class AuthManager {
   }
 
   async initAuth() {
+    // Coalesce concurrent startup calls (bootstrap.js, auth.js DOMContentLoaded,
+    // and authService.js DOMContentLoaded) so token validation runs once and
+    // authStateReady fires once instead of triggering duplicate warranty loads.
+    if (this.initPromise) {
+      return this.initPromise;
+    }
     if (this.initialized) {
       this.readStateFromStorage();
       this.updateHeaderUI(this.isAuthenticated(), this.cachedUser);
-      this.dispatchAuthStateEvent(this.isAuthenticated(), this.cachedUser);
+      this.attachDropdownHandlers();
       return;
     }
-    this.initialized = true;
-    this.readStateFromStorage();
-    this.immediateCssToggle();
-    await this.validateTokenAndLoadUser();
-    this.updateHeaderUI(this.isAuthenticated(), this.cachedUser);
-    this.dispatchAuthStateEvent(this.isAuthenticated(), this.cachedUser);
-    this.attachDropdownHandlers();
-    this.attachStorageListener();
-    await this.ensureRegistrationVisibility();
+
+    this.initPromise = (async () => {
+      this.readStateFromStorage();
+      this.immediateCssToggle();
+      const domReady =
+        typeof document !== 'undefined' && document.readyState === 'loading'
+          ? new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }))
+          : Promise.resolve();
+      await Promise.all([this.validateTokenAndLoadUser(), domReady]);
+      this.initialized = true;
+      this.updateHeaderUI(this.isAuthenticated(), this.cachedUser);
+      this.attachDropdownHandlers();
+      this.attachStorageListener();
+      this.dispatchAuthStateEvent(this.isAuthenticated(), this.cachedUser);
+      await this.ensureRegistrationVisibility();
+    })().finally(() => {
+      this.initPromise = null;
+    });
+
+    return this.initPromise;
   }
 
   async login(username, password) {

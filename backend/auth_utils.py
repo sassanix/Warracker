@@ -104,30 +104,63 @@ def token_required(f):
         try:
             conn = db_handler.get_db_connection()
             with conn.cursor() as cur:
-                # Try to get user with is_owner column, fall back to without it if column doesn't exist
-                try:
-                    cur.execute('SELECT id, username, email, is_admin, is_owner, oidc_sub FROM users WHERE id = %s AND is_active = TRUE', (user_id,))
-                    user = cur.fetchone()
-                    has_owner_column = True
-                except Exception as e:
-                    # If the query fails (likely because is_owner column doesn't exist), rollback and try again
-                    current_app.logger.warning(f"Failed to query with is_owner column, falling back: {e}")
-                    conn.rollback()  # Rollback the failed transaction
-                    cur.execute('SELECT id, username, email, is_admin FROM users WHERE id = %s AND is_active = TRUE', (user_id,))
-                    user = cur.fetchone()
-                    has_owner_column = False
-                if user and session_jti:
-                    # expires_at is stored timezone-naive in UTC; compare
-                    # against UTC explicitly so a non-UTC database
-                    # timezone cannot stretch a session.
-                    cur.execute(
-                        'SELECT 1 FROM user_sessions WHERE user_id = %s '
-                        'AND session_token = %s '
-                        'AND expires_at > (NOW() AT TIME ZONE \'UTC\')',
-                        (user[0], session_jti))
-                    if not cur.fetchone():
-                        session_revoked = True
+                # Fetch active user and (when token carries a jti) validate the
+                # session row in a single round-trip so high-frequency API calls
+                # (warranty lists, thumbnails, stats) halve auth DB overhead.
+                # Fall back without is_owner if running against an older schema.
+                if session_jti:
+                    try:
+                        cur.execute(
+                            'SELECT u.id, u.username, u.email, u.is_admin, u.is_owner, u.oidc_sub, '
+                            'EXISTS ('
+                            '    SELECT 1 FROM user_sessions s '
+                            '    WHERE s.user_id = u.id '
+                            '      AND s.session_token = %s '
+                            '      AND s.expires_at > (NOW() AT TIME ZONE \'UTC\')'
+                            ') AS session_valid '
+                            'FROM users u '
+                            'WHERE u.id = %s AND u.is_active = TRUE',
+                            (session_jti, user_id),
+                        )
+                        row = cur.fetchone()
+                        has_owner_column = True
+                    except Exception as e:
+                        current_app.logger.warning(f"Failed to query with is_owner column, falling back: {e}")
+                        conn.rollback()
+                        cur.execute(
+                            'SELECT u.id, u.username, u.email, u.is_admin, '
+                            'EXISTS ('
+                            '    SELECT 1 FROM user_sessions s '
+                            '    WHERE s.user_id = u.id '
+                            '      AND s.session_token = %s '
+                            '      AND s.expires_at > (NOW() AT TIME ZONE \'UTC\')'
+                            ') AS session_valid '
+                            'FROM users u '
+                            'WHERE u.id = %s AND u.is_active = TRUE',
+                            (session_jti, user_id),
+                        )
+                        row = cur.fetchone()
+                        has_owner_column = False
+                    if row:
+                        if row[-1]:
+                            user = row[:-1]
+                        else:
+                            session_revoked = True
+                            user = None
+                    else:
                         user = None
+                else:
+                    try:
+                        cur.execute('SELECT id, username, email, is_admin, is_owner, oidc_sub FROM users WHERE id = %s AND is_active = TRUE', (user_id,))
+                        user = cur.fetchone()
+                        has_owner_column = True
+                    except Exception as e:
+                        # If the query fails (likely because is_owner column doesn't exist), rollback and try again
+                        current_app.logger.warning(f"Failed to query with is_owner column, falling back: {e}")
+                        conn.rollback()  # Rollback the failed transaction
+                        cur.execute('SELECT id, username, email, is_admin FROM users WHERE id = %s AND is_active = TRUE', (user_id,))
+                        user = cur.fetchone()
+                        has_owner_column = False
             conn.rollback()  # end the read-only transaction before releasing
         except HTTPException:
             # Let HTTP errors (e.g. 413 from oversized uploads) propagate to

@@ -102,20 +102,44 @@ function dispatchTagsUpdatedEvent() {
   window.dispatchEvent(new CustomEvent('tags:updated', { detail: { tags: getAllTags() } }));
 }
 
+let tagsLoadPromise = null;
+let tagsLoaded = false;
+
 export async function loadTags(force = false) {
-  if (!force && getAllTags().length) return;
-  try {
-    const tags = await fetchTags(force);
-    setAllTags(Array.isArray(tags) ? tags : []);
-    dispatchTagsUpdatedEvent();
-  } catch (error) {
-    console.error('[tagManager] Failed to load tags', error);
-    setAllTags([]);
+  if (!force && (tagsLoaded || getAllTags().length > 0)) {
+    return getAllTags();
   }
+  if (!force && tagsLoadPromise) {
+    return tagsLoadPromise;
+  }
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('auth_token') : null;
+  if (!token) {
+    return [];
+  }
+  const loadPromise = (async () => {
+    try {
+      const tags = await fetchTags(force);
+      const normalized = Array.isArray(tags) ? tags : [];
+      setAllTags(normalized);
+      tagsLoaded = true;
+      dispatchTagsUpdatedEvent();
+      return normalized;
+    } catch (error) {
+      console.error('[tagManager] Failed to load tags', error);
+      setAllTags([]);
+      return [];
+    } finally {
+      if (tagsLoadPromise === loadPromise) {
+        tagsLoadPromise = null;
+      }
+    }
+  })();
+  tagsLoadPromise = loadPromise;
+  return loadPromise;
 }
 
 function ensureTagsLoaded() {
-  if (!getAllTags().length) {
+  if (!tagsLoaded && !getAllTags().length) {
     loadTags().catch(() => {});
   }
 }

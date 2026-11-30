@@ -69,9 +69,12 @@ def test_warranty_list_stops_after_logout_before_second_fetch():
         REPO / "frontend" / "js" / "controllers" / "warrantyListController.js"
     ).read_text()
     first_fetch = controller.index("const primary = await listWarranties(")
-    archived_fetch = controller.index("listWarranties({ scope, archived: true })")
-    between = controller[first_fetch:archived_fetch]
+    set_store = controller.index("setWarranties(processed,", first_fetch)
+    between = controller[first_fetch:set_store]
+    assert "includeArchived: lastLoadedIncludesArchived" in controller
     assert "if (!authService.isAuthenticated())" in between
+    # Single combined fetch for All view means no follow-up archived fetch can fire after logout.
+    assert "listWarranties({ scope, archived: true })" not in between
 
 
 def test_notes_modal_renders_team_entry_thread():

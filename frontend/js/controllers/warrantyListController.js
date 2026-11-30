@@ -3,8 +3,10 @@ import { listWarranties, saveUserPreferences, getGlobalViewStatus } from '../ser
 import {
 	getFilters,
 	updateFilter,
+	setFilters,
 	getWarranties as storeGetWarranties,
 	setWarranties,
+	areWarrantiesLoaded,
 	getIsGlobalView,
 	setIsGlobalView,
 	getCurrentView,
@@ -30,10 +32,17 @@ import { processWarrantyData } from '../lib/warrantyProcessing.js';
 import { exportWarranties, handleImport as importCsv } from '../components/importExport.js';
 import { deleteWarranty as deleteWarrantyAction, toggleArchiveStatus as toggleArchive, toggleVoidStatus as toggleVoid, confirmArchive as confirmArchiveAction } from '../components/warrantyActions.js';
 import { openEditModal, saveWarranty as saveEditedWarranty } from '../components/editModal.js';
-import { preloadWarrantyImages } from '../components/paperless.js';
 
 // Warranty List Controller
 // Incremental extraction of main list responsibilities with strict backward compatibility.
+
+let inFlightLoad = null;
+let isUpdatingWarrantiesFromLoad = false;
+let viewControlsInitPromise = null;
+
+export function waitForInFlightLoad() {
+	return inFlightLoad ? inFlightLoad.promise : Promise.resolve();
+}
 
 function callIfExists(fn, ...args) {
 	if (typeof fn === 'function') return fn(...args);
@@ -141,89 +150,118 @@ export async function loadWarranties(isAuthenticatedOverride) {
 	const isAuthenticated =
 		typeof isAuthenticatedOverride === 'boolean' ? isAuthenticatedOverride : authService.isAuthenticated();
 
-	showLoading();
+	const filters = getFilters();
+	const scope = isAuthenticated ? loadViewScopePreference() : DEFAULT_SCOPE;
+	const loadKey = `${isAuthenticated}:${scope}:${filters.status}`;
+
+	if (inFlightLoad && inFlightLoad.key === loadKey) {
+		return inFlightLoad.promise;
+	}
+
+	const runLoad = (async () => {
+		showLoading();
+		try {
+			loadViewPreference();
+
+			if (!isAuthenticated) {
+				renderEmptyState(
+					getWarrantiesListElement(),
+					(window.i18next && window.i18next.t('messages.login_to_view_warranties') || 'Please log in to view warranties.'),
+				);
+				isUpdatingWarrantiesFromLoad = true;
+				try {
+					setWarranties([], { warrantiesLoaded: false, lastLoadedArchived: false, lastLoadedIncludesArchived: false });
+				} finally {
+					isUpdatingWarrantiesFromLoad = false;
+				}
+				return;
+			}
+
+			setIsGlobalView(scope === 'global');
+			updateScopeButtons(scope);
+			updateScopeIcon(scope);
+			updateWarrantiesPanelTitle(scope === 'global');
+
+			const lastLoadedArchived = filters.status === 'archived';
+			const lastLoadedIncludesArchived = filters.status === 'all';
+
+			const primary = await listWarranties({
+				scope,
+				archived: lastLoadedArchived,
+				includeArchived: lastLoadedIncludesArchived,
+			});
+
+			// The user may have logged out while the fetch was in flight.
+			// Stop here instead of updating store state or rendering for a logged-out user.
+			if (!authService.isAuthenticated()) {
+				return;
+			}
+
+			const combined = Array.isArray(primary)
+				? primary.map((warranty) =>
+					lastLoadedArchived || warranty.is_archived
+						? { ...warranty, __isArchived: true }
+						: warranty,
+				)
+				: [];
+
+			const processed = combined.map(processWarranty);
+			isUpdatingWarrantiesFromLoad = true;
+			try {
+				setWarranties(processed, {
+					warrantiesLoaded: true,
+					lastLoadedArchived,
+					lastLoadedIncludesArchived,
+				});
+			} finally {
+				isUpdatingWarrantiesFromLoad = false;
+			}
+
+			if (!processed.length) {
+				renderEmptyState(
+					getWarrantiesListElement(),
+					(window.i18next && window.i18next.t('messages.no_warranties_found_add_first') || 'No warranties yet. Add your first warranty to get started.'),
+				);
+				return;
+			}
+
+			populateTagFilter();
+			populateVendorFilter();
+			populateWarrantyTypeFilter();
+			applyFilters();
+		} catch (error) {
+			console.error('[controller.loadWarranties] Error:', error);
+			renderEmptyState(
+				getWarrantiesListElement(),
+				(window.i18next && window.i18next.t('messages.error_loading_warranties_try_again') || 'Error loading warranties. Please try again.'),
+			);
+			showToast(
+				error?.message ||
+					((window.i18next && window.i18next.t('messages.error_loading_warranties_try_again') || 'Failed to load warranties')),
+				'error',
+			);
+		} finally {
+			hideLoading();
+		}
+	})();
+
+	const entry = { key: loadKey, promise: runLoad };
+	inFlightLoad = entry;
 	try {
-		loadViewPreference();
-
-		const filters = getFilters();
-
-		if (!isAuthenticated) {
-			renderEmptyState(
-				getWarrantiesListElement(),
-				(window.i18next && window.i18next.t('messages.login_to_view_warranties') || 'Please log in to view warranties.'),
-			);
-			setWarranties([], { warrantiesLoaded: false, lastLoadedArchived: false, lastLoadedIncludesArchived: false });
-			return;
-		}
-
-		const scope = loadViewScopePreference();
-		setIsGlobalView(scope === 'global');
-		updateScopeButtons(scope);
-		updateScopeIcon(scope);
-		updateWarrantiesPanelTitle(scope === 'global');
-
-		const primary = await listWarranties({ scope, archived: filters.status === 'archived' });
-
-		// The user may have logged out while the primary fetch was in flight.
-		// The token is read fresh on every request, so the follow-up archived
-		// fetch below would go out without credentials and draw a stray 401.
-		// Stop here instead of fetching or rendering for a logged-out user.
-		if (!authService.isAuthenticated()) {
-			return;
-		}
-
-		let lastLoadedArchived = filters.status === 'archived';
-		let lastLoadedIncludesArchived = false;
-
-		let combined = Array.isArray(primary)
-			? (lastLoadedArchived ? primary.map((warranty) => ({ ...warranty, __isArchived: true })) : primary)
-			: [];
-
-		if (filters.status === 'all') {
-			const archived = await listWarranties({ scope, archived: true });
-			const archivedMarked = Array.isArray(archived) ? archived.map((warranty) => ({ ...warranty, __isArchived: true })) : [];
-			combined = combined.concat(archivedMarked);
-			lastLoadedIncludesArchived = true;
-		}
-
-		const processed = combined.map(processWarranty);
-		setWarranties(processed, {
-			warrantiesLoaded: true,
-			lastLoadedArchived,
-			lastLoadedIncludesArchived,
-		});
-
-		// Preload images immediately so they're ready when cards render
-		preloadWarrantyImages(processed).catch(() => {});
-
-		if (!processed.length) {
-			renderEmptyState(
-				getWarrantiesListElement(),
-				(window.i18next && window.i18next.t('messages.no_warranties_found_add_first') || 'No warranties yet. Add your first warranty to get started.'),
-			);
-			return;
-		}
-
-		populateTagFilter();
-		populateVendorFilter();
-		populateWarrantyTypeFilter();
-		applyFilters();
-	} catch (error) {
-		console.error('[controller.loadWarranties] Error:', error);
-		renderEmptyState(
-			getWarrantiesListElement(),
-			(window.i18next && window.i18next.t('messages.error_loading_warranties_try_again') || 'Error loading warranties. Please try again.'),
-		);
-		showToast(
-			error?.message ||
-				((window.i18next && window.i18next.t('messages.error_loading_warranties_try_again') || 'Failed to load warranties')),
-			'error',
-		);
+		return await runLoad;
 	} finally {
-		hideLoading();
+		if (inFlightLoad === entry) {
+			inFlightLoad = null;
+		}
 	}
 }
 export function applyFilters() {
+	// Do not trigger a premature warranty fetch or empty render during initial
+	// filter hydration / i18n setup before the auth-driven load completes.
+	if (!areWarrantiesLoaded()) {
+		return;
+	}
+
 	const filters = getFilters();
 	const warranties = storeGetWarranties();
 
@@ -454,28 +492,41 @@ export async function switchToGlobalView() {
 	switchScope('global');
 }
 
-export async function initViewControls() {
-	const scopeDropdown = document.getElementById('scopeDropdown');
-	const adminViewSwitcher = document.getElementById('adminViewSwitcher');
-	try {
-		const status = await getGlobalViewStatus();
-		if (adminViewSwitcher) adminViewSwitcher.style.display = 'none';
-		const enabled = !!status?.enabled;
-		if (scopeDropdown) scopeDropdown.style.display = enabled ? 'block' : 'none';
-		if (!enabled) {
-			if (getIsGlobalView()) {
-				await switchScope('personal');
-			}
-		} else {
-			const savedScope = loadViewScopePreference();
-			updateScopeButtons(savedScope);
-			updateScopeIcon(savedScope);
-			updateWarrantiesPanelTitle(savedScope === 'global');
-		}
-	} catch (error) {
-		console.error('[warrantyListController] initViewControls failed', error);
-		if (scopeDropdown) scopeDropdown.style.display = 'block';
+export async function initViewControls(force = false) {
+	if (!authService.getToken()) {
+		return;
 	}
+	if (!force && viewControlsInitPromise) {
+		return viewControlsInitPromise;
+	}
+	const runInit = (async () => {
+		const scopeDropdown = document.getElementById('scopeDropdown');
+		const adminViewSwitcher = document.getElementById('adminViewSwitcher');
+		try {
+			const status = await getGlobalViewStatus();
+			if (adminViewSwitcher) adminViewSwitcher.style.display = 'none';
+			const enabled = !!status?.enabled;
+			if (scopeDropdown) scopeDropdown.style.display = enabled ? 'block' : 'none';
+			if (!enabled) {
+				if (getIsGlobalView()) {
+					await switchScope('personal');
+				}
+			} else {
+				const savedScope = loadViewScopePreference();
+				updateScopeButtons(savedScope);
+				updateScopeIcon(savedScope);
+				updateWarrantiesPanelTitle(savedScope === 'global');
+			}
+		} catch (error) {
+			if (viewControlsInitPromise === runInit) {
+				viewControlsInitPromise = null;
+			}
+			console.error('[warrantyListController] initViewControls failed', error);
+			if (scopeDropdown) scopeDropdown.style.display = 'block';
+		}
+	})();
+	viewControlsInitPromise = runInit;
+	return runInit;
 }
 
 export function loadFilterAndSortPreferences() {
@@ -487,12 +538,24 @@ export function loadFilterAndSortPreferences() {
 		if (!savedFilters || typeof savedFilters !== 'object') return;
 
 		const existing = getFilters();
-		if (savedFilters.status !== undefined) updateFilter('status', savedFilters.status || existing.status);
-		if (savedFilters.tag !== undefined) updateFilter('tag', savedFilters.tag || existing.tag);
-		if (savedFilters.vendor !== undefined) updateFilter('vendor', savedFilters.vendor || existing.vendor);
-		if (savedFilters.warranty_type !== undefined) updateFilter('warranty_type', savedFilters.warranty_type || existing.warranty_type);
-		if (savedFilters.search !== undefined) updateFilter('search', savedFilters.search || '');
-		if (savedFilters.sortBy !== undefined) updateFilter('sortBy', savedFilters.sortBy || existing.sortBy);
+		const nextFilters = {};
+		const assignIfChanged = (key, fallbackValue) => {
+			if (savedFilters[key] === undefined) return;
+			const nextVal = key === 'search' ? (savedFilters[key] || '') : (savedFilters[key] || fallbackValue);
+			if (nextVal !== existing[key]) {
+				nextFilters[key] = nextVal;
+			}
+		};
+		assignIfChanged('status', existing.status);
+		assignIfChanged('tag', existing.tag);
+		assignIfChanged('vendor', existing.vendor);
+		assignIfChanged('warranty_type', existing.warranty_type);
+		assignIfChanged('search', '');
+		assignIfChanged('sortBy', existing.sortBy);
+
+		if (Object.keys(nextFilters).length > 0) {
+			setFilters(nextFilters);
+		}
 
 		const searchInput = document.getElementById('searchWarranties');
 		const clearSearchBtn = document.getElementById('clearSearch');
@@ -689,10 +752,13 @@ export function initEventListeners() {
 
 	if (!window._wlcStoreEventsBound) {
 		const handleWarrantiesChanged = () => {
+			if (isUpdatingWarrantiesFromLoad || !areWarrantiesLoaded()) {
+				return;
+			}
 			populateTagFilter();
 			populateVendorFilter();
 			populateWarrantyTypeFilter();
-			renderWarrantiesList(storeGetWarranties());
+			applyFilters();
 		};
 		const handleFiltersChanged = () => applyFilters();
 		window.addEventListener(StoreEvents.WARRANTIES_CHANGED, handleWarrantiesChanged);
@@ -904,6 +970,8 @@ export function initEventListeners() {
 if (typeof window !== 'undefined') {
 	window.warrantyListController = {
 		loadWarranties,
+		waitForInFlightLoad,
+		areWarrantiesLoaded,
 		applyFilters,
 		renderWarranties,
 		filterWarranties,

@@ -550,20 +550,41 @@ document.addEventListener('DOMContentLoaded', function() {
         console.log(`[runAuthenticatedTasks] Current auth status before loading prefs/warranties: ${currentAuthStatus}`);
 
         if (currentAuthStatus) {
-            await loadAndApplyUserPreferences(true); // Pass true, as we've confirmed auth
-            await loadTags(); // Ensure all available tags are loaded
-            await loadCurrencies(); // Load currencies for dropdowns
-            
-            // Initialize Paperless-ngx integration
-            await initPaperlessNgxIntegration();
-            
-            // Initialize view controls for all users
-            initViewControls();
+            const hasModularListController = !!(
+                window.warrantyListController &&
+                typeof window.warrantyListController.loadWarranties === 'function'
+            );
+
+            // Run independent startup fetches concurrently instead of blocking
+            // warranty loading behind 4 sequential round-trips. When bootstrap.js
+            // is present on index.html it already loads currencies and Paperless status.
+            const startupTasks = [
+                loadAndApplyUserPreferences(true),
+                loadTags(),
+            ];
+            if (!hasModularListController) {
+                startupTasks.push(loadCurrencies(), initPaperlessNgxIntegration());
+            }
+            await Promise.allSettled(startupTasks);
 
             if (document.getElementById('warrantiesList')) {
-                console.log("[runAuthenticatedTasks] Loading warranty data...");
-                await loadWarranties(true); // Pass true
-                console.log('[DEBUG] After loadWarranties, warranties array:', warranties);
+                // Initialize view controls for the warranties list page
+                initViewControls();
+
+                if (hasModularListController) {
+                    if (typeof window.warrantyListController.waitForInFlightLoad === 'function') {
+                        await window.warrantyListController.waitForInFlightLoad();
+                    }
+                    if (
+                        typeof window.warrantyListController.areWarrantiesLoaded === 'function' &&
+                        !window.warrantyListController.areWarrantiesLoaded()
+                    ) {
+                        await loadWarranties(true);
+                    }
+                } else {
+                    console.log("[runAuthenticatedTasks] Loading warranty data...");
+                    await loadWarranties(true); // Pass true
+                }
                 // After warranties are loaded and filter dropdowns populated, load filter/sort prefs and apply
                 loadFilterAndSortPreferences();
                 // Reflect saved filters in UI selects if present
@@ -4282,6 +4303,17 @@ function initTagFunctionality() {
         return;
     }
 
+    // When modular tagManager is loaded on index.html it binds the main form
+    // tag inputs and loads tags once; only ensure tags are loaded here.
+    if (window.components?.tagManager?.loadTags) {
+        loadTags();
+        return;
+    }
+    if (mainFormTagSearch._legacyTagBound) {
+        return;
+    }
+    mainFormTagSearch._legacyTagBound = true;
+
     console.log('Initializing main form tag UI functionality (search, selection, manage button).');
 
     // Load allTags if not already loaded (needed for search suggestions in the main form)
@@ -4318,45 +4350,72 @@ function initTagFunctionality() {
     renderSelectedTags(); // Renders into mainFormSelectedTagsContainer
 }
 
+let legacyTagsLoadPromise = null;
+let legacyTagsLoaded = false;
+
 // Function to load all tags
 async function loadTags(force = false) {
     console.log('[script.js] loadTags() called. Current page:', window.location.pathname);
-    
-    // Check if tags are already loaded and reasonably populated
-    if (!force && allTags && allTags.length > 0) {
-        console.log('[script.js] Tags already loaded in allTags global. Skipping fetch. Count:', allTags.length);
-        // Optionally, re-dispatch the event if other components might need it on subsequent (though now less likely) calls
-        // document.dispatchEvent(new CustomEvent('allTagsLoaded', { detail: allTags }));
-        return;
-    }
 
-    try {
-        const token = auth.getToken();
-        if (!token) {
-            console.warn('[script.js] No token available for loadTags. User might not be authenticated yet.');
-            allTags = []; // Ensure allTags is empty if we can't load
-            return;
-        }
-        const response = await fetch('/api/tags', {
-            headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.error('[script.js] Failed to load tags:', response.status, errorText);
-            allTags = []; // Default to empty on error
-            return;
-        }
-        const fetchedTags = await response.json();
-        // Assuming fetchedTags is an array of {id, name, color, ...} as expected by other functions
-        allTags = fetchedTags;
-        console.log('[script.js] All tags loaded into global allTags variable:', allTags.length, 'tags. Sample:', allTags.slice(0,2));
-        // Dispatch event for any components that might be waiting for tags (e.g., Tagify instances)
+    if (window.components?.tagManager?.loadTags) {
+        const loaded = await window.components.tagManager.loadTags(force);
+        allTags = Array.isArray(loaded)
+            ? loaded
+            : (Array.isArray(window.allTags) ? window.allTags : []);
+        legacyTagsLoaded = true;
         document.dispatchEvent(new CustomEvent('allTagsLoaded', { detail: allTags }));
-
-    } catch (error) {
-        console.error('[script.js] Error in loadTags():', error);
-        allTags = []; // Default to empty on critical error
+        return allTags;
     }
+
+    // Check if tags are already loaded and reasonably populated
+    if (!force && (legacyTagsLoaded || (allTags && allTags.length > 0))) {
+        console.log('[script.js] Tags already loaded in allTags global. Skipping fetch. Count:', allTags.length);
+        return allTags;
+    }
+
+    if (!force && legacyTagsLoadPromise) {
+        return legacyTagsLoadPromise;
+    }
+
+    const token = auth.getToken();
+    if (!token) {
+        console.warn('[script.js] No token available for loadTags. User might not be authenticated yet.');
+        allTags = []; // Ensure allTags is empty if we can't load
+        return allTags;
+    }
+
+    const loadPromise = (async () => {
+        try {
+            const response = await fetch('/api/tags', {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (!response.ok) {
+                const errorText = await response.text();
+                console.error('[script.js] Failed to load tags:', response.status, errorText);
+                allTags = []; // Default to empty on error
+                return allTags;
+            }
+            const fetchedTags = await response.json();
+            // Assuming fetchedTags is an array of {id, name, color, ...} as expected by other functions
+            allTags = Array.isArray(fetchedTags) ? fetchedTags : [];
+            legacyTagsLoaded = true;
+            console.log('[script.js] All tags loaded into global allTags variable:', allTags.length, 'tags. Sample:', allTags.slice(0,2));
+            // Dispatch event for any components that might be waiting for tags (e.g., Tagify instances)
+            document.dispatchEvent(new CustomEvent('allTagsLoaded', { detail: allTags }));
+            return allTags;
+        } catch (error) {
+            console.error('[script.js] Error in loadTags():', error);
+            allTags = []; // Default to empty on critical error
+            return allTags;
+        } finally {
+            if (legacyTagsLoadPromise === loadPromise) {
+                legacyTagsLoadPromise = null;
+            }
+        }
+    })();
+
+    legacyTagsLoadPromise = loadPromise;
+    return loadPromise;
 }
 
 // Render the tags dropdown list
@@ -7009,14 +7068,27 @@ async function loadAndApplyUserPreferences(isAuthenticated) { // Added isAuthent
         
         try {
             console.log('[Prefs Loader] Fetching /api/auth/preferences with token.');
-            const response = await fetch('/api/auth/preferences', {
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                }
-            });
+            if (!window._warrackerUserPrefsPromise) {
+                window._warrackerUserPrefsPromise = fetch('/api/auth/preferences', {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                }).then(async (response) => {
+                    if (!response.ok) {
+                        const errorData = await response.json().catch(() => ({}));
+                        console.warn(`[Prefs Loader] Failed to load preferences from API: ${response.status}`, errorData.message || '');
+                        window._warrackerUserPrefsPromise = null;
+                        return null;
+                    }
+                    return response.json();
+                }).catch((err) => {
+                    window._warrackerUserPrefsPromise = null;
+                    throw err;
+                });
+            }
 
-            if (response.ok) {
-                const apiPrefs = await response.json();
+            const apiPrefs = await window._warrackerUserPrefsPromise;
+            if (apiPrefs) {
                 console.log('[Prefs Loader] Preferences loaded from API:', apiPrefs);
 
                 // Save relevant prefs to localStorage
@@ -7067,8 +7139,6 @@ async function loadAndApplyUserPreferences(isAuthenticated) { // Added isAuthent
                 // updateCurrencySymbols(); 
 
             } else {
-                const errorData = await response.json().catch(() => ({}));
-                console.warn(`[Prefs Loader] Failed to load preferences from API: ${response.status}`, errorData.message || '');
                 // Set defaults in localStorage maybe?
                 if (!localStorage.getItem('dateFormat')) localStorage.setItem('dateFormat', 'MDY');
                 if (!localStorage.getItem(`${prefix}currencySymbol`)) localStorage.setItem(`${prefix}currencySymbol`, '$');
@@ -7287,54 +7357,78 @@ async function loadSecureImages() {
 
 // Global variable to store Paperless-ngx enabled state
 let paperlessNgxEnabled = false;
+let legacyPaperlessStatusPromise = null;
+let legacyPaperlessStatusChecked = false;
 
 /**
  * Check if Paperless-ngx integration is enabled
  */
-async function checkPaperlessNgxStatus() {
-    try {
-        const token = localStorage.getItem('auth_token');
-        if (!token) return false;
-
-        // Any signed-in user may read the enabled flag (see
-        // GET /api/paperless/status). The old /api/admin/settings
-        // route is admin-only, so it hid Paperless browse/link from
-        // every non-admin user; it remains only as a fallback.
-        const statusResponse = await fetch('/api/paperless/status', {
-            method: 'GET',
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json'
-            }
-        });
-
-        if (statusResponse.ok) {
-            const status = await statusResponse.json();
-            paperlessNgxEnabled = status.paperless_enabled === 'true' || status.paperless_enabled === true;
-            window.paperlessNgxEnabled = paperlessNgxEnabled;
-            console.log('[Paperless-ngx] Integration status:', paperlessNgxEnabled);
-            return paperlessNgxEnabled;
-        }
-
-        const response = await fetch('/api/admin/settings', {
-            method: 'GET',
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json'
-            }
-        });
-
-        if (response.ok) {
-            const settings = await response.json();
-            paperlessNgxEnabled = settings.paperless_enabled === 'true';
-            window.paperlessNgxEnabled = paperlessNgxEnabled; // Set global variable
-            console.log('[Paperless-ngx] Integration status:', paperlessNgxEnabled);
-            return paperlessNgxEnabled;
-        }
-    } catch (error) {
-        console.error('[Paperless-ngx] Error checking status:', error);
+async function checkPaperlessNgxStatus(force = false) {
+    if (window.components?.paperless?.checkPaperlessNgxStatus) {
+        paperlessNgxEnabled = await window.components.paperless.checkPaperlessNgxStatus(force);
+        window.paperlessNgxEnabled = paperlessNgxEnabled;
+        legacyPaperlessStatusChecked = true;
+        return paperlessNgxEnabled;
     }
-    return false;
+    if (!force && legacyPaperlessStatusChecked) {
+        return paperlessNgxEnabled;
+    }
+    if (!force && legacyPaperlessStatusPromise) {
+        return legacyPaperlessStatusPromise;
+    }
+    const runCheck = (async () => {
+        try {
+            const token = localStorage.getItem('auth_token');
+            if (!token) return false;
+
+            // Any signed-in user may read the enabled flag (see
+            // GET /api/paperless/status). The old /api/admin/settings
+            // route is admin-only, so it hid Paperless browse/link from
+            // every non-admin user; it remains only as a fallback.
+            const statusResponse = await fetch('/api/paperless/status', {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (statusResponse.ok) {
+                const status = await statusResponse.json();
+                paperlessNgxEnabled = status.paperless_enabled === 'true' || status.paperless_enabled === true;
+                legacyPaperlessStatusChecked = true;
+                window.paperlessNgxEnabled = paperlessNgxEnabled;
+                console.log('[Paperless-ngx] Integration status:', paperlessNgxEnabled);
+                return paperlessNgxEnabled;
+            }
+
+            const response = await fetch('/api/admin/settings', {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (response.ok) {
+                const settings = await response.json();
+                paperlessNgxEnabled = settings.paperless_enabled === 'true';
+                legacyPaperlessStatusChecked = true;
+                window.paperlessNgxEnabled = paperlessNgxEnabled; // Set global variable
+                console.log('[Paperless-ngx] Integration status:', paperlessNgxEnabled);
+                return paperlessNgxEnabled;
+            }
+        } catch (error) {
+            console.error('[Paperless-ngx] Error checking status:', error);
+        } finally {
+            if (legacyPaperlessStatusPromise === runCheck) {
+                legacyPaperlessStatusPromise = null;
+            }
+        }
+        return false;
+    })();
+    legacyPaperlessStatusPromise = runCheck;
+    return runCheck;
 }
 
 /**
@@ -7639,6 +7733,11 @@ async function processEditPaperlessNgxUploads(formData) {
 
 // Initialize Paperless-ngx integration when the page loads
 document.addEventListener('DOMContentLoaded', function() {
+    // When modular paperless.js (via bootstrap.js) is present, it initializes
+    // Paperless-ngx status on authStateReady without a redundant delayed fetch.
+    if (window.components?.paperless?.initPaperlessIntegration) {
+        return;
+    }
     // Initialize after a short delay to ensure other components are loaded
     setTimeout(() => {
         initPaperlessNgxIntegration();

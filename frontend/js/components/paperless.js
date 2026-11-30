@@ -103,41 +103,60 @@ export function hidePaperlessUploadLoading() {
 	overlay.remove();
 }
 
-export async function checkPaperlessNgxStatus() {
-	try {
-		const token = getAuthToken();
-		if (!token) return false;
-		// Any signed-in user may read the enabled flag (see
-		// GET /api/paperless/status). The old /api/admin/settings
-		// route is admin-only, so it hid Paperless browse/link from
-		// every non-admin user; it remains only as a fallback.
-		const statusResponse = await fetch('/api/paperless/status', {
-			headers: {
-				Authorization: `Bearer ${token}`,
-				'Content-Type': 'application/json',
-			},
-		});
-		if (statusResponse.ok) {
-			const status = await statusResponse.json();
-			paperlessNgxEnabled = status.paperless_enabled === 'true' || status.paperless_enabled === true;
+let paperlessStatusPromise = null;
+let paperlessStatusChecked = false;
+
+export async function checkPaperlessNgxStatus(force = false) {
+	if (!force && paperlessStatusChecked) {
+		return paperlessNgxEnabled;
+	}
+	if (!force && paperlessStatusPromise) {
+		return paperlessStatusPromise;
+	}
+	const runCheck = (async () => {
+		try {
+			const token = getAuthToken();
+			if (!token) return false;
+			// Any signed-in user may read the enabled flag (see
+			// GET /api/paperless/status). The old /api/admin/settings
+			// route is admin-only, so it hid Paperless browse/link from
+			// every non-admin user; it remains only as a fallback.
+			const statusResponse = await fetch('/api/paperless/status', {
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json',
+				},
+			});
+			if (statusResponse.ok) {
+				const status = await statusResponse.json();
+				paperlessNgxEnabled = status.paperless_enabled === 'true' || status.paperless_enabled === true;
+				paperlessStatusChecked = true;
+				window.paperlessNgxEnabled = paperlessNgxEnabled;
+				return paperlessNgxEnabled;
+			}
+			const response = await fetch('/api/admin/settings', {
+				headers: {
+					Authorization: `Bearer ${token}`,
+					'Content-Type': 'application/json',
+				},
+			});
+			if (!response.ok) return false;
+			const settings = await response.json();
+			paperlessNgxEnabled = settings.paperless_enabled === 'true';
+			paperlessStatusChecked = true;
 			window.paperlessNgxEnabled = paperlessNgxEnabled;
 			return paperlessNgxEnabled;
+		} catch (error) {
+			console.error('[paperless] Failed to check status', error);
+			return false;
+		} finally {
+			if (paperlessStatusPromise === runCheck) {
+				paperlessStatusPromise = null;
+			}
 		}
-		const response = await fetch('/api/admin/settings', {
-			headers: {
-				Authorization: `Bearer ${token}`,
-				'Content-Type': 'application/json',
-			},
-		});
-		if (!response.ok) return false;
-		const settings = await response.json();
-		paperlessNgxEnabled = settings.paperless_enabled === 'true';
-		window.paperlessNgxEnabled = paperlessNgxEnabled;
-		return paperlessNgxEnabled;
-	} catch (error) {
-		console.error('[paperless] Failed to check status', error);
-		return false;
-	}
+	})();
+	paperlessStatusPromise = runCheck;
+	return runCheck;
 }
 
 export async function initPaperlessIntegration() {
@@ -741,91 +760,116 @@ export function togglePaperlessBrowseSections() {
 
 // Image preload cache - stores blob URLs by secure path
 const imageCache = new Map();
+const inFlightImageLoads = new Map();
+const MAX_CONCURRENT_IMAGE_FETCHES = 4;
+let activeImageFetches = 0;
+const imageFetchQueue = [];
+
+function runWithImageConcurrencyLimit(task) {
+	return new Promise((resolve, reject) => {
+		const start = () => {
+			activeImageFetches += 1;
+			Promise.resolve()
+				.then(task)
+				.then(resolve, reject)
+				.finally(() => {
+					activeImageFetches -= 1;
+					const next = imageFetchQueue.shift();
+					if (next) next();
+				});
+		};
+		if (activeImageFetches < MAX_CONCURRENT_IMAGE_FETCHES) {
+			start();
+		} else {
+			imageFetchQueue.push(start);
+		}
+	});
+}
+
+function fetchSecureImageBlobUrl(secureUrl, token) {
+	if (imageCache.has(secureUrl)) {
+		return Promise.resolve(imageCache.get(secureUrl));
+	}
+	if (inFlightImageLoads.has(secureUrl)) {
+		return inFlightImageLoads.get(secureUrl);
+	}
+	const promise = runWithImageConcurrencyLimit(async () => {
+		const response = await fetch(secureUrl, {
+			headers: { Authorization: `Bearer ${token}` },
+		});
+		if (!response.ok) return null;
+		const blob = await response.blob();
+		const blobUrl = URL.createObjectURL(blob);
+		imageCache.set(secureUrl, blobUrl);
+		return blobUrl;
+	})
+		.catch(() => null)
+		.finally(() => {
+			inFlightImageLoads.delete(secureUrl);
+		});
+	inFlightImageLoads.set(secureUrl, promise);
+	return promise;
+}
 
 // Preload images from warranties data before rendering
 export async function preloadWarrantyImages(warranties) {
 	const token = getAuthToken();
 	if (!token || !Array.isArray(warranties)) return;
-	
-	const imagePaths = warranties
-		.filter(w => w.product_photo_path && w.product_photo_path !== 'null')
-		.map(w => {
-			const sanitizedPath = w.product_photo_path.replace('uploads/', '');
-			return `/api/secure-file/${sanitizedPath}`;
-		})
-		.filter(path => !imageCache.has(path)); // Only load uncached images
-	
-	if (imagePaths.length === 0) return;
-	
-	// Preload all images in parallel
-	const loadPromises = imagePaths.map(async (secureUrl) => {
-		try {
-			const response = await fetch(secureUrl, {
-				headers: { Authorization: `Bearer ${token}` },
-			});
-			if (!response.ok) return;
-			const blob = await response.blob();
-			const blobUrl = URL.createObjectURL(blob);
-			imageCache.set(secureUrl, blobUrl);
-		} catch (error) {
-			// Silently fail for preload - will retry on render
-		}
-	});
-	
-	await Promise.all(loadPromises);
+
+	const uniquePaths = Array.from(
+		new Set(
+			warranties
+				.filter(w => w.product_photo_path && w.product_photo_path !== 'null')
+				.map(w => `/api/secure-file/${w.product_photo_path.replace('uploads/', '')}`)
+				.filter(path => !imageCache.has(path)),
+		),
+	);
+
+	if (uniquePaths.length === 0) return;
+	await Promise.all(uniquePaths.map((secureUrl) => fetchSecureImageBlobUrl(secureUrl, token)));
 }
 
 export async function loadSecureImages() {
 	const token = getAuthToken();
 	if (!token) return;
 	const secureImages = document.querySelectorAll('img.secure-image[data-secure-src]');
-	
-	// Load all images in parallel for better performance
+	if (!secureImages.length) return;
+
 	const loadPromises = Array.from(secureImages).map(async (img) => {
 		try {
+			const secureUrl = img.getAttribute('data-secure-src');
+			if (!secureUrl) return;
+
 			const existingBlobUrl = img.getAttribute('data-blob-url');
 			// Skip if already loaded and has valid blob URL
 			if (img.classList.contains('loaded') && existingBlobUrl && img.src.startsWith('blob:')) {
 				return;
 			}
-			// Clean up existing blob URL if present
+			// Only revoke a detached blob URL if it is not still referenced by imageCache
 			if (existingBlobUrl) {
-				URL.revokeObjectURL(existingBlobUrl);
+				const isCached = Array.from(imageCache.values()).includes(existingBlobUrl);
+				if (!isCached) {
+					URL.revokeObjectURL(existingBlobUrl);
+				}
 				img.removeAttribute('data-blob-url');
 				img.classList.remove('loaded');
 			}
-			const secureUrl = img.getAttribute('data-secure-src');
-			
-			// Check cache first for instant loading
-			if (imageCache.has(secureUrl)) {
-				const cachedBlobUrl = imageCache.get(secureUrl);
-				img.src = cachedBlobUrl;
-				img.setAttribute('data-blob-url', cachedBlobUrl);
-				img.classList.add('loaded');
-				return;
-			}
-			
-			// Fetch if not in cache
-			const response = await fetch(secureUrl, {
-				headers: { Authorization: `Bearer ${token}` },
-			});
-			if (!response.ok) {
+
+			// Reuse cache or deduplicated in-flight fetch (with bounded concurrency)
+			const blobUrl = await fetchSecureImageBlobUrl(secureUrl, token);
+			if (!blobUrl) {
 				img.style.display = 'none';
 				return;
 			}
-			const blob = await response.blob();
-			const blobUrl = URL.createObjectURL(blob);
 			img.src = blobUrl;
 			img.setAttribute('data-blob-url', blobUrl);
 			img.classList.add('loaded');
-			// Also cache for future use
-			imageCache.set(secureUrl, blobUrl);
 		} catch (error) {
 			console.error('[paperless] loadSecureImages failed for', img.getAttribute('data-secure-src'), error);
 			img.style.display = 'none';
 		}
 	});
-	
+
 	await Promise.all(loadPromises);
 }
 
@@ -833,6 +877,7 @@ export async function loadSecureImages() {
 export function clearImageCache() {
 	imageCache.forEach((blobUrl) => URL.revokeObjectURL(blobUrl));
 	imageCache.clear();
+	inFlightImageLoads.clear();
 }
 
 if (typeof window !== 'undefined') {
@@ -848,11 +893,13 @@ if (typeof window !== 'undefined') {
 	window.changePage = changePage;
 	// Expose via components namespace for modular access
 	window.components = window.components || {};
-	window.components.paperless = {
+	window.components.paperless = Object.assign(window.components.paperless || {}, {
+		checkPaperlessNgxStatus,
+		initPaperlessIntegration,
 		loadSecureImages,
 		preloadWarrantyImages,
 		clearImageCache,
-	};
+	});
 }
 
 export default {
@@ -963,11 +1010,11 @@ export function renderDocumentsList(container, documents = []) {
 // Global exposure
 if (typeof window !== 'undefined') {
   window.components = window.components || {};
-  window.components.paperless = {
+  window.components.paperless = Object.assign(window.components.paperless || {}, {
     renderLoading,
     renderError,
     renderDocumentsList,
-  };
+  });
 }
 
 

@@ -69,9 +69,9 @@ export async function getStatistics() {
   return res.json();
 }
 
-export async function listWarranties({ scope = 'personal', archived = false } = {}) {
+export async function listWarranties({ scope = 'personal', archived = false, includeArchived = false } = {}) {
   const base = scope === 'global' ? '/api/warranties/global' : '/api/warranties';
-  const path = archived ? `${base}/archived` : base;
+  const path = archived ? `${base}/archived` : (includeArchived ? `${base}?include_archived=true` : base);
   const res = await baseRequest(path);
   return res.json();
 }

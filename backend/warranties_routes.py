@@ -521,73 +521,150 @@ def convert_decimals(obj):
     else:
         return obj
 
+def _hydrate_warranty_rows(
+    cur,
+    rows,
+    columns,
+    *,
+    viewer_user_id=None,
+    viewer_is_admin=False,
+    include_user_display_name=False,
+    redact_non_owner_private=False,
+):
+    """Hydrate warranty rows with batched O(1) child queries instead of N+1 loops."""
+    if not rows:
+        return []
+
+    warranties_list = []
+    warranty_ids = []
+    for row in rows:
+        warranty_dict = dict(zip(columns, row))
+        for key, value in warranty_dict.items():
+            if isinstance(value, (datetime, date)):
+                warranty_dict[key] = value.isoformat()
+            elif isinstance(value, Decimal):
+                warranty_dict[key] = float(value)
+        warranties_list.append(warranty_dict)
+        warranty_ids.append(warranty_dict['id'])
+
+    # Batch-fetch all child records in 5 indexed queries total instead of
+    # running 2N+1 queries plus per-row correlated subqueries.
+    cur.execute(
+        'SELECT warranty_id, serial_number FROM serial_numbers WHERE warranty_id = ANY(%s)',
+        (warranty_ids,),
+    )
+    serials_by_wid = {}
+    for wid, sn in cur.fetchall():
+        serials_by_wid.setdefault(wid, []).append(sn)
+
+    cur.execute('''
+        SELECT wt.warranty_id, t.id, t.name, t.color
+        FROM tags t
+        JOIN warranty_tags wt ON t.id = wt.tag_id
+        WHERE wt.warranty_id = ANY(%s)
+        ORDER BY wt.warranty_id, t.name
+    ''', (warranty_ids,))
+    tags_by_wid = {}
+    for wid, tid, tname, tcolor in cur.fetchall():
+        tags_by_wid.setdefault(wid, []).append({'id': tid, 'name': tname, 'color': tcolor})
+
+    cur.execute('''
+        SELECT
+            warranty_id,
+            CASE
+                WHEN BOOL_OR(status IN ('Submitted', 'In Progress')) THEN 'OPEN'
+                ELSE 'FINISHED'
+            END AS claim_status_summary
+        FROM warranty_claims
+        WHERE warranty_id = ANY(%s)
+        GROUP BY warranty_id
+    ''', (warranty_ids,))
+    claims_by_wid = {wid: status for wid, status in cur.fetchall()}
+
+    cur.execute(
+        'SELECT warranty_id, COUNT(*) FROM warranty_expiry_history WHERE warranty_id = ANY(%s) GROUP BY warranty_id',
+        (warranty_ids,),
+    )
+    expiry_counts_by_wid = {wid: count for wid, count in cur.fetchall()}
+
+    cur.execute(
+        'SELECT warranty_id, COUNT(*) FROM warranty_note_entries WHERE warranty_id = ANY(%s) GROUP BY warranty_id',
+        (warranty_ids,),
+    )
+    note_counts_by_wid = {wid: count for wid, count in cur.fetchall()}
+
+    for warranty_dict in warranties_list:
+        wid = warranty_dict['id']
+        warranty_dict['serial_numbers'] = serials_by_wid.get(wid, [])
+        warranty_dict['tags'] = tags_by_wid.get(wid, [])
+        warranty_dict['claim_status_summary'] = claims_by_wid.get(wid, 'NO_CLAIMS')
+        warranty_dict['expiry_change_count'] = expiry_counts_by_wid.get(wid, 0)
+        warranty_dict['note_entry_count'] = note_counts_by_wid.get(wid, 0)
+
+        if include_user_display_name:
+            first_name = warranty_dict.get('first_name', '').strip() if warranty_dict.get('first_name') else ''
+            last_name = warranty_dict.get('last_name', '').strip() if warranty_dict.get('last_name') else ''
+            username = warranty_dict.get('username', '').strip() if warranty_dict.get('username') else ''
+
+            if first_name and last_name:
+                warranty_dict['user_display_name'] = f"{first_name} {last_name}"
+            elif first_name:
+                warranty_dict['user_display_name'] = first_name
+            elif username:
+                warranty_dict['user_display_name'] = username
+            else:
+                warranty_dict['user_display_name'] = 'Unknown User'
+
+        if redact_non_owner_private and not viewer_is_admin and warranty_dict.get('user_id') != viewer_user_id:
+            warranty_dict.pop('email', None)
+            warranty_dict['other_document_path'] = None
+            warranty_dict['other_document_url'] = None
+            warranty_dict['paperless_other_id'] = None
+
+    return warranties_list
+
+
 @warranties_bp.route('/warranties', methods=['GET'])
 @token_required
 def get_warranties():
     conn = None
     try:
         user_id = request.user['id']
-        # is_admin = request.user.get('is_admin', False) # Removed admin check
+        include_archived = request.args.get('include_archived', '').lower() == 'true'
 
         conn = get_db_connection()
         with conn.cursor() as cur:
             # Always fetch warranties belonging to the logged-in user
-            # Removed the if is_admin: block
-            # Replaced warranty_years with warranty_duration_years, warranty_duration_months, warranty_duration_days
-            cur.execute('''
-                SELECT 
-                    w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path, w.product_url, w.notes,
-                    w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime, w.vendor, w.warranty_type,
-                    w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days, w.product_photo_path, w.currency,
-                    w.paperless_invoice_id, w.paperless_manual_id, w.paperless_photo_id, w.paperless_other_id,
-                    w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at,
-                    CASE
-                        WHEN COUNT(c.id) = 0 THEN 'NO_CLAIMS'
-                        WHEN BOOL_OR(c.status IN ('Submitted', 'In Progress')) THEN 'OPEN'
-                        ELSE 'FINISHED'
-                    END AS claim_status_summary,
-                    (SELECT COUNT(*) FROM warranty_expiry_history h WHERE h.warranty_id = w.id) AS expiry_change_count,
-                    (SELECT COUNT(*) FROM warranty_note_entries n WHERE n.warranty_id = w.id) AS note_entry_count
-                FROM warranties w
-                LEFT JOIN warranty_claims c ON w.id = c.warranty_id
-                WHERE w.user_id = %s AND w.archived_at IS NULL
-                GROUP BY w.id
-                ORDER BY CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
-            ''', (user_id,))
-                
+            if include_archived:
+                cur.execute('''
+                    SELECT
+                        w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path, w.product_url, w.notes,
+                        w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime, w.vendor, w.warranty_type,
+                        w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days, w.product_photo_path, w.currency,
+                        w.paperless_invoice_id, w.paperless_manual_id, w.paperless_photo_id, w.paperless_other_id,
+                        w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at,
+                        (w.archived_at IS NOT NULL) AS is_archived
+                    FROM warranties w
+                    WHERE w.user_id = %s
+                    ORDER BY CASE WHEN w.archived_at IS NOT NULL THEN 1 ELSE 0 END, CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
+                ''', (user_id,))
+            else:
+                cur.execute('''
+                    SELECT
+                        w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path, w.product_url, w.notes,
+                        w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime, w.vendor, w.warranty_type,
+                        w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days, w.product_photo_path, w.currency,
+                        w.paperless_invoice_id, w.paperless_manual_id, w.paperless_photo_id, w.paperless_other_id,
+                        w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at
+                    FROM warranties w
+                    WHERE w.user_id = %s AND w.archived_at IS NULL
+                    ORDER BY CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
+                ''', (user_id,))
+
             warranties = cur.fetchall()
             columns = [desc[0] for desc in cur.description]
-            warranties_list = []
-            
-            for row in warranties:
-                warranty_dict = dict(zip(columns, row))
-                # Convert date objects to ISO format strings for JSON serialization
-                for key, value in warranty_dict.items():
-                    if isinstance(value, (datetime, date)):
-                        warranty_dict[key] = value.isoformat()
-                    # Convert Decimal objects to float for JSON serialization
-                    elif isinstance(value, Decimal):
-                        warranty_dict[key] = float(value)
-                
-                # Get serial numbers for this warranty
-                warranty_id = warranty_dict['id']
-                cur.execute('SELECT serial_number FROM serial_numbers WHERE warranty_id = %s', (warranty_id,))
-                serial_numbers = [row[0] for row in cur.fetchall()]
-                warranty_dict['serial_numbers'] = serial_numbers
-                
-                # Get tags for this warranty (show all associated tags the user can see via warranty access)
-                cur.execute('''
-                    SELECT t.id, t.name, t.color
-                    FROM tags t
-                    JOIN warranty_tags wt ON t.id = wt.tag_id
-                    WHERE wt.warranty_id = %s -- Removed user_id/is_admin filter here
-                    ORDER BY t.name
-                ''', (warranty_id,))
-                tags = [{'id': t[0], 'name': t[1], 'color': t[2]} for t in cur.fetchall()]
-                warranty_dict['tags'] = tags
-                
-                warranties_list.append(warranty_dict)
-                
+            warranties_list = _hydrate_warranty_rows(cur, warranties, columns)
+
             return jsonify(warranties_list)
     except Exception as e:
         current_app.logger.error(f"Error retrieving warranties: {e}")
@@ -606,54 +683,20 @@ def get_archived_warranties():
         conn = get_db_connection()
         with conn.cursor() as cur:
             cur.execute('''
-                SELECT 
+                SELECT
                     w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path, w.product_url, w.notes,
                     w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime, w.vendor, w.warranty_type,
                     w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days, w.product_photo_path, w.currency,
                     w.paperless_invoice_id, w.paperless_manual_id, w.paperless_photo_id, w.paperless_other_id,
-                    w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at,
-                    CASE
-                        WHEN COUNT(c.id) = 0 THEN 'NO_CLAIMS'
-                        WHEN BOOL_OR(c.status IN ('Submitted', 'In Progress')) THEN 'OPEN'
-                        ELSE 'FINISHED'
-                    END AS claim_status_summary,
-                    (SELECT COUNT(*) FROM warranty_expiry_history h WHERE h.warranty_id = w.id) AS expiry_change_count,
-                    (SELECT COUNT(*) FROM warranty_note_entries n WHERE n.warranty_id = w.id) AS note_entry_count
+                    w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at
                 FROM warranties w
-                LEFT JOIN warranty_claims c ON w.id = c.warranty_id
                 WHERE w.user_id = %s AND w.archived_at IS NOT NULL
-                GROUP BY w.id
                 ORDER BY w.archived_at DESC NULLS LAST, w.updated_at DESC NULLS LAST, w.product_name
             ''', (user_id,))
 
             warranties = cur.fetchall()
             columns = [desc[0] for desc in cur.description]
-            warranties_list = []
-
-            for row in warranties:
-                warranty_dict = dict(zip(columns, row))
-                for key, value in warranty_dict.items():
-                    if isinstance(value, (datetime, date)):
-                        warranty_dict[key] = value.isoformat()
-                    elif isinstance(value, Decimal):
-                        warranty_dict[key] = float(value)
-
-                warranty_id = warranty_dict['id']
-                cur.execute('SELECT serial_number FROM serial_numbers WHERE warranty_id = %s', (warranty_id,))
-                serial_numbers = [row[0] for row in cur.fetchall()]
-                warranty_dict['serial_numbers'] = serial_numbers
-
-                cur.execute('''
-                    SELECT t.id, t.name, t.color
-                    FROM tags t
-                    JOIN warranty_tags wt ON t.id = wt.tag_id
-                    WHERE wt.warranty_id = %s
-                    ORDER BY t.name
-                ''', (warranty_id,))
-                tags = [{'id': t[0], 'name': t[1], 'color': t[2]} for t in cur.fetchall()]
-                warranty_dict['tags'] = tags
-
-                warranties_list.append(warranty_dict)
+            warranties_list = _hydrate_warranty_rows(cur, warranties, columns)
 
             return jsonify(warranties_list)
     except Exception as e:
@@ -2261,82 +2304,35 @@ def get_all_warranties():
         with conn.cursor() as cur:
             # Get all warranties from all users with user information (exclude archived by default)
             cur.execute('''
-                SELECT 
-                    w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path, 
-                    w.product_url, w.notes, w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime, 
+                SELECT
+                    w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path,
+                    w.product_url, w.notes, w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime,
                     w.vendor, w.warranty_type, w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days, w.product_photo_path, w.currency,
                     w.paperless_invoice_id, w.paperless_manual_id, w.paperless_photo_id, w.paperless_other_id,
                     w.invoice_url, w.manual_url, w.other_document_url,
-                    u.username, u.email, u.first_name, u.last_name,
-                    CASE
-                        WHEN COUNT(c.id) = 0 THEN 'NO_CLAIMS'
-                        WHEN BOOL_OR(c.status IN ('Submitted', 'In Progress')) THEN 'OPEN'
-                        ELSE 'FINISHED'
-                    END AS claim_status_summary,
-                    (SELECT COUNT(*) FROM warranty_expiry_history h WHERE h.warranty_id = w.id) AS expiry_change_count,
-                    (SELECT COUNT(*) FROM warranty_note_entries n WHERE n.warranty_id = w.id) AS note_entry_count
+                    u.username, u.email, u.first_name, u.last_name
                 FROM warranties w
                 JOIN users u ON w.user_id = u.id
-                LEFT JOIN warranty_claims c ON w.id = c.warranty_id
                 WHERE w.archived_at IS NULL
-                GROUP BY w.id, u.id
                 ORDER BY u.username, CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
             ''')
-                
+
             warranties = cur.fetchall()
             columns = [desc[0] for desc in cur.description]
-            warranties_list = []
-            
-            for row in warranties:
-                warranty_dict = dict(zip(columns, row))
-                # Convert date objects to ISO format strings for JSON serialization
-                for key, value in warranty_dict.items():
-                    if isinstance(value, (datetime, date)):
-                        warranty_dict[key] = value.isoformat()
-                    # Convert Decimal objects to float for JSON serialization
-                    elif isinstance(value, Decimal):
-                        warranty_dict[key] = float(value)
-                
-                # Get serial numbers for this warranty
-                warranty_id = warranty_dict['id']
-                cur.execute('SELECT serial_number FROM serial_numbers WHERE warranty_id = %s', (warranty_id,))
-                serial_numbers = [row[0] for row in cur.fetchall()]
-                warranty_dict['serial_numbers'] = serial_numbers
-                
-                # Get tags for this warranty
-                cur.execute('''
-                    SELECT t.id, t.name, t.color
-                    FROM tags t
-                    JOIN warranty_tags wt ON t.id = wt.tag_id
-                    WHERE wt.warranty_id = %s
-                    ORDER BY t.name
-                ''', (warranty_id,))
-                tags = [{'id': t[0], 'name': t[1], 'color': t[2]} for t in cur.fetchall()]
-                warranty_dict['tags'] = tags
-                
-                # Add user display name for better UI
-                first_name = warranty_dict.get('first_name', '').strip() if warranty_dict.get('first_name') else ''
-                last_name = warranty_dict.get('last_name', '').strip() if warranty_dict.get('last_name') else ''
-                username = warranty_dict.get('username', '').strip() if warranty_dict.get('username') else ''
-                
-                if first_name and last_name:
-                    warranty_dict['user_display_name'] = f"{first_name} {last_name}"
-                elif first_name:
-                    warranty_dict['user_display_name'] = first_name
-                elif username:
-                    warranty_dict['user_display_name'] = username
-                else:
-                    warranty_dict['user_display_name'] = 'Unknown User'
-                
-                warranties_list.append(warranty_dict)
-                
+            warranties_list = _hydrate_warranty_rows(
+                cur,
+                warranties,
+                columns,
+                include_user_display_name=True,
+            )
+
             return jsonify(warranties_list)
     except Exception as e:
         logger.error(f"Error retrieving all warranties: {e}")
         return jsonify({"error": "Failed to retrieve all warranties"}), 500
     finally:
         if conn:
-            release_db_connection(conn) 
+            release_db_connection(conn)
 
 @warranties_bp.route('/warranties/global', methods=['GET'])
 @token_required
@@ -2347,112 +2343,65 @@ def get_global_warranties():
         # Check if global view is enabled for this user
         user_id = request.user['id']
         user_is_admin = request.user.get('is_admin', False)
-        
+        include_archived = request.args.get('include_archived', '').lower() == 'true'
+
         conn = get_db_connection()
         with conn.cursor() as cur:
             # Get both global view settings
             cur.execute("SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')")
             settings = {row[0]: row[1] for row in cur.fetchall()}
-            
+
             # Check if global view is enabled at all
             global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
             if not global_view_enabled:
                 return jsonify({"error": "Global view is disabled by administrator"}), 403
-            
+
             # Check if global view is restricted to admins only
             admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
             if admin_only and not user_is_admin:
                 return jsonify({"error": "Global view is restricted to administrators only"}), 403
-        
-        # Release the connection since we'll get a new one below
-        release_db_connection(conn)
-        conn = None
-        conn = get_db_connection()
-        with conn.cursor() as cur:
-            # Get all warranties from all users with user information (exclude archived for default view)
-            # Use correlated subqueries for claim status to avoid GROUP BY collapsing or miscounting
-            cur.execute('''
-                SELECT 
-                    w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path, 
-                    w.product_url, w.notes, w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime, 
-                    w.vendor, w.warranty_type, w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days, w.product_photo_path, w.currency,
-                    w.paperless_invoice_id, w.paperless_manual_id, w.paperless_photo_id, w.paperless_other_id,
-                    w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at,
-                    u.username, u.email, u.first_name, u.last_name,
-                    CASE
-                        WHEN EXISTS (
-                            SELECT 1 FROM warranty_claims c 
-                            WHERE c.warranty_id = w.id AND c.status IN ('Submitted', 'In Progress')
-                        ) THEN 'OPEN'
-                        WHEN EXISTS (
-                            SELECT 1 FROM warranty_claims c 
-                            WHERE c.warranty_id = w.id
-                        ) THEN 'FINISHED'
-                        ELSE 'NO_CLAIMS'
-                    END AS claim_status_summary,
-                    (SELECT COUNT(*) FROM warranty_expiry_history h WHERE h.warranty_id = w.id) AS expiry_change_count,
-                    (SELECT COUNT(*) FROM warranty_note_entries n WHERE n.warranty_id = w.id) AS note_entry_count
-                FROM warranties w
-                JOIN users u ON w.user_id = u.id
-                WHERE w.archived_at IS NULL
-                ORDER BY u.username, CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
-            ''')
-                
+
+            if include_archived:
+                cur.execute('''
+                    SELECT
+                        w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path,
+                        w.product_url, w.notes, w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime,
+                        w.vendor, w.warranty_type, w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days, w.product_photo_path, w.currency,
+                        w.paperless_invoice_id, w.paperless_manual_id, w.paperless_photo_id, w.paperless_other_id,
+                        w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at,
+                        (w.archived_at IS NOT NULL) AS is_archived,
+                        u.username, u.email, u.first_name, u.last_name
+                    FROM warranties w
+                    JOIN users u ON w.user_id = u.id
+                    ORDER BY CASE WHEN w.archived_at IS NOT NULL THEN 1 ELSE 0 END, u.username, CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
+                ''')
+            else:
+                cur.execute('''
+                    SELECT
+                        w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path,
+                        w.product_url, w.notes, w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime,
+                        w.vendor, w.warranty_type, w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days, w.product_photo_path, w.currency,
+                        w.paperless_invoice_id, w.paperless_manual_id, w.paperless_photo_id, w.paperless_other_id,
+                        w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at,
+                        u.username, u.email, u.first_name, u.last_name
+                    FROM warranties w
+                    JOIN users u ON w.user_id = u.id
+                    WHERE w.archived_at IS NULL
+                    ORDER BY u.username, CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
+                ''')
+
             warranties = cur.fetchall()
             columns = [desc[0] for desc in cur.description]
-            warranties_list = []
-            
-            for row in warranties:
-                warranty_dict = dict(zip(columns, row))
-                # Convert date objects to ISO format strings for JSON serialization
-                for key, value in warranty_dict.items():
-                    if isinstance(value, (datetime, date)):
-                        warranty_dict[key] = value.isoformat()
-                    # Convert Decimal objects to float for JSON serialization
-                    elif isinstance(value, Decimal):
-                        warranty_dict[key] = float(value)
-                
-                # Get serial numbers for this warranty
-                warranty_id = warranty_dict['id']
-                cur.execute('SELECT serial_number FROM serial_numbers WHERE warranty_id = %s', (warranty_id,))
-                serial_numbers = [row[0] for row in cur.fetchall()]
-                warranty_dict['serial_numbers'] = serial_numbers
-                
-                # Get tags for this warranty
-                cur.execute('''
-                    SELECT t.id, t.name, t.color
-                    FROM tags t
-                    JOIN warranty_tags wt ON t.id = wt.tag_id
-                    WHERE wt.warranty_id = %s
-                    ORDER BY t.name
-                ''', (warranty_id,))
-                tags = [{'id': t[0], 'name': t[1], 'color': t[2]} for t in cur.fetchall()]
-                warranty_dict['tags'] = tags
-                
-                # Add user display name for better UI
-                first_name = warranty_dict.get('first_name', '').strip() if warranty_dict.get('first_name') else ''
-                last_name = warranty_dict.get('last_name', '').strip() if warranty_dict.get('last_name') else ''
-                username = warranty_dict.get('username', '').strip() if warranty_dict.get('username') else ''
-                
-                if first_name and last_name:
-                    warranty_dict['user_display_name'] = f"{first_name} {last_name}"
-                elif first_name:
-                    warranty_dict['user_display_name'] = first_name
-                elif username:
-                    warranty_dict['user_display_name'] = username
-                else:
-                    warranty_dict['user_display_name'] = 'Unknown User'
+            warranties_list = _hydrate_warranty_rows(
+                cur,
+                warranties,
+                columns,
+                viewer_user_id=user_id,
+                viewer_is_admin=user_is_admin,
+                include_user_display_name=True,
+                redact_non_owner_private=True,
+            )
 
-                # Do not expose another user's email address or private
-                # "other document" references in global view to non-admins.
-                if not user_is_admin and warranty_dict.get('user_id') != user_id:
-                    warranty_dict.pop('email', None)
-                    warranty_dict['other_document_path'] = None
-                    warranty_dict['other_document_url'] = None
-                    warranty_dict['paperless_other_id'] = None
-                
-                warranties_list.append(warranty_dict)
-                
             return jsonify(warranties_list)
     except Exception as e:
         logger.error(f"Error retrieving global warranties: {e}")
@@ -2488,34 +2437,14 @@ def get_global_warranties_archived():
             if admin_only and not user_is_admin:
                 return jsonify({"error": "Global view is restricted to administrators only"}), 403
 
-        # Release the connection since we'll get a new one below
-        release_db_connection(conn)
-        conn = None
-        conn = get_db_connection()
-        with conn.cursor() as cur:
-            # Get archived warranties from all users with user information
-            # Use correlated subqueries for claim status to avoid GROUP BY collapsing or miscounting
             cur.execute('''
-                SELECT 
-                    w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path, 
-                    w.product_url, w.notes, w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime, 
+                SELECT
+                    w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path,
+                    w.product_url, w.notes, w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime,
                     w.vendor, w.warranty_type, w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days, w.product_photo_path, w.currency,
                     w.paperless_invoice_id, w.paperless_manual_id, w.paperless_photo_id, w.paperless_other_id,
                     w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at,
-                    u.username, u.email, u.first_name, u.last_name,
-                    CASE
-                        WHEN EXISTS (
-                            SELECT 1 FROM warranty_claims c 
-                            WHERE c.warranty_id = w.id AND c.status IN ('Submitted', 'In Progress')
-                        ) THEN 'OPEN'
-                        WHEN EXISTS (
-                            SELECT 1 FROM warranty_claims c 
-                            WHERE c.warranty_id = w.id
-                        ) THEN 'FINISHED'
-                        ELSE 'NO_CLAIMS'
-                    END AS claim_status_summary,
-                    (SELECT COUNT(*) FROM warranty_expiry_history h WHERE h.warranty_id = w.id) AS expiry_change_count,
-                    (SELECT COUNT(*) FROM warranty_note_entries n WHERE n.warranty_id = w.id) AS note_entry_count
+                    u.username, u.email, u.first_name, u.last_name
                 FROM warranties w
                 JOIN users u ON w.user_id = u.id
                 WHERE w.archived_at IS NOT NULL
@@ -2524,58 +2453,15 @@ def get_global_warranties_archived():
 
             warranties = cur.fetchall()
             columns = [desc[0] for desc in cur.description]
-            warranties_list = []
-
-            for row in warranties:
-                warranty_dict = dict(zip(columns, row))
-                # Convert date objects to ISO format strings for JSON serialization
-                for key, value in warranty_dict.items():
-                    if isinstance(value, (datetime, date)):
-                        warranty_dict[key] = value.isoformat()
-                    # Convert Decimal objects to float for JSON serialization
-                    elif isinstance(value, Decimal):
-                        warranty_dict[key] = float(value)
-
-                # Get serial numbers for this warranty
-                warranty_id = warranty_dict['id']
-                cur.execute('SELECT serial_number FROM serial_numbers WHERE warranty_id = %s', (warranty_id,))
-                serial_numbers = [row[0] for row in cur.fetchall()]
-                warranty_dict['serial_numbers'] = serial_numbers
-
-                # Get tags for this warranty
-                cur.execute('''
-                    SELECT t.id, t.name, t.color
-                    FROM tags t
-                    JOIN warranty_tags wt ON t.id = wt.tag_id
-                    WHERE wt.warranty_id = %s
-                    ORDER BY t.name
-                ''', (warranty_id,))
-                tags = [{'id': t[0], 'name': t[1], 'color': t[2]} for t in cur.fetchall()]
-                warranty_dict['tags'] = tags
-
-                # Add user display name for better UI
-                first_name = warranty_dict.get('first_name', '').strip() if warranty_dict.get('first_name') else ''
-                last_name = warranty_dict.get('last_name', '').strip() if warranty_dict.get('last_name') else ''
-                username = warranty_dict.get('username', '').strip() if warranty_dict.get('username') else ''
-
-                if first_name and last_name:
-                    warranty_dict['user_display_name'] = f"{first_name} {last_name}"
-                elif first_name:
-                    warranty_dict['user_display_name'] = first_name
-                elif username:
-                    warranty_dict['user_display_name'] = username
-                else:
-                    warranty_dict['user_display_name'] = 'Unknown User'
-
-                # Do not expose another user's email address or private
-                # "other document" references in global view to non-admins.
-                if not user_is_admin and warranty_dict.get('user_id') != user_id:
-                    warranty_dict.pop('email', None)
-                    warranty_dict['other_document_path'] = None
-                    warranty_dict['other_document_url'] = None
-                    warranty_dict['paperless_other_id'] = None
-
-                warranties_list.append(warranty_dict)
+            warranties_list = _hydrate_warranty_rows(
+                cur,
+                warranties,
+                columns,
+                viewer_user_id=user_id,
+                viewer_is_admin=user_is_admin,
+                include_user_display_name=True,
+                redact_non_owner_private=True,
+            )
 
             return jsonify(warranties_list)
     except Exception as e:

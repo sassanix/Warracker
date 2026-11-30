@@ -162,47 +162,57 @@ export function updateCurrencySymbols() {
 	updateFormCurrencyPosition(symbol, position);
 }
 
+let currenciesLoadPromise = null;
+
 export async function loadCurrencies() {
-	try {
-		const token = authService.getToken() || localStorage.getItem('auth_token');
-		if (!token) throw new Error('Authentication required');
-		const response = await fetch('/api/currencies', { headers: { Authorization: `Bearer ${token}` } });
-		if (!response.ok) throw new Error('Failed to fetch currencies');
-		const currencies = await response.json();
-		const preferred = getCurrencyCode();
-
-		const applyOptions = (select) => {
-			if (!select) return;
-			select.innerHTML = '';
-			currencies.forEach((currency) => {
-				const option = document.createElement('option');
-				option.value = currency.code;
-				option.textContent = `${currency.code} - ${currency.name} (${currency.symbol})`;
-				select.appendChild(option);
-			});
-		};
-
-		const addSelect = document.getElementById('currency');
-		const editSelect = document.getElementById('editCurrency');
-		applyOptions(addSelect);
-		applyOptions(editSelect);
-
-		if (addSelect && preferred) {
-			setTimeout(() => {
-				addSelect.value = preferred;
-				addSelect.dispatchEvent(new Event('change', { bubbles: true }));
-			}, 10);
-		}
-	} catch (error) {
-		console.error('[currency] Failed to load currencies', error);
-		const fallback = (select, label) => {
-			if (select) {
-				select.innerHTML = `<option value="USD">${label}</option>`;
-			}
-		};
-		fallback(document.getElementById('currency'), 'USD - US Dollar ($)');
-		fallback(document.getElementById('editCurrency'), 'USD - US Dollar ($)');
+	if (currenciesLoadPromise) {
+		return currenciesLoadPromise;
 	}
+	currenciesLoadPromise = (async () => {
+		try {
+			const token = authService.getToken() || localStorage.getItem('auth_token');
+			if (!token) throw new Error('Authentication required');
+			const response = await fetch('/api/currencies', { headers: { Authorization: `Bearer ${token}` } });
+			if (!response.ok) throw new Error('Failed to fetch currencies');
+			const currencies = await response.json();
+			const preferred = getCurrencyCode();
+
+			const applyOptions = (select) => {
+				if (!select) return;
+				select.innerHTML = '';
+				currencies.forEach((currency) => {
+					const option = document.createElement('option');
+					option.value = currency.code;
+					option.textContent = `${currency.code} - ${currency.name} (${currency.symbol})`;
+					select.appendChild(option);
+				});
+			};
+
+			const addSelect = document.getElementById('currency');
+			const editSelect = document.getElementById('editCurrency');
+			applyOptions(addSelect);
+			applyOptions(editSelect);
+
+			if (addSelect && preferred) {
+				setTimeout(() => {
+					addSelect.value = preferred;
+					addSelect.dispatchEvent(new Event('change', { bubbles: true }));
+				}, 10);
+			}
+		} catch (error) {
+			console.error('[currency] Failed to load currencies', error);
+			const fallback = (select, label) => {
+				if (select) {
+					select.innerHTML = `<option value="USD">${label}</option>`;
+				}
+			};
+			fallback(document.getElementById('currency'), 'USD - US Dollar ($)');
+			fallback(document.getElementById('editCurrency'), 'USD - US Dollar ($)');
+		} finally {
+			currenciesLoadPromise = null;
+		}
+	})();
+	return currenciesLoadPromise;
 }
 
 export default {

@@ -1184,9 +1184,11 @@
         initDashboardPromise = (async () => {
             try {
                 showLoading();
-                await loadUserPreferences();
-                await initViewControls(); // Initialize view controls before fetching data
-                const data = await fetchStatistics();
+                const [, , data] = await Promise.all([
+                    loadUserPreferences(),
+                    initViewControls(),
+                    fetchStatistics(),
+                ]);
                 hideError();
 
                 // 1. Use data.all_warranties for the main table content
@@ -1286,19 +1288,31 @@
         try {
             if (!window.auth || !window.auth.getToken()) { console.warn('Auth or token not available for prefs in status.js'); return; }
             const token = window.auth.getToken();
-            const response = await fetch('/api/auth/preferences', { headers: { 'Authorization': `Bearer ${token}` } });
-            if (response.ok) {
-                const prefs = await response.json();
-                if (prefs && prefs.expiring_soon_days !== undefined) { // Check for undefined specifically
+            if (!window._warrackerUserPrefsPromise) {
+                window._warrackerUserPrefsPromise = fetch('/api/auth/preferences', {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                }).then(async (response) => {
+                    if (!response.ok) {
+                        console.warn("Failed to load user preferences in status.js, status:", response.status);
+                        window._warrackerUserPrefsPromise = null;
+                        return null;
+                    }
+                    return response.json();
+                }).catch((err) => {
+                    window._warrackerUserPrefsPromise = null;
+                    throw err;
+                });
+            }
+            const prefs = await window._warrackerUserPrefsPromise;
+            if (prefs) {
+                if (prefs.expiring_soon_days !== undefined) { // Check for undefined specifically
                     EXPIRING_SOON_DAYS = parseInt(prefs.expiring_soon_days, 10);
                     console.log('Loaded EXPIRING_SOON_DAYS from prefs (status.js IIFE):', EXPIRING_SOON_DAYS);
                 }
-                if (prefs && prefs.currency_symbol) {
+                if (prefs.currency_symbol) {
                     userCurrencySymbol = prefs.currency_symbol;
                     console.log('Loaded currency_symbol from prefs (status.js IIFE):', userCurrencySymbol);
                 }
-            } else {
-                console.warn("Failed to load user preferences in status.js, status:", response.status);
             }
         } catch (error) { console.error('Error loading user preferences (status.js IIFE):', error); }
     }

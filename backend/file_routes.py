@@ -127,13 +127,55 @@ def _check_file_access(cur, db_search_path, user_id, is_admin):
         photo, invoice, manual) when global_view_enabled is true and
         global_view_admin_only is false
     """
-    query = """
-        SELECT w.id, w.user_id
+    # Fast path: product thumbnails are by far the most frequent file lookups
+    # on page load, and product_photo_path has a dedicated partial index
+    # (idx_warranties_photo_path). Querying it separately avoids forcing a
+    # sequential scan of warranties across unindexed invoice/manual/other cols.
+    cur.execute(
+        "SELECT w.id, w.user_id, TRUE AS is_shared "
+        "FROM warranties w WHERE w.product_photo_path = %s",
+        (db_search_path,),
+    )
+    photo_results = cur.fetchall() or []
+
+    global_view_allowed = None
+
+    def _is_global_view_allowed():
+        nonlocal global_view_allowed
+        if global_view_allowed is None:
+            cur.execute(
+                "SELECT key, value FROM site_settings "
+                "WHERE key IN ('global_view_enabled', 'global_view_admin_only')"
+            )
+            settings = {row[0]: row[1] for row in cur.fetchall()}
+            global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
+            admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
+            global_view_allowed = global_view_enabled and (not admin_only or is_admin)
+        return global_view_allowed
+
+    if photo_results:
+        if is_admin:
+            logger.info(f"[FILE_AUTH] Admin access granted for referenced file '{db_search_path}'")
+            return "ok"
+        for warranty_id_db, warranty_user_id_db, _is_shared in photo_results:
+            if warranty_user_id_db == user_id:
+                logger.info(f"[FILE_AUTH] Ownership confirmed for warranty_id={warranty_id_db}")
+                return "ok"
+        if _is_global_view_allowed():
+            logger.info(f"[FILE_AUTH] Global view access granted for shared document: '{db_search_path}'")
+            return "ok"
+
+    cur.execute(
+        """
+        SELECT w.id, w.user_id,
+               (w.invoice_path = %s OR w.manual_path = %s) AS is_shared
         FROM warranties w
-        WHERE w.invoice_path = %s OR w.manual_path = %s OR w.other_document_path = %s OR w.product_photo_path = %s
-    """
-    cur.execute(query, (db_search_path, db_search_path, db_search_path, db_search_path))
-    results = cur.fetchall()
+        WHERE w.invoice_path = %s OR w.manual_path = %s OR w.other_document_path = %s
+        """,
+        (db_search_path, db_search_path, db_search_path, db_search_path, db_search_path),
+    )
+    doc_results = cur.fetchall() or []
+    results = photo_results + doc_results
 
     claim_owners = []
     if not results:
@@ -164,27 +206,15 @@ def _check_file_access(cur, db_search_path, user_id, is_admin):
         return "forbidden"
 
     # Ownership authorization
-    for warranty_id_db, warranty_user_id_db in (results or []):
+    for warranty_id_db, warranty_user_id_db, _is_shared in results:
         if warranty_user_id_db == user_id:
             logger.info(f"[FILE_AUTH] Ownership confirmed for warranty_id={warranty_id_db}")
             return "ok"
 
     # Global view permissions for shared documents (photos, invoices, manuals)
-    if results:
-        for warranty_id_db, _warranty_user_id_db in results:
-            cur.execute('SELECT product_photo_path, invoice_path, manual_path FROM warranties WHERE id = %s', (warranty_id_db,))
-            warranty_files = cur.fetchone()
-            # Only shared document types participate in global view (not other_document)
-            if warranty_files and db_search_path in warranty_files:
-                cur.execute("SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')")
-                settings = {row[0]: row[1] for row in cur.fetchall()}
-
-                global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
-                admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
-
-                if global_view_enabled and (not admin_only or is_admin):
-                    logger.info(f"[FILE_AUTH] Global view access granted for shared document: '{db_search_path}'")
-                    return "ok"
+    if any(is_shared for _wid, _uid, is_shared in results) and _is_global_view_allowed():
+        logger.info(f"[FILE_AUTH] Global view access granted for shared document: '{db_search_path}'")
+        return "ok"
 
     logger.warning(f"[FILE_AUTH] Unauthorized file access attempt: '{db_search_path}' by user {user_id}")
     return "forbidden"
