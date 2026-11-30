@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.8 - Unreleased
+## 1.0.8 - 2026-11-30
 
 - **Fix Global-to-Personal scope switching showing other users' warranties as editable:**
   - Added `AbortController` cancellation and monotonic request/scope sequence guards (`loadRequestSeq`, `scopeRequestToken`) in `warrantyListController.js` and `apiService.listWarranties`, synchronized `setIsGlobalView` atomically with `setWarranties` when responses arrive (clearing stale warranties on fetch errors), removed duplicate `#scopePersonalOption`/`#scopeGlobalOption` click handlers in `index.html`, and fixed `getPreferenceKeyPrefix` and `initViewControls` when Global view is disabled; added matching stale-response protection (`dashboardLoadSeq`, `scopeSwitchToken`) in `status.js`.
@@ -80,7 +80,7 @@
 - **Status page expiry-history badge now shows (#209):** the Status page rebuilt each warranty into a new object without carrying `expiry_change_count` through, so the history badge never rendered on a row and the expanded-row history section never appeared, even though the API returned the count. The count is now carried through.
   - _Files: `frontend/status.js`, `tests/test_status_expiry_history_badge.py`_
 
-- **Security and Python dependency updates (#295):** Apprise moves from 2.2.0 to 2.3.0, carrying upstream security fix GHSA-rmjg-h4cf-m74j along with OAuth token redaction in debug logs, slow-attachment timeout protection, and new notification services. Authlib moves from 1.9.5 to 1.9.10 (five patch releases for the OIDC client stack), and `email-validator` moves from 2.3.0 to 2.4.0 (enforcing IDNA Bidi rules, rejecting overlong IDN domains before encoding, and fixing quoted local-part normalization).
+- **Security and Python dependency updates (#295):** Apprise moves from 2.2.0 to 2.3.0, carrying upstream security fix GHSA-rmjg-h4cf-m74j along with OAuth token redaction in debug logs, slow-attachment timeout protection, and new notification services. Authlib moves from 1.9.5 to 1.9.10 (five patch releases for the OIDC client stack).
   - _Files: `backend/requirements.txt`_
 - **Docker base image and BuildKit syntax refreshed (#290, #296):** the pinned `python:3.15-slim-trixie` base image digest was refreshed in both Dockerfile stages to pick up upstream Python and Debian Trixie security updates, and the BuildKit Dockerfile syntax moves from 1.28.0 to 1.29.0.
   - _Files: `Dockerfile`_
