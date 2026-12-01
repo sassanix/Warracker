@@ -6,8 +6,8 @@
   - _Files: `.github/workflows/renovate.yml`, `.github/workflows/tests.yml`, `Dockerfile`, `backend/requirements.txt`_
 
 - **Lock OIDC settings set by environment variables (#314):**
-  - `GET /api/admin/settings` now returns `oidc_env_overrides`, a map from each OIDC setting the environment overrides to the variable that sets it (for example `{"oidc_client_id": "OIDC_CLIENT_ID"}`), using the same precedence as the OIDC handler. It carries variable names only, never values. `PUT /api/admin/settings` skips those keys and lists them in `ignored_keys`, so a stale form or an API call can no longer report success for a value that would never apply.
-  - The Settings page disables the overridden OIDC fields and shows which environment variable sets each one (new `settings.oidc_env_override_note` string in all 20 locales); the Service Worker cache and the `settings-new.js` asset version are bumped.
+  - `GET /api/admin/settings` now returns `oidc_env_overrides`, a map from each OIDC setting the environment overrides to the variable that sets it (for example `{"oidc_client_id": "OIDC_CLIENT_ID"}`), using the same precedence as the OIDC handler, and `oidc_env_values`, the value each one applies (the three switches as booleans). The client secret's value is never returned. `PUT /api/admin/settings` skips those keys and lists them in `ignored_keys`, so a stale form or an API call can no longer report success for a value that would never apply.
+  - The Settings page disables the overridden OIDC fields, shows the environment's value in them (the client secret stays empty), and says which environment variable sets each one (new `settings.oidc_env_override_note` string in all 20 locales); the Service Worker cache and the `settings-new.js` asset version are bumped.
   - _Files: `backend/admin_routes.py`, `backend/oidc_handler.py`, `frontend/settings-new.html`, `frontend/settings-new.js`, `frontend/sw.js`, `locales/*/translation.json`, `tests/README.md`, `tests/test_oidc_env_overrides.py`_
 
 ## 1.0.8 - 2026-11-30

@@ -1,13 +1,13 @@
 """OIDC settings set by environment variables (#314).
 
 The environment wins over site_settings for OIDC, so the settings GET
-lists which OIDC keys the environment overrides (variable names only,
-never values), and the settings PUT ignores and reports those keys
-instead of saving a value that would never apply.
+lists which OIDC keys the environment overrides and the value each one
+applies (never the client secret), and the settings PUT ignores and
+reports those keys instead of saving a value that would never apply.
 """
 import pytest
 
-from backend.oidc_handler import oidc_env_overrides
+from backend.oidc_handler import oidc_env_overrides, oidc_env_values
 
 OIDC_ENV_VARS = (
     "OIDC_ENABLED",
@@ -112,9 +112,45 @@ def test_secret_and_admin_group_edge_cases(clean_oidc_env):
     assert oidc_env_overrides() == {"oidc_client_secret": "OIDC_CLIENT_SECRET"}
 
 
+# --- The values the environment applies ---
+
+def test_values_match_what_the_readers_apply(clean_oidc_env):
+    # The switches are on only for 'true' (any case), as in the readers.
+    clean_oidc_env.setenv("OIDC_ENABLED", "TRUE")
+    clean_oidc_env.setenv("OIDC_ONLY_MODE", "yes")
+    clean_oidc_env.setenv("OIDC_SKIP_LOGIN_SCREEN", "")
+    clean_oidc_env.setenv("OIDC_PROVIDER_NAME", "authentik")
+    clean_oidc_env.setenv("OIDC_CLIENT_ID", "env-client")
+    clean_oidc_env.setenv("OIDC_ISSUER_URL", "https://idp.test/app/")
+    clean_oidc_env.setenv("OIDC_SCOPE", "")
+    clean_oidc_env.setenv("OIDC_ADMIN_GROUP", "warracker-admins")
+    clean_oidc_env.setenv("OIDC_CLIENT_SECRET", "env-secret")
+    assert oidc_env_values() == {
+        "oidc_enabled": True,
+        "oidc_only_mode": False,
+        "oidc_skip_login_screen": False,
+        "oidc_provider_name": "authentik",
+        "oidc_client_id": "env-client",
+        "oidc_issuer_url": "https://idp.test/app/",
+        "oidc_scope": "",
+        "oidc_admin_group": "warracker-admins",
+    }
+
+
+def test_values_never_include_the_client_secret(clean_oidc_env, tmp_path):
+    secret_file = tmp_path / "secret"
+    secret_file.write_text("file-secret")
+    clean_oidc_env.setenv("OIDC_CLIENT_SECRET_FILE", str(secret_file))
+    assert "oidc_client_secret" in oidc_env_overrides()
+    assert oidc_env_values() == {}
+    clean_oidc_env.delenv("OIDC_CLIENT_SECRET_FILE")
+    clean_oidc_env.setenv("OIDC_CLIENT_SECRET", "env-secret")
+    assert oidc_env_values() == {}
+
+
 # --- GET /api/admin/settings ---
 
-def test_get_lists_env_overrides_without_values(
+def test_get_lists_env_overrides_and_values_but_not_the_secret(
         client, admin_user, db_connection, clean_oidc_env, tmp_path):
     _promote(db_connection, admin_user["username"])
     secret_file = tmp_path / "secret"
@@ -126,15 +162,20 @@ def test_get_lists_env_overrides_without_values(
 
     r = client.get("/api/admin/settings", headers=admin_user["headers"])
     assert r.status_code == 200, r.get_data(as_text=True)
-    assert r.get_json()["oidc_env_overrides"] == {
+    data = r.get_json()
+    assert data["oidc_env_overrides"] == {
         "oidc_enabled": "OIDC_ENABLED",
         "oidc_client_id": "OIDC_CLIENT_ID",
         "oidc_client_secret": "OIDC_CLIENT_SECRET_FILE",
         "oidc_admin_group": "OIDC_ADMIN_GROUP",
     }
+    assert data["oidc_env_values"] == {
+        "oidc_enabled": True,
+        "oidc_client_id": "env-client-id-314",
+        "oidc_admin_group": "env-admin-group-314",
+    }
     body = r.get_data(as_text=True)
-    for value in ("env-client-id-314", "env-admin-group-314",
-                  "file-secret-value-314", str(secret_file)):
+    for value in ("file-secret-value-314", str(secret_file)):
         assert value not in body
 
 
@@ -144,6 +185,7 @@ def test_get_without_oidc_environment_lists_nothing(
     r = client.get("/api/admin/settings", headers=admin_user["headers"])
     assert r.status_code == 200
     assert r.get_json()["oidc_env_overrides"] == {}
+    assert r.get_json()["oidc_env_values"] == {}
 
 
 # --- PUT /api/admin/settings ---

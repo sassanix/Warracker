@@ -58,6 +58,25 @@ def oidc_env_overrides():
     return overrides
 
 
+# The readers treat these as on only when the value is 'true' (any case).
+_OIDC_ENV_SWITCHES = ('oidc_enabled', 'oidc_only_mode', 'oidc_skip_login_screen')
+
+
+def oidc_env_values():
+    """Return {site_settings key: value} for each OIDC setting the
+    environment overrides, as the readers apply it: the three switches
+    as booleans, the other settings as the variable's string. The client
+    secret is never included.
+    """
+    values = {}
+    for key, var in oidc_env_overrides().items():
+        if key == 'oidc_client_secret':
+            continue
+        raw = os.environ.get(var, '')
+        values[key] = raw.lower() == 'true' if key in _OIDC_ENV_SWITCHES else raw
+    return values
+
+
 def _userinfo_subject_matches(id_token_claims, userinfo):
     """True when the userinfo subject agrees with the ID token (AUTH-11).
 

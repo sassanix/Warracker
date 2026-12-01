@@ -13,7 +13,7 @@ try:
     from .apprise_handler import apprise_handler, APPRISE_AVAILABLE
     from .db_handler import get_db_connection, release_db_connection
     from .audit_logger import create_audit_log
-    from .oidc_handler import oidc_env_overrides
+    from .oidc_handler import oidc_env_overrides, oidc_env_values
 except ImportError:
     import db_handler
     import notifications
@@ -21,7 +21,7 @@ except ImportError:
     from apprise_handler import apprise_handler, APPRISE_AVAILABLE
     from db_handler import get_db_connection, release_db_connection
     from audit_logger import create_audit_log
-    from oidc_handler import oidc_env_overrides
+    from oidc_handler import oidc_env_overrides, oidc_env_values
 
 # Create the admin blueprint
 admin_bp = Blueprint('admin_bp', __name__)
@@ -573,10 +573,12 @@ def get_site_settings():
             settings_to_return['oidc_client_secret_set'] = bool(raw_settings.get('oidc_client_secret'))
             settings_to_return['paperless_api_token_set'] = bool(raw_settings.get('paperless_api_token'))
 
-            # OIDC settings the environment overrides, as
-            # {key: variable name}. Names only, never the values; the
-            # settings page locks these fields (#314).
+            # OIDC settings the environment overrides (#314): which
+            # variable sets each one, and the value it applies, so the
+            # settings page can lock those fields and show what is in
+            # effect. The client secret's value is never returned.
             settings_to_return['oidc_env_overrides'] = oidc_env_overrides()
+            settings_to_return['oidc_env_values'] = oidc_env_values()
 
             if needs_commit:
                 conn.commit()

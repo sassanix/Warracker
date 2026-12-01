@@ -3687,7 +3687,7 @@ async function loadSiteSettings() {
             console.error('[OIDC Settings] oidcAdminGroupInputElem element NOT FOUND locally.');
         }
 
-        applyOidcEnvOverrides(settings.oidc_env_overrides);
+        applyOidcEnvOverrides(settings.oidc_env_overrides, settings.oidc_env_values);
 
         console.log('Site and OIDC settings loaded and population attempted using locally queried elements.');
         
@@ -3773,10 +3773,13 @@ async function saveSiteSettings() {
 }
 
 
-// OIDC settings set by environment variables, as {site setting key:
-// variable name} from GET /api/admin/settings. The environment wins at
-// runtime, so these fields are locked and never sent on save (#314).
+// OIDC settings set by environment variables, from GET
+// /api/admin/settings: {site setting key: variable name} and {site
+// setting key: value in effect} (never the client secret). The
+// environment wins at runtime, so these fields are locked, show the
+// environment's value, and are never sent on save (#314).
 let oidcEnvOverrides = {};
+let oidcEnvValues = {};
 
 const OIDC_SETTING_FIELD_IDS = {
     oidc_enabled: 'oidcEnabled',
@@ -3791,11 +3794,14 @@ const OIDC_SETTING_FIELD_IDS = {
 };
 
 /**
- * Lock the OIDC fields the environment overrides and say which
- * variable sets each one. The environment's value is not shown.
+ * Lock the OIDC fields the environment overrides, show the value the
+ * environment applies (the client secret stays empty), and say which
+ * variable sets each one.
  */
-function applyOidcEnvOverrides(overrides) {
-    oidcEnvOverrides = (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) ? overrides : {};
+function applyOidcEnvOverrides(overrides, values) {
+    const asMap = (obj) => (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+    oidcEnvOverrides = asMap(overrides);
+    oidcEnvValues = asMap(values);
     Object.entries(OIDC_SETTING_FIELD_IDS).forEach(([key, fieldId]) => {
         const field = document.getElementById(fieldId);
         if (!field) return;
@@ -3806,6 +3812,14 @@ function applyOidcEnvOverrides(overrides) {
         if (!variable) {
             if (note) note.remove();
             return;
+        }
+        if (Object.prototype.hasOwnProperty.call(oidcEnvValues, key)) {
+            const value = oidcEnvValues[key];
+            if (field.type === 'checkbox') {
+                field.checked = value === true;
+            } else {
+                field.value = value == null ? '' : String(value);
+            }
         }
         if (!note && group) {
             note = document.createElement('small');
@@ -3827,8 +3841,8 @@ function applyOidcEnvOverrides(overrides) {
 // Settings can load before the translations, and the language can
 // change after they load (the saved preference, the language picker);
 // re-render the notes in the current language each time.
-window.addEventListener('i18nReady', () => applyOidcEnvOverrides(oidcEnvOverrides));
-window.addEventListener('languageChanged', () => applyOidcEnvOverrides(oidcEnvOverrides));
+window.addEventListener('i18nReady', () => applyOidcEnvOverrides(oidcEnvOverrides, oidcEnvValues));
+window.addEventListener('languageChanged', () => applyOidcEnvOverrides(oidcEnvOverrides, oidcEnvValues));
 
 /**
  * Save OIDC settings
