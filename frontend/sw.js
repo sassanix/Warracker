@@ -1,4 +1,4 @@
-const CACHE_NAME = 'warracker-cache-v20261129005';
+const CACHE_NAME = 'warracker-cache-v20261201001';
 const urlsToCache = [
   // HTML pages
   './',
@@ -21,7 +21,7 @@ const urlsToCache = [
   // JavaScript (versioned)
   './script.js?v=20261129004',
   './auth.js?v=20250119001',
-  './settings-new.js?v=20261129001',
+  './settings-new.js?v=20261201001',
   './status.js?v=20261129003',
   './theme-loader.js?v=20250119001',
   './footer-fix.js?v=20251024001',

@@ -462,6 +462,7 @@
     "transfer_ownership_consequence_3": "Solo el nuevo propietario puede volver a transferir la propiedad",
     "transfer_ownership_type_to_confirm": "Para confirmar, escriba \"TRANSFER\" en el campo a continuación:",
     "oidc_admin_desc": "Grupo al que se le otorgan privilegios de administrador. Déjelo en blanco para desactivarlo.",
+    "oidc_env_override_note": "Definido por la variable de entorno {{variable}}. Cámbialo allí.",
     "oidc_admin_group": "Grupo de administración de OIDC",
     "oidc_skip_login_screen": "Saltar pantalla de inicio de sesión",
     "oidc_skip_login_screen_desc": "En el modo solo OIDC, omita la pantalla de inicio de sesión y redirija a los usuarios directamente al proveedor de SSO. Si el inicio de sesión SSO falla, la pantalla de inicio de sesión se muestra con el error.",

@@ -3686,7 +3686,9 @@ async function loadSiteSettings() {
         } else {
             console.error('[OIDC Settings] oidcAdminGroupInputElem element NOT FOUND locally.');
         }
-        
+
+        applyOidcEnvOverrides(settings.oidc_env_overrides);
+
         console.log('Site and OIDC settings loaded and population attempted using locally queried elements.');
         
     } catch (error) { 
@@ -3771,6 +3773,60 @@ async function saveSiteSettings() {
 }
 
 
+// OIDC settings set by environment variables, as {site setting key:
+// variable name} from GET /api/admin/settings. The environment wins at
+// runtime, so these fields are locked and never sent on save (#314).
+let oidcEnvOverrides = {};
+
+const OIDC_SETTING_FIELD_IDS = {
+    oidc_enabled: 'oidcEnabled',
+    oidc_only_mode: 'oidcOnlyMode',
+    oidc_skip_login_screen: 'oidcSkipLoginScreen',
+    oidc_provider_name: 'oidcProviderName',
+    oidc_client_id: 'oidcClientId',
+    oidc_client_secret: 'oidcClientSecret',
+    oidc_issuer_url: 'oidcIssuerUrl',
+    oidc_scope: 'oidcScope',
+    oidc_admin_group: 'oidcAdminGroup'
+};
+
+/**
+ * Lock the OIDC fields the environment overrides and say which
+ * variable sets each one. The environment's value is not shown.
+ */
+function applyOidcEnvOverrides(overrides) {
+    oidcEnvOverrides = (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) ? overrides : {};
+    Object.entries(OIDC_SETTING_FIELD_IDS).forEach(([key, fieldId]) => {
+        const field = document.getElementById(fieldId);
+        if (!field) return;
+        const group = field.closest('.form-group') || field.parentElement;
+        let note = group ? group.querySelector(`.oidc-env-note[data-setting="${key}"]`) : null;
+        const variable = oidcEnvOverrides[key];
+        field.disabled = Boolean(variable);
+        if (!variable) {
+            if (note) note.remove();
+            return;
+        }
+        if (!note && group) {
+            note = document.createElement('small');
+            note.className = 'text-muted oidc-env-note';
+            note.dataset.setting = key;
+            note.style.display = 'block';
+            group.appendChild(note);
+        }
+        if (note) {
+            note.textContent = tSettings(
+                'settings.oidc_env_override_note',
+                `Set by the environment variable ${variable}. Change it there.`,
+                { variable }
+            );
+        }
+    });
+}
+
+// Settings can load before the translations; re-render the notes then.
+window.addEventListener('i18nReady', () => applyOidcEnvOverrides(oidcEnvOverrides));
+
 /**
  * Save OIDC settings
  */
@@ -3786,6 +3842,10 @@ async function saveOidcSettings() {
         oidc_scope: oidcScopeInput ? oidcScopeInput.value.trim() : 'openid email profile',
         oidc_admin_group: oidcAdminGroupInput ? oidcAdminGroupInput.value.trim() : ''
     };
+    // Fields set by environment variables are locked; don't send them.
+    Object.keys(oidcEnvOverrides).forEach((key) => {
+        delete oidcSettingsPayload[key];
+    });
 
     // Only include client_secret if a new value is entered
     if (oidcClientSecretInput && oidcClientSecretInput.value) {

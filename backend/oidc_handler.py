@@ -25,6 +25,39 @@ logger = logging.getLogger(__name__) # Or use current_app.logger inside routes
 
 oidc_bp = Blueprint('oidc', __name__) # url_prefix will be set when registering in app.py
 
+
+def oidc_env_overrides():
+    """Return {site_settings key: environment variable name} for each
+    OIDC setting the environment overrides. Only names, never values.
+
+    The precedence matches the readers: init_oidc_client and
+    get_oidc_status_route (a variable that is set wins, even when empty
+    or 'false'), OIDC_CLIENT_SECRET_FILE over OIDC_CLIENT_SECRET when
+    non-empty, the callback's admin-group lookup (OIDC_ADMIN_GROUP wins
+    when non-empty), and auth_routes._oidc_only_mode_enabled.
+    """
+    env = os.environ
+    overrides = {}
+    for key, var in (
+        ('oidc_enabled', 'OIDC_ENABLED'),
+        ('oidc_provider_name', 'OIDC_PROVIDER_NAME'),
+        ('oidc_client_id', 'OIDC_CLIENT_ID'),
+        ('oidc_issuer_url', 'OIDC_ISSUER_URL'),
+        ('oidc_scope', 'OIDC_SCOPE'),
+        ('oidc_only_mode', 'OIDC_ONLY_MODE'),
+        ('oidc_skip_login_screen', 'OIDC_SKIP_LOGIN_SCREEN'),
+    ):
+        if env.get(var) is not None:
+            overrides[key] = var
+    if env.get('OIDC_CLIENT_SECRET_FILE'):
+        overrides['oidc_client_secret'] = 'OIDC_CLIENT_SECRET_FILE'
+    elif env.get('OIDC_CLIENT_SECRET') is not None:
+        overrides['oidc_client_secret'] = 'OIDC_CLIENT_SECRET'
+    if env.get('OIDC_ADMIN_GROUP'):
+        overrides['oidc_admin_group'] = 'OIDC_ADMIN_GROUP'
+    return overrides
+
+
 def _userinfo_subject_matches(id_token_claims, userinfo):
     """True when the userinfo subject agrees with the ID token (AUTH-11).
 

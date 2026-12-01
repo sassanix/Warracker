@@ -322,6 +322,7 @@
     "debug_config": "Configurazione debug",
     "issuer_url_desc": "L'URL di base del tuo provider OIDC.",
     "oidc_admin_desc": "Gruppo a cui vengono concessi privilegi di amministratore. Lascia vuoto per disabilitare.",
+    "oidc_env_override_note": "Impostato dalla variabile d'ambiente {{variable}}. Modificalo lì.",
     "oidc_admin_group": "Gruppo di amministrazione OIDC",
     "oidc_only_mode": "Modalità di accesso solo OIDC",
     "oidc_only_mode_desc": "Nascondi il tradizionale modulo di accesso con nome utente/password e consenti solo l'accesso OIDC. Avviso: assicurati che OIDC sia configurato correttamente prima di abilitare questa opzione.",

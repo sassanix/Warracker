@@ -5,6 +5,11 @@
 - **Dependency, Docker base image, and CI updates (#283, #308, #309, #310, #311):** packaging moves from 26.3 to 26.4, the pinned `python:3.15-slim-trixie` Docker base image digest was refreshed, the CI Postgres 15 service image digest was refreshed, CI now runs Python 3.15.2, and `renovatebot/github-action` moves from v46.3.14 to v46.3.15.
   - _Files: `.github/workflows/renovate.yml`, `.github/workflows/tests.yml`, `Dockerfile`, `backend/requirements.txt`_
 
+- **Lock OIDC settings set by environment variables (#314):**
+  - `GET /api/admin/settings` now returns `oidc_env_overrides`, a map from each OIDC setting the environment overrides to the variable that sets it (for example `{"oidc_client_id": "OIDC_CLIENT_ID"}`), using the same precedence as the OIDC handler. It carries variable names only, never values. `PUT /api/admin/settings` skips those keys and lists them in `ignored_keys`, so a stale form or an API call can no longer report success for a value that would never apply.
+  - The Settings page disables the overridden OIDC fields and shows which environment variable sets each one (new `settings.oidc_env_override_note` string in all 20 locales); the Service Worker cache and the `settings-new.js` asset version are bumped.
+  - _Files: `backend/admin_routes.py`, `backend/oidc_handler.py`, `frontend/settings-new.html`, `frontend/settings-new.js`, `frontend/sw.js`, `locales/*/translation.json`, `tests/README.md`, `tests/test_oidc_env_overrides.py`_
+
 ## 1.0.8 - 2026-11-30
 
 - **Fix Global-to-Personal scope switching showing other users' warranties as editable:**

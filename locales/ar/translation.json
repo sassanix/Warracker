@@ -471,6 +471,7 @@
     "transfer_ownership_consequence_3": "فقط المالك الجديد يمكنه نقل الملكية مرة أخرى",
     "transfer_ownership_type_to_confirm": "للتأكيد، يرجى كتابة \"TRANSFER\" في الحقل أدناه:",
     "oidc_admin_desc": "المجموعة التي تم منحها امتيازات المسؤول. اتركه فارغًا للتعطيل.",
+    "oidc_env_override_note": "مُعيَّن بواسطة متغير البيئة {{variable}}. غيّره هناك.",
     "oidc_admin_group": "مجموعة إدارة OIDC",
     "paperless_url_desc": "عنوان URL الأساسي لمثيل Paperless-ngx الخاص بك",
     "oidc_skip_login_screen": "تخطي شاشة تسجيل الدخول",

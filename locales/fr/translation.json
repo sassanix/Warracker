@@ -462,6 +462,7 @@
     "transfer_ownership_consequence_3": "Seul le nouveau propriétaire peut à nouveau transférer la propriété",
     "transfer_ownership_type_to_confirm": "Pour confirmer, veuillez taper \"TRANSFER\" dans le champ ci-dessous :",
     "oidc_admin_desc": "Groupe bénéficiant de privilèges d'administrateur. Laissez vide pour désactiver.",
+    "oidc_env_override_note": "Défini par la variable d'environnement {{variable}}. Modifiez-la à cet endroit.",
     "oidc_admin_group": "Groupe d'administrateurs OIDC",
     "oidc_skip_login_screen": "Ignorer l'écran de connexion",
     "oidc_skip_login_screen_desc": "En mode OIDC uniquement, ignorez l'écran de connexion et redirigez les utilisateurs directement vers le fournisseur SSO. Si la connexion SSO échoue, l'écran de connexion s'affiche avec l'erreur.",

@@ -469,6 +469,7 @@
     "transfer_ownership_consequence_3": "Pouze nový vlastník může znovu převést vlastnictví",
     "transfer_ownership_type_to_confirm": "Pro potvrzení zadejte \"TRANSFER\" do pole níže:",
     "oidc_admin_desc": "Skupina, která má oprávnění správce. Pro deaktivaci ponechejte prázdné.",
+    "oidc_env_override_note": "Nastaveno proměnnou prostředí {{variable}}. Změňte ji tam.",
     "oidc_admin_group": "Skupina administrátorů OIDC",
     "oidc_skip_login_screen": "Přeskočit přihlašovací obrazovku",
     "oidc_skip_login_screen_desc": "V režimu pouze OIDC přeskočte přihlašovací obrazovku a přesměrujte uživatele přímo na poskytovatele jednotného přihlášení. Pokud se přihlášení SSO nezdaří, zobrazí se přihlašovací obrazovka s chybou.",

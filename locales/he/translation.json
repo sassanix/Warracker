@@ -472,6 +472,7 @@
     "transfer_ownership_consequence_3": "רק הבעלים החדש יוכל להעביר בעלות שוב",
     "transfer_ownership_type_to_confirm": "כדי לאשר, הקלד \"TRANSFER\" בשדה:",
     "oidc_admin_desc": "קבוצה שקיבלה הרשאות מנהל. השאר ריק כדי להשבית.",
+    "oidc_env_override_note": "מוגדר על ידי משתנה הסביבה {{variable}}. יש לשנות אותו שם.",
     "oidc_admin_group": "קבוצת ניהול OIDC",
     "oidc_skip_login_screen": "דלג על מסך הכניסה",
     "oidc_skip_login_screen_desc": "במצב OIDC-Only, דלג על מסך הכניסה והפנה משתמשים ישירות לספק SSO. אם הכניסה ל-SSO נכשלת, מסך הכניסה מוצג עם השגיאה.",

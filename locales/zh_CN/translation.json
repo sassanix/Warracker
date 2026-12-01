@@ -392,6 +392,7 @@
     "oidc_restart_message": "重启应用后，OIDC 设置才会完全生效。",
     "oidc_admin_group": "OIDC 管理员组",
     "oidc_admin_desc": "被授予管理员权限的组。留空则禁用。",
+    "oidc_env_override_note": "由环境变量 {{variable}} 设置。请在那里修改。",
     "api_token": "API 令牌",
     "view_documents": "在 Warracker 中查看文档",
     "connection_testing": "连接测试",

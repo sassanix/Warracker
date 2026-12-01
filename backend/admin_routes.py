@@ -13,6 +13,7 @@ try:
     from .apprise_handler import apprise_handler, APPRISE_AVAILABLE
     from .db_handler import get_db_connection, release_db_connection
     from .audit_logger import create_audit_log
+    from .oidc_handler import oidc_env_overrides
 except ImportError:
     import db_handler
     import notifications
@@ -20,6 +21,7 @@ except ImportError:
     from apprise_handler import apprise_handler, APPRISE_AVAILABLE
     from db_handler import get_db_connection, release_db_connection
     from audit_logger import create_audit_log
+    from oidc_handler import oidc_env_overrides
 
 # Create the admin blueprint
 admin_bp = Blueprint('admin_bp', __name__)
@@ -571,6 +573,11 @@ def get_site_settings():
             settings_to_return['oidc_client_secret_set'] = bool(raw_settings.get('oidc_client_secret'))
             settings_to_return['paperless_api_token_set'] = bool(raw_settings.get('paperless_api_token'))
 
+            # OIDC settings the environment overrides, as
+            # {key: variable name}. Names only, never the values; the
+            # settings page locks these fields (#314).
+            settings_to_return['oidc_env_overrides'] = oidc_env_overrides()
+
             if needs_commit:
                 conn.commit()
             
@@ -615,6 +622,13 @@ def update_site_settings():
             updated_keys = []
             ignored_keys = []
             requires_restart = False
+            # OIDC keys the environment overrides are not saved either:
+            # the environment wins at runtime, so a stored value would
+            # never apply (#314). The legacy admin_oidc_group key goes
+            # with oidc_admin_group.
+            env_overrides = oidc_env_overrides()
+            if 'oidc_admin_group' in env_overrides:
+                env_overrides['admin_oidc_group'] = env_overrides['oidc_admin_group']
             for key, value in data.items():
                 # Unknown keys are ignored, not persisted: without an
                 # allow-list, junk keys used to land in site_settings
@@ -622,6 +636,13 @@ def update_site_settings():
                 if key not in SITE_SETTING_KEYS:
                     ignored_keys.append(key)
                     logger.warning(f"Ignoring unknown site setting key: {key}")
+                    continue
+
+                if key in env_overrides:
+                    ignored_keys.append(key)
+                    logger.warning(
+                        f"Ignoring site setting key {key}: it is set by the "
+                        f"{env_overrides[key]} environment variable")
                     continue
 
                 # Sanitize boolean-like string values
