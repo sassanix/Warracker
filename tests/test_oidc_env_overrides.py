@@ -5,9 +5,15 @@ lists which OIDC keys the environment overrides and the value each one
 applies (never the client secret), and the settings PUT ignores and
 reports those keys instead of saving a value that would never apply.
 """
+import shutil
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from backend.oidc_handler import oidc_env_overrides, oidc_env_values
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 OIDC_ENV_VARS = (
     "OIDC_ENABLED",
@@ -26,7 +32,6 @@ TOUCHED_KEYS = (
     "oidc_client_id",
     "oidc_scope",
     "oidc_admin_group",
-    "admin_oidc_group",
 )
 
 
@@ -195,24 +200,21 @@ def test_put_ignores_and_reports_env_overridden_keys(
     _promote(db_connection, admin_user["username"])
     _set_setting(db_connection, "oidc_client_id", "db-client")
     _set_setting(db_connection, "oidc_admin_group", "db-group")
-    _set_setting(db_connection, "admin_oidc_group", "db-legacy-group")
     clean_oidc_env.setenv("OIDC_CLIENT_ID", "env-client")
     clean_oidc_env.setenv("OIDC_ADMIN_GROUP", "env-group")
 
     r = client.put("/api/admin/settings", headers=admin_user["headers"], json={
         "oidc_client_id": "page-client",
         "oidc_admin_group": "page-group",
-        "admin_oidc_group": "page-legacy-group",
         "oidc_scope": "openid email",
     })
     assert r.status_code == 200, r.get_data(as_text=True)
     assert sorted(r.get_json()["ignored_keys"]) == [
-        "admin_oidc_group", "oidc_admin_group", "oidc_client_id"]
+        "oidc_admin_group", "oidc_client_id"]
 
     # The overridden keys keep their stored values; the rest saves.
     assert _setting_value(db_connection, "oidc_client_id") == "db-client"
     assert _setting_value(db_connection, "oidc_admin_group") == "db-group"
-    assert _setting_value(db_connection, "admin_oidc_group") == "db-legacy-group"
     assert _setting_value(db_connection, "oidc_scope") == "openid email"
 
 
@@ -227,3 +229,205 @@ def test_put_saves_oidc_keys_without_environment(
     assert "ignored_keys" not in r.get_json()
     assert _setting_value(db_connection, "oidc_client_id") == "page-client"
     assert _setting_value(db_connection, "oidc_admin_group") == "page-group"
+
+
+# --- Frontend Settings UI behavior & CSS ---
+
+def test_frontend_oidc_override_ui_and_save_guards():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+
+    settings_js = REPO_ROOT / "frontend" / "settings-new.js"
+    script = f"""
+    const fs = require('fs');
+    const vm = require('vm');
+    const assert = require('assert');
+
+    const src = fs.readFileSync({str(settings_js)!r}, 'utf8');
+    const start = src.indexOf('let oidcEnvOverrides = {{}};');
+    const end = src.indexOf('function setupDeleteButton()');
+    assert(start !== -1 && end > start, 'OIDC override block not found');
+    const snippet = src.slice(start, end);
+
+    function makeNode(tag, className = '') {{
+      const node = {{
+        tag,
+        className,
+        children: [],
+        dataset: {{}},
+        style: {{}},
+        textContent: '',
+        parentElement: null,
+        get firstElementChild() {{ return this.children[0] || null; }},
+        appendChild(child) {{
+          child.parentElement = this;
+          this.children.push(child);
+          return child;
+        }},
+        remove() {{
+          if (this.parentElement) {{
+            this.parentElement.children = this.parentElement.children.filter(c => c !== this);
+            this.parentElement = null;
+          }}
+        }},
+        closest(sel) {{
+          let cur = this;
+          const cls = sel.startsWith('.') ? sel.slice(1) : sel;
+          while (cur) {{
+            if ((cur.className || '').split(/\\s+/).includes(cls)) return cur;
+            cur = cur.parentElement;
+          }}
+          return null;
+        }},
+        querySelector(sel) {{
+          const m = sel.match(/\\[data-setting="([^"]+)"\\]/);
+          const wanted = m ? m[1] : null;
+          function walk(el) {{
+            for (const c of el.children) {{
+              if (wanted && c.dataset && c.dataset.setting === wanted) return c;
+              const hit = walk(c);
+              if (hit) return hit;
+            }}
+            return null;
+          }}
+          return walk(this);
+        }},
+      }};
+      return node;
+    }}
+
+    const elements = {{}};
+    const toggleIds = ['oidcEnabled', 'oidcOnlyMode', 'oidcSkipLoginScreen'];
+    const inputIds = [
+      'oidcProviderName', 'oidcClientId', 'oidcClientSecret',
+      'oidcIssuerUrl', 'oidcScope', 'oidcAdminGroup',
+    ];
+    for (const id of toggleIds) {{
+      const group = makeNode('div', 'form-group');
+      const pref = makeNode('div', 'preference-item');
+      const textCol = makeNode('div', '');
+      const toggleLabel = makeNode('label', 'toggle-switch');
+      const input = makeNode('input', '');
+      input.id = id;
+      input.type = 'checkbox';
+      input.checked = false;
+      input.disabled = false;
+      toggleLabel.appendChild(input);
+      pref.appendChild(textCol);
+      pref.appendChild(toggleLabel);
+      group.appendChild(pref);
+      elements[id] = input;
+    }}
+    for (const id of inputIds) {{
+      const group = makeNode('div', 'form-group');
+      const input = makeNode('input', 'form-control');
+      input.id = id;
+      input.type = id === 'oidcClientSecret' ? 'password' : 'text';
+      input.value = '';
+      input.placeholder = id === 'oidcClientSecret' ? 'Enter OIDC Client Secret' : '';
+      input.disabled = false;
+      group.appendChild(input);
+      elements[id] = input;
+    }}
+    const saveBtn = makeNode('button', 'btn btn-primary');
+    saveBtn.id = 'saveOidcSettingsBtn';
+    saveBtn.disabled = false;
+    elements[saveBtn.id] = saveBtn;
+
+    const fetchCalls = [];
+    const toasts = [];
+    const sandbox = {{
+      console,
+      window: {{ addEventListener: () => {{}}, auth: {{ getToken: () => 'tok' }} }},
+      localStorage: {{ getItem: () => 'tok' }},
+      document: {{
+        getElementById: (id) => elements[id] || null,
+        createElement: (tag) => makeNode(tag),
+      }},
+      tSettings: (key, fallback, opts) =>
+        fallback.replace('${{variable}}', opts && opts.variable ? opts.variable : ''),
+      showLoading: () => {{}},
+      hideLoading: () => {{}},
+      showToast: (msg, type) => toasts.push({{ msg, type }}),
+      loadSiteSettings: () => {{}},
+      oidcEnabledToggle: elements.oidcEnabled,
+      oidcOnlyModeToggle: elements.oidcOnlyMode,
+      oidcSkipLoginToggle: elements.oidcSkipLoginScreen,
+      oidcProviderNameInput: elements.oidcProviderName,
+      oidcClientIdInput: elements.oidcClientId,
+      oidcClientSecretInput: elements.oidcClientSecret,
+      oidcIssuerUrlInput: elements.oidcIssuerUrl,
+      oidcScopeInput: elements.oidcScope,
+      oidcAdminGroupInput: elements.oidcAdminGroup,
+      oidcRestartMessage: null,
+      fetch: async (url, opts) => {{
+        fetchCalls.push({{ url, body: JSON.parse(opts.body) }});
+        return {{ ok: true, json: async () => ({{ message: 'ok' }}) }};
+      }},
+    }};
+
+    vm.createContext(sandbox);
+    vm.runInContext(snippet, sandbox);
+
+    (async () => {{
+      // Partial overrides: toggle note goes inside .preference-item's text div,
+      // secret placeholder becomes masked, and save button stays enabled.
+      sandbox.applyOidcEnvOverrides(
+        {{ oidc_enabled: 'OIDC_ENABLED', oidc_client_secret: 'OIDC_CLIENT_SECRET_FILE' }},
+        {{ oidc_enabled: true }}
+      );
+      assert.strictEqual(elements.oidcEnabled.disabled, true);
+      assert.strictEqual(elements.oidcEnabled.checked, true);
+      const enabledGroup = elements.oidcEnabled.closest('.form-group');
+      const enabledPref = elements.oidcEnabled.closest('.preference-item');
+      assert.strictEqual(enabledGroup.children.length, 1, 'preference-item must remain only child of form-group');
+      assert.strictEqual(enabledPref.firstElementChild.children.length, 1, 'toggle note should sit inside preference-item text column');
+      assert.strictEqual(elements.oidcClientSecret.disabled, true);
+      assert.strictEqual(elements.oidcClientSecret.placeholder, '********');
+      assert.strictEqual(saveBtn.disabled, false);
+
+      // Even if a password manager autofills the disabled secret field,
+      // saveOidcSettings must strip oidc_client_secret from the PUT payload.
+      elements.oidcClientSecret.value = 'autofilled-secret';
+      await sandbox.saveOidcSettings();
+      assert.strictEqual(fetchCalls.length, 1);
+      assert.strictEqual('oidc_client_secret' in fetchCalls[0].body, false);
+      assert.strictEqual('oidc_enabled' in fetchCalls[0].body, false);
+      assert.strictEqual('oidc_client_id' in fetchCalls[0].body, true);
+
+      // All 9 OIDC keys overridden: save button is disabled, and calling
+      // saveOidcSettings directly sends no empty PUT request.
+      const allOverrides = {{
+        oidc_enabled: 'OIDC_ENABLED',
+        oidc_only_mode: 'OIDC_ONLY_MODE',
+        oidc_skip_login_screen: 'OIDC_SKIP_LOGIN_SCREEN',
+        oidc_provider_name: 'OIDC_PROVIDER_NAME',
+        oidc_client_id: 'OIDC_CLIENT_ID',
+        oidc_client_secret: 'OIDC_CLIENT_SECRET_FILE',
+        oidc_issuer_url: 'OIDC_ISSUER_URL',
+        oidc_scope: 'OIDC_SCOPE',
+        oidc_admin_group: 'OIDC_ADMIN_GROUP',
+      }};
+      sandbox.applyOidcEnvOverrides(allOverrides, {{ oidc_enabled: true }});
+      assert.strictEqual(saveBtn.disabled, true);
+      elements.oidcClientSecret.value = 'autofilled-secret';
+      fetchCalls.length = 0;
+      toasts.length = 0;
+      await sandbox.saveOidcSettings();
+      assert.strictEqual(fetchCalls.length, 0, 'must not send an empty PUT when all OIDC keys are overridden');
+      assert.strictEqual(toasts.length, 1);
+      assert.strictEqual(toasts[0].type, 'info');
+    }})().catch((err) => {{
+      console.error(err);
+      process.exit(1);
+    }});
+    """
+    r = subprocess.run([node, "-e", script], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr or r.stdout
+
+
+def test_settings_styles_style_disabled_toggle_switches():
+    css = (REPO_ROOT / "frontend" / "settings-styles.css").read_text(encoding="utf-8")
+    assert ".toggle-switch input:disabled + .toggle-slider" in css
+    assert "cursor: not-allowed" in css

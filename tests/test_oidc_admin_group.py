@@ -165,3 +165,31 @@ def test_environment_group_wins_over_settings_group(
     sub, email = _new_identity()
     _callback(client, app, monkeypatch, sub, email, ["wk-admins"])
     assert _is_admin(db_connection, sub) is False
+
+
+def test_existing_admin_demoted_outside_settings_group_but_owner_keeps_admin(
+        client, app, admin_user, monkeypatch, db_connection, group_settings):
+    _set_setting(db_connection, "oidc_admin_group", "wk-admins")
+
+    # Non-owner admin loses admin when no longer in the configured group.
+    sub, email = _new_identity()
+    _callback(client, app, monkeypatch, sub, email, ["wk-admins"])
+    assert _is_admin(db_connection, sub) is True
+    _callback(client, app, monkeypatch, sub, email, ["users"])
+    assert _is_admin(db_connection, sub) is False
+
+    # Owner retains admin even when outside the configured group.
+    owner_sub, owner_email = _new_identity()
+    _callback(client, app, monkeypatch, owner_sub, owner_email, ["wk-admins"])
+    with db_connection, db_connection.cursor() as cur:
+        cur.execute(
+            "UPDATE users SET is_owner = TRUE, is_admin = TRUE WHERE oidc_sub = %s",
+            (owner_sub,))
+    try:
+        _callback(client, app, monkeypatch, owner_sub, owner_email, ["users"])
+        assert _is_admin(db_connection, owner_sub) is True
+    finally:
+        with db_connection, db_connection.cursor() as cur:
+            cur.execute(
+                "UPDATE users SET is_owner = FALSE WHERE oidc_sub = %s",
+                (owner_sub,))
