@@ -439,8 +439,8 @@ class _GroupsOIDCClient:
 def test_m03_oidc_string_groups_no_substring_admin_and_l03_inactive_redirect(
     client, app, monkeypatch, db_connection
 ):
-    prev_group = _get_site_setting(db_connection, "admin_oidc_group")
-    _set_site_setting(db_connection, "admin_oidc_group", "admin")
+    prev_group = _get_site_setting(db_connection, "oidc_admin_group")
+    _set_site_setting(db_connection, "oidc_admin_group", "admin")
     app.config["OIDC_ENABLED"] = True
     app.config["OIDC_PROVIDER_NAME"] = "testidp"
 
@@ -485,7 +485,7 @@ def test_m03_oidc_string_groups_no_substring_admin_and_l03_inactive_redirect(
     finally:
         app.config["OIDC_ENABLED"] = False
         app.config.pop("OIDC_PROVIDER_NAME", None)
-        _set_site_setting(db_connection, "admin_oidc_group", prev_group)
+        _set_site_setting(db_connection, "oidc_admin_group", prev_group)
 
 
 # ---------------------------------------------------------------------------
