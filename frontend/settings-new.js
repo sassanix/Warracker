@@ -3824,8 +3824,11 @@ function applyOidcEnvOverrides(overrides) {
     });
 }
 
-// Settings can load before the translations; re-render the notes then.
+// Settings can load before the translations, and the language can
+// change after they load (the saved preference, the language picker);
+// re-render the notes in the current language each time.
 window.addEventListener('i18nReady', () => applyOidcEnvOverrides(oidcEnvOverrides));
+window.addEventListener('languageChanged', () => applyOidcEnvOverrides(oidcEnvOverrides));
 
 /**
  * Save OIDC settings
