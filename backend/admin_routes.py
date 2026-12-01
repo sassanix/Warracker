@@ -426,8 +426,7 @@ def fix_owner_role():
 # other key in a PUT body is ignored and reported, so junk or
 # pre-seeded keys no longer persist silently. This is the union of
 # the keys the backend reads (direct queries, get_site_setting, and
-# the settings defaults), the keys the settings UI sends, and the
-# legacy admin_oidc_group key the OIDC handler still reads. Add a key
+# the settings defaults) and the keys the settings UI sends. Add a key
 # here before any new setting is written through this endpoint.
 SITE_SETTING_KEYS = frozenset({
     'registration_enabled',
@@ -443,7 +442,6 @@ SITE_SETTING_KEYS = frozenset({
     'oidc_issuer_url',
     'oidc_scope',
     'oidc_admin_group',
-    'admin_oidc_group',
     'apprise_enabled',
     'apprise_urls',
     'apprise_expiration_days',

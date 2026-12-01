@@ -283,7 +283,7 @@ def oidc_callback_route():
 
             admin_oidc_group = os.environ.get('OIDC_ADMIN_GROUP')
             if not admin_oidc_group:
-                cur.execute("SELECT value FROM site_settings WHERE key = 'admin_oidc_group'")
+                cur.execute("SELECT value FROM site_settings WHERE key = 'oidc_admin_group'")
                 result = cur.fetchone()
                 if result:
                     admin_oidc_group = result[0]

@@ -68,7 +68,6 @@ def test_allow_list_covers_every_known_key():
         "oidc_issuer_url",
         "oidc_scope",
         "oidc_admin_group",
-        "admin_oidc_group",
         "apprise_enabled",
         "apprise_urls",
         "apprise_expiration_days",

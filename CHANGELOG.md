@@ -2,6 +2,12 @@
 
 ## 1.0.9 - Unreleased
 
+- **Apply the OIDC admin group saved in Settings:**
+  - When `OIDC_ADMIN_GROUP` is unset, the OIDC callback now reads the admin group from `oidc_admin_group`, the key the Settings page saves. It used to read `admin_oidc_group`, a key nothing in the app writes, so a group set in Settings had no effect.
+  - Migration 058 keeps one key: it moves a non-empty `admin_oidc_group` (set through the settings API or the database) to `oidc_admin_group` when no group is saved in Settings, then drops `admin_oidc_group`. The settings endpoint no longer accepts `admin_oidc_group`.
+  - **Upgrade note:** if an admin group was saved in Settings before, it now applies, and OIDC users outside that group lose admin on their next login (the owner keeps it). Installs that set `OIDC_ADMIN_GROUP` are unaffected.
+  - _Files: `backend/admin_routes.py`, `backend/migrations/058_merge_admin_oidc_group_setting.sql`, `backend/oidc_handler.py`, `tests/README.md`, `tests/test_hardening_regressions.py`, `tests/test_oidc_admin_group.py`, `tests/test_settings_allowlist_audit.py`_
+
 - **Dependency, Docker base image, and CI updates (#283, #308, #309, #310, #311):** packaging moves from 26.3 to 26.4, the pinned `python:3.15-slim-trixie` Docker base image digest was refreshed, the CI Postgres 15 service image digest was refreshed, CI now runs Python 3.15.2, and `renovatebot/github-action` moves from v46.3.14 to v46.3.15.
   - _Files: `.github/workflows/renovate.yml`, `.github/workflows/tests.yml`, `Dockerfile`, `backend/requirements.txt`_
 

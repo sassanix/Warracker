@@ -87,6 +87,10 @@ CI runs the same suite on every pull request
   downloads the image once and stores it like an upload; redirects are
   followed, non-images are rejected, an uploaded file wins over a URL,
   and the SSRF guard rejects non-public hosts.
+- `test_oidc_admin_group.py` — the OIDC callback reads the admin group
+  from `oidc_admin_group` (the key the Settings page saves) for new and
+  existing users, `OIDC_ADMIN_GROUP` still wins, and migration 058
+  moves an `admin_oidc_group` value there and drops that key.
 - `test_statistics.py` — void status drops a warranty out of Total
   Value and the active counts and into the voided count (#250);
   Total Value counts no-currency and NULL-currency rows as the
