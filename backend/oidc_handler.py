@@ -62,14 +62,16 @@ def oidc_env_overrides():
 _OIDC_ENV_SWITCHES = ('oidc_enabled', 'oidc_only_mode', 'oidc_skip_login_screen')
 
 
-def oidc_env_values():
+def oidc_env_values(overrides=None):
     """Return {site_settings key: value} for each OIDC setting the
     environment overrides, as the readers apply it: the three switches
     as booleans, the other settings as the variable's string. The client
     secret is never included.
     """
+    if overrides is None:
+        overrides = oidc_env_overrides()
     values = {}
-    for key, var in oidc_env_overrides().items():
+    for key, var in overrides.items():
         if key == 'oidc_client_secret':
             continue
         raw = os.environ.get(var, '')

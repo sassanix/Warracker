@@ -3806,6 +3806,8 @@ function applyOidcEnvOverrides(overrides, values) {
         const field = document.getElementById(fieldId);
         if (!field) return;
         const group = field.closest('.form-group') || field.parentElement;
+        const preferenceItem = field.closest('.preference-item');
+        const noteContainer = (preferenceItem && preferenceItem.firstElementChild) || group;
         let note = group ? group.querySelector(`.oidc-env-note[data-setting="${key}"]`) : null;
         const variable = oidcEnvOverrides[key];
         field.disabled = Boolean(variable);
@@ -3813,7 +3815,10 @@ function applyOidcEnvOverrides(overrides, values) {
             if (note) note.remove();
             return;
         }
-        if (Object.prototype.hasOwnProperty.call(oidcEnvValues, key)) {
+        if (key === 'oidc_client_secret') {
+            field.value = '';
+            field.placeholder = '********';
+        } else if (Object.prototype.hasOwnProperty.call(oidcEnvValues, key)) {
             const value = oidcEnvValues[key];
             if (field.type === 'checkbox') {
                 field.checked = value === true;
@@ -3821,12 +3826,12 @@ function applyOidcEnvOverrides(overrides, values) {
                 field.value = value == null ? '' : String(value);
             }
         }
-        if (!note && group) {
+        if (!note && noteContainer) {
             note = document.createElement('small');
             note.className = 'text-muted oidc-env-note';
             note.dataset.setting = key;
             note.style.display = 'block';
-            group.appendChild(note);
+            noteContainer.appendChild(note);
         }
         if (note) {
             note.textContent = tSettings(
@@ -3836,6 +3841,14 @@ function applyOidcEnvOverrides(overrides, values) {
             );
         }
     });
+
+    const saveOidcBtn = document.getElementById('saveOidcSettingsBtn');
+    if (saveOidcBtn) {
+        const allOverridden = Object.keys(OIDC_SETTING_FIELD_IDS).every(
+            (key) => Boolean(oidcEnvOverrides[key])
+        );
+        saveOidcBtn.disabled = allOverridden;
+    }
 }
 
 // Settings can load before the translations, and the language can
@@ -3859,14 +3872,20 @@ async function saveOidcSettings() {
         oidc_scope: oidcScopeInput ? oidcScopeInput.value.trim() : 'openid email profile',
         oidc_admin_group: oidcAdminGroupInput ? oidcAdminGroupInput.value.trim() : ''
     };
+
+    // Only include client_secret if a new value is entered
+    if (oidcClientSecretInput && oidcClientSecretInput.value) {
+        oidcSettingsPayload.oidc_client_secret = oidcClientSecretInput.value;
+    }
+
     // Fields set by environment variables are locked; don't send them.
     Object.keys(oidcEnvOverrides).forEach((key) => {
         delete oidcSettingsPayload[key];
     });
 
-    // Only include client_secret if a new value is entered
-    if (oidcClientSecretInput && oidcClientSecretInput.value) {
-        oidcSettingsPayload.oidc_client_secret = oidcClientSecretInput.value;
+    if (Object.keys(oidcSettingsPayload).length === 0) {
+        showToast(tSettings('messages.no_site_settings_to_save', 'No site settings to save.'), 'info');
+        return;
     }
 
     try {

@@ -575,8 +575,9 @@ def get_site_settings():
             # variable sets each one, and the value it applies, so the
             # settings page can lock those fields and show what is in
             # effect. The client secret's value is never returned.
-            settings_to_return['oidc_env_overrides'] = oidc_env_overrides()
-            settings_to_return['oidc_env_values'] = oidc_env_values()
+            env_overrides = oidc_env_overrides()
+            settings_to_return['oidc_env_overrides'] = env_overrides
+            settings_to_return['oidc_env_values'] = oidc_env_values(env_overrides)
 
             if needs_commit:
                 conn.commit()
@@ -624,11 +625,8 @@ def update_site_settings():
             requires_restart = False
             # OIDC keys the environment overrides are not saved either:
             # the environment wins at runtime, so a stored value would
-            # never apply (#314). The legacy admin_oidc_group key goes
-            # with oidc_admin_group.
+            # never apply (#314).
             env_overrides = oidc_env_overrides()
-            if 'oidc_admin_group' in env_overrides:
-                env_overrides['admin_oidc_group'] = env_overrides['oidc_admin_group']
             for key, value in data.items():
                 # Unknown keys are ignored, not persisted: without an
                 # allow-list, junk keys used to land in site_settings

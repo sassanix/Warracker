@@ -313,6 +313,11 @@ input:checked + .toggle-slider:before {
     transform: translateX(23px);
 }
 
+.toggle-switch input:disabled + .toggle-slider {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 /* Responsive */
 @media (max-width: 768px) {
     .settings-option {
@@ -602,6 +607,11 @@ input:checked + .toggle-slider:before {
 .form-control:disabled {
     background-color: var(--light-gray);
     opacity: 0.7;
+    cursor: not-allowed;
+}
+
+.oidc-env-note {
+    margin-top: 4px;
 }
 
 /* Preference item */
