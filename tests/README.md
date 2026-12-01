@@ -100,6 +100,10 @@ CI runs the same suite on every pull request
   search/download/link blocking, claim-document privacy, first-linker
   ownership, admin access, global-view rules (viewing shared,
   linking never).
+- `test_oidc_env_overrides.py` — OIDC settings set by environment
+  variables (#314): the settings GET lists the overridden keys, their
+  variable names and the values they apply, never the client secret;
+  the settings PUT ignores and reports them, keeping the stored values.
 
 ## Notes
 

@@ -462,6 +462,7 @@
     "transfer_ownership_consequence_3": "Nur der neue Eigentümer kann das Eigentum erneut übertragen",
     "transfer_ownership_type_to_confirm": "Zur Bestätigung geben Sie bitte \"TRANSFER\" in das Feld unten ein:",
     "oidc_admin_desc": "Gruppe, die Administratorrechte erhält. Zum Deaktivieren leer lassen.",
+    "oidc_env_override_note": "Durch die Umgebungsvariable {{variable}} festgelegt. Ändern Sie sie dort.",
     "oidc_admin_group": "OIDC-Administratorgruppe",
     "oidc_skip_login_screen": "Anmeldebildschirm überspringen",
     "oidc_skip_login_screen_desc": "Überspringen Sie im Nur-OIDC-Modus den Anmeldebildschirm und leiten Sie Benutzer direkt zum SSO-Anbieter weiter. Wenn die SSO-Anmeldung fehlschlägt, wird der Anmeldebildschirm mit dem Fehler angezeigt.",

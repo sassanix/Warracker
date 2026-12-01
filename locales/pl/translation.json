@@ -468,6 +468,7 @@
     "transfer_ownership_consequence_3": "Tylko nowy właściciel będzie mógł ponownie przenieść własność",
     "transfer_ownership_type_to_confirm": "Aby potwierdzić, wpisz proszę „TRANSFER” w polu poniżej:",
     "oidc_admin_desc": "Grupa, która ma uprawnienia administratora. Pozostaw puste, aby wyłączyć.",
+    "oidc_env_override_note": "Ustawione przez zmienną środowiskową {{variable}}. Zmień ją tam.",
     "oidc_admin_group": "Grupa administracyjna OIDC",
     "oidc_skip_login_screen": "Pomiń ekran logowania",
     "oidc_skip_login_screen_desc": "W trybie OIDC-Only pomiń ekran logowania i przekieruj użytkowników bezpośrednio do dostawcy SSO. Jeżeli logowanie SSO nie powiedzie się, zostanie wyświetlony ekran logowania z błędem.",

@@ -392,6 +392,7 @@
     "oidc_restart_message": "Application restart is required for OIDC settings to take full effect.",
     "oidc_admin_group": "OIDC Admin Group",
     "oidc_admin_desc": "Group that is given admin privileges. Leave blank to disable.",
+    "oidc_env_override_note": "Set by the environment variable {{variable}}. Change it there.",
     "api_token": "API Token",
     "view_documents": "View Documents in Warracker",
     "connection_testing": "Connection Testing",

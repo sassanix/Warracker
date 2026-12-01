@@ -462,6 +462,7 @@
     "transfer_ownership_consequence_3": "فقط مالک جدید می‌تواند دوباره مالکیت را منتقل کند",
     "transfer_ownership_type_to_confirm": "برای تأیید، لطفاً \"TRANSFER\" را در قسمت زیر تایپ کنید:",
     "oidc_admin_desc": "گروهی که به آن امتیازات مدیریت داده شده است. برای غیرفعال کردن آن را خالی بگذارید.",
+    "oidc_env_override_note": "توسط متغیر محیطی {{variable}} تنظیم شده است. آن را در همان‌جا تغییر دهید.",
     "oidc_admin_group": "گروه مدیریت OIDC",
     "oidc_skip_login_screen": "رد شدن از صفحه ورود",
     "oidc_skip_login_screen_desc": "در حالت OIDC-Only، از صفحه ورود رد شوید و کاربران را مستقیماً به ارائه دهنده SSO هدایت کنید. اگر ورود SSO ناموفق باشد، صفحه ورود با خطا نشان داده می شود.",

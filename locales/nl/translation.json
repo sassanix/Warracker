@@ -462,6 +462,7 @@
     "transfer_ownership_consequence_3": "Alleen de nieuwe eigenaar kan het eigendom opnieuw overdragen",
     "transfer_ownership_type_to_confirm": "Typ \"TRANSFER\" in het onderstaande veld om te bevestigen:",
     "oidc_admin_desc": "Groep die beheerdersrechten heeft. Laat dit leeg om uit te schakelen.",
+    "oidc_env_override_note": "Ingesteld door de omgevingsvariabele {{variable}}. Wijzig het daar.",
     "oidc_admin_group": "OIDC-beheerdersgroep",
     "oidc_skip_login_screen": "Sla het inlogscherm over",
     "oidc_skip_login_screen_desc": "Sla in de OIDC-Only-modus het inlogscherm over en stuur gebruikers rechtstreeks door naar de SSO-provider. Als de SSO-aanmelding mislukt, wordt het inlogscherm met de fout weergegeven.",

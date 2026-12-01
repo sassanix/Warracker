@@ -462,6 +462,7 @@
     "transfer_ownership_consequence_3": "新しい所有者のみが再度所有権を譲渡できます",
     "transfer_ownership_type_to_confirm": "確認するには、以下のフィールドに「TRANSFER」と入力してください：",
     "oidc_admin_desc": "管理者権限を付与されたグループ。無効にするには空白のままにします。",
+    "oidc_env_override_note": "環境変数 {{variable}} で設定されています。そちらで変更してください。",
     "oidc_admin_group": "OIDC 管理者グループ",
     "oidc_skip_login_screen": "ログイン画面をスキップする",
     "oidc_skip_login_screen_desc": "OIDC のみモードでは、ログイン画面をスキップし、ユーザーを SSO プロバイダーに直接リダイレクトします。 SSO ログインが失敗すると、ログイン画面にエラーが表示されます。",

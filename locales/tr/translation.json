@@ -411,6 +411,7 @@
     "transfer_ownership_consequence_3": "Yalnızca yeni sahip tekrar sahipliği devredebilir",
     "transfer_ownership_type_to_confirm": "Onaylamak için lütfen aşağıdaki alana \"TRANSFER\" yazın:",
     "oidc_admin_desc": "Yönetici ayrıcalıklarının verildiği grup. Devre dışı bırakmak için boş bırakın.",
+    "oidc_env_override_note": "{{variable}} ortam değişkeni tarafından ayarlanır. Oradan değiştirin.",
     "oidc_admin_group": "OIDC Yönetici Grubu",
     "oidc_skip_login_screen": "Giriş Ekranını Atla",
     "oidc_skip_login_screen_desc": "Yalnızca OIDC modunda oturum açma ekranını atlayın ve kullanıcıları doğrudan SSO sağlayıcısına yönlendirin. SSO oturum açma işlemi başarısız olursa oturum açma ekranı hatayla birlikte gösterilir.",
