@@ -1,10 +1,10 @@
-const CACHE_NAME = 'warracker-cache-v20261201004';
+const CACHE_NAME = 'warracker-cache-v20261202001';
 const urlsToCache = [
   './',
   './index.html',
   './status.html',
   './settings-new.html',
-  './style.css?v=20261129002',
+  './style.css?v=20261202001',
   './mobile-header.css?v=20261127001',
   './js/services/authService.js?v=20261201001',
   './theme-loader.js?v=20250119001',
