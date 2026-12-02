@@ -246,7 +246,7 @@ def test_frontend_oidc_override_ui_and_save_guards():
 
     const src = fs.readFileSync({str(settings_js)!r}, 'utf8');
     const start = src.indexOf('let oidcEnvOverrides = {{}};');
-    const end = src.indexOf('function setupDeleteButton()');
+    const end = src.indexOf('async function triggerWarrantyNotifications()');
     assert(start !== -1 && end > start, 'OIDC override block not found');
     const snippet = src.slice(start, end);
 

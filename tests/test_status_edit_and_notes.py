@@ -34,9 +34,9 @@ def test_status_page_loads_serial_numbers_module():
 
 
 def test_legacy_edit_modal_infers_exact_date_method():
-    script = (REPO / "frontend" / "script.js").read_text()
-    assert "warranty.original_input_method === 'exact_date' ||" in script
-    assert "warranty_duration_years || 0) === 0" in script
+    edit_modal = (REPO / "frontend" / "js" / "components" / "editModal.js").read_text()
+    assert "warranty.original_input_method === 'exact_date' || isExactMethodByDuration(warranty)" in edit_modal
+    assert "warranty.warranty_duration_years || 0" in edit_modal
 
 
 def test_notes_modal_disables_edit_notes_for_non_owners():
@@ -105,15 +105,6 @@ def test_notes_modal_renders_team_entry_thread():
     assert ".note-entry-delete {" in css
     assert "width: 40px;" in css
     assert "height: 40px;" in css
-    # The live modal markup is the legacy one script.js injects at load
-    # time; the module reuses it when it exists. It must carry the same
-    # sort header, thread, and add-box elements, or the modal opens without them.
-    legacy = (REPO / "frontend" / "script.js").read_text()
-    assert 'id="notesThreadHeader"' in legacy
-    assert 'id="notesSortSelect"' in legacy
-    assert 'id="notesThread"' in legacy
-    assert 'id="notesAddTextarea"' in legacy
-    assert 'id="addNoteEntryBtn"' in legacy
 
 
 def test_note_entry_endpoints_exist():

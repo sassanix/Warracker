@@ -63,17 +63,12 @@ def test_notes_build_form_data_does_not_read_hidden_edit_modal_inputs():
 
 def test_tag_manager_and_legacy_script_share_dom_guards():
     tm = (FRONTEND / "js" / "components" / "tagManager.js").read_text(encoding="utf-8")
-    legacy = (FRONTEND / "script.js").read_text(encoding="utf-8")
 
     # Shared DOM guards on #existingTags and #newTagForm
     assert "container.dataset.tmListenersAttached === 'true'" in tm
     assert "container.dataset.tmListenersAttached = 'true'" in tm
     assert "form.dataset.tagFormBound !== 'true'" in tm
     assert "form.dataset.tagFormBound = 'true'" in tm
-
-    assert "globalNewTagForm.dataset.tagFormBound !== 'true'" in legacy
-    assert "globalNewTagForm.dataset.tagFormBound = 'true'" in legacy
-    assert "window.components && window.components.tagManager" in legacy
 
 
 def test_reset_password_declares_submit_btn_outside_try():

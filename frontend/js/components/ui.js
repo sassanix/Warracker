@@ -1,122 +1,73 @@
-function el(tag, className, text) {
+export function el(tag, className, text) {
   const e = document.createElement(tag);
   if (className) e.className = className;
   if (text !== undefined && text !== null) e.textContent = text;
   return e;
 }
 
+const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const escapeHtml = (value = '') => String(value).replace(/[&<>"']/g, (ch) => ESC_MAP[ch]);
+
+export function tr(key, fallback, opts) {
+  try {
+    if (window.i18next?.t) {
+      const val = opts ? window.i18next.t(key, opts) : window.i18next.t(key);
+      if (val && val !== key) return val;
+    }
+    if (window.t) {
+      const val = opts ? window.t(key, opts) : window.t(key);
+      if (val && val !== key) return val;
+    }
+  } catch {}
+  return fallback !== undefined ? fallback : key;
+}
+
 const getLoadingContainer = () => window.loadingContainer || document.getElementById('loadingContainer');
-const getToastContainer = () => document.getElementById('toastContainer');
+const toggleLoading = (on) => {
+  const c = getLoadingContainer();
+  if (c) { c.classList.toggle('active', on); window.loadingContainer = c; }
+};
+export const showLoading = () => toggleLoading(true);
+export const hideLoading = () => toggleLoading(false);
+export const showLoadingSpinner = () => { const c = getLoadingContainer(); if (c) { c.style.display = 'flex'; window.loadingContainer = c; } };
+export const hideLoadingSpinner = () => { const c = getLoadingContainer(); if (c) { c.style.display = 'none'; window.loadingContainer = c; } };
 
-export function showLoading() {
-  const container = getLoadingContainer();
-  if (container) {
-    container.classList.add('active');
-    window.loadingContainer = container;
-  } else {
-    console.error('showLoading: #loadingContainer not found');
-  }
-}
-
-export function hideLoading() {
-  const container = getLoadingContainer();
-  if (container) {
-    container.classList.remove('active');
-    window.loadingContainer = container;
-  } else {
-    console.error('hideLoading: #loadingContainer not found');
-  }
-}
-
-export function showLoadingSpinner() {
-  const container = getLoadingContainer();
-  if (container) {
-    container.style.display = 'flex';
-    window.loadingContainer = container;
-  }
-}
-
-export function hideLoadingSpinner() {
-  const container = getLoadingContainer();
-  if (container) {
-    container.style.display = 'none';
-    window.loadingContainer = container;
-  }
-}
-
-// Maps backend API error codes to i18n message keys so server-side
-// validation errors can be shown translated. Add new codes here as the
-// backend gains them; unknown codes fall back to the English message.
 const API_ERROR_KEYS = {
   product_name_too_long: 'messages.product_name_too_long',
   expiry_change_reason_too_long: 'messages.expiry_change_reason_too_long',
-  // Reuses the existing client-side key (same meaning, already translated)
   expiration_before_purchase: 'messages.expiration_date_after_purchase_date',
   invalid_claim_status: 'messages.invalid_claim_status',
 };
 
 export function apiErrorMessage(error, fallbackMessage) {
   const fallback = error?.message || fallbackMessage || 'An error occurred';
-  const i18n = window.i18next;
   const key = error?.code && API_ERROR_KEYS[error.code];
-  if (key && i18n && typeof i18n.t === 'function') {
-    return i18n.t(key, {
-      statuses: error.validStatuses ? error.validStatuses.join(', ') : '',
-      defaultValue: fallback,
-    });
+  if (key && window.i18next?.t) {
+    return window.i18next.t(key, { statuses: error.validStatuses ? error.validStatuses.join(', ') : '', defaultValue: fallback });
   }
   return fallback;
 }
 
-export function showToast(message, type = 'info', duration = 5000) {  const toastContainer = getToastContainer();
-  if (!toastContainer) return null;
+const TOAST_ICONS = {
+  success: 'fas fa-check-circle',
+  error: 'fas fa-exclamation-circle',
+  warning: 'fas fa-exclamation-triangle',
+};
 
-  const existingToasts = toastContainer.querySelectorAll(`.toast.toast-${type}`);
-  for (let i = 0; i < existingToasts.length; i += 1) {
-    const span = existingToasts[i].querySelector('span');
-    if (span && span.textContent === message) {
-      return existingToasts[i];
-    }
+export function showToast(message, type = 'info', duration = 5000) {
+  const container = document.getElementById('toastContainer');
+  if (!container) return null;
+  for (const existing of container.querySelectorAll(`.toast.toast-${type}`)) {
+    if (existing.querySelector('span')?.textContent === message) return existing;
   }
-
-  const toast = document.createElement('div');
-  toast.className = `toast toast-${type}`;
-
-  const icon = document.createElement('i');
-  switch (type) {
-    case 'success':
-      icon.className = 'fas fa-check-circle';
-      break;
-    case 'error':
-      icon.className = 'fas fa-exclamation-circle';
-      break;
-    case 'warning':
-      icon.className = 'fas fa-exclamation-triangle';
-      break;
-    default:
-      icon.className = 'fas fa-info-circle';
-  }
-
-  const messageSpan = document.createElement('span');
-  messageSpan.textContent = message;
-
-  toast.appendChild(icon);
-  toast.appendChild(messageSpan);
-  toastContainer.appendChild(toast);
-
-  toast.remove = function removeToast() {
+  const toast = el('div', `toast toast-${type}`);
+  toast.append(el('i', TOAST_ICONS[type] || 'fas fa-info-circle'), el('span', null, message));
+  container.appendChild(toast);
+  toast.remove = () => {
     toast.classList.add('toast-fade-out');
-    setTimeout(() => {
-      if (toast.parentNode) {
-        toast.parentNode.removeChild(toast);
-      }
-    }, 300);
+    setTimeout(() => toast.parentNode?.removeChild(toast), 300);
   };
-
-  if (duration > 0) {
-    setTimeout(() => toast.remove(), duration);
-  }
-
+  if (duration > 0) setTimeout(() => toast.remove(), duration);
   return toast;
 }
 
@@ -124,32 +75,16 @@ export function renderEmptyState(container, message) {
   if (!container) return;
   container.textContent = '';
   const wrap = el('div', 'empty-state');
-  const icon = el('i', 'fas fa-box-open');
-  const h3 = el('h3', null, (window.t ? window.t('messages.no_warranties_found') : 'No warranties found'));
-  const p = el('p', null, message || (window.t ? window.t('messages.no_warranties_found_add_first') : 'No warranties yet. Add your first warranty to get started.'));
-  wrap.appendChild(icon);
-  wrap.appendChild(h3);
-  wrap.appendChild(p);
+  wrap.append(
+    el('i', 'fas fa-box-open'),
+    el('h3', null, tr('messages.no_warranties_found', 'No warranties found')),
+    el('p', null, message || tr('messages.no_warranties_found_add_first', 'No warranties yet. Add your first warranty to get started.')),
+  );
   container.appendChild(wrap);
 }
 
-// Global expose
 if (typeof window !== 'undefined') {
   window.components = window.components || {};
-  window.components.ui = {
-    renderEmptyState,
-    showLoading,
-    hideLoading,
-    showLoadingSpinner,
-    hideLoadingSpinner,
-    showToast,
-    apiErrorMessage,
-  };
-  window.showLoading = showLoading;
-  window.hideLoading = hideLoading;
-  window.showLoadingSpinner = showLoadingSpinner;
-  window.hideLoadingSpinner = hideLoadingSpinner;
-  window.showToast = showToast;
+  window.components.ui = { renderEmptyState, showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showToast, apiErrorMessage };
+  Object.assign(window, { showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showToast });
 }
-
-
