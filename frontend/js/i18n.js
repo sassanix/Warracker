@@ -1,479 +1,209 @@
 /**
  * i18next Configuration and Initialization
- * Handles frontend localization with offline support
  */
-
-// Global i18n object to make translation functions available
 window.i18n = {};
 
-// Supported languages
 const SUPPORTED_LANGUAGES = ['en', 'fr', 'es', 'de', 'it', 'cs', 'nl', 'hi', 'fa', 'ar', 'ru', 'uk', 'zh_CN', 'zh_HK', 'ja', 'pt', 'ko', 'tr', 'pl', 'he'];
 const DEFAULT_LANGUAGE = 'en';
-const RTL_LANGUAGES = ['ar', 'fa', 'he']; // Arabic, Persian, and Hebrew are RTL languages
-
+const RTL_LANGUAGES = ['ar', 'fa', 'he'];
 const TRANSLATION_CACHE_VERSION = '20261201001';
 const _translationMemoryCache = Object.create(null);
 let _isInitialI18nTranslate = false;
 
-/**
- * Initialize i18next with configuration
- */
 async function initializeI18n() {
-    console.log('Initializing i18next...');
-    
-    // Debug: Check if required libraries are loaded
-    if (typeof i18next === 'undefined') {
-        console.error('i18next library not loaded');
-        return;
-    }
-    
-    console.log('i18next library loaded successfully');
-    
-    // Check optional libraries
-    const hasHttpBackend = typeof i18nextHttpBackend !== 'undefined';
-    const hasLanguageDetector = typeof i18nextBrowserLanguageDetector !== 'undefined';
-    
-    console.log('Optional libraries:', {
-        httpBackend: hasHttpBackend,
-        languageDetector: hasLanguageDetector
+  if (typeof i18next === 'undefined') {
+    console.error('i18next library not loaded');
+    return;
+  }
+  const hasDetector = typeof i18nextBrowserLanguageDetector !== 'undefined';
+  try {
+    const savedLanguage = getCurrentLanguage();
+    const translations = await loadTranslations(savedLanguage);
+    const instance = hasDetector ? i18next.use(i18nextBrowserLanguageDetector) : i18next;
+    await instance.init({
+      fallbackLng: DEFAULT_LANGUAGE,
+      supportedLngs: SUPPORTED_LANGUAGES,
+      debug: false,
+      lng: savedLanguage,
+      resources: translations,
+      ...(hasDetector && {
+        detection: {
+          order: ['cookie', 'localStorage', 'navigator', 'htmlTag'],
+          lookupCookie: 'lang',
+          lookupLocalStorage: 'preferred_language',
+          caches: ['cookie', 'localStorage'],
+          cookieOptions: { path: '/', maxAge: 31536000 },
+        },
+      }),
+      interpolation: { escapeValue: false },
     });
-    
-    try {
-        // Get current language from various sources
-        const savedLanguage = getCurrentLanguage();
-        console.log('Initial language detected:', savedLanguage);
-        
-        // Load translations manually since HttpBackend might not be available
-        const translations = await loadTranslations(savedLanguage);
-        
-        // Configure i18next with or without plugins
-        let i18nextInstance = i18next;
-        
-        if (hasLanguageDetector) {
-            i18nextInstance = i18nextInstance.use(i18nextBrowserLanguageDetector);
-        }
-        
-        await i18nextInstance.init({
-            fallbackLng: DEFAULT_LANGUAGE,
-            supportedLngs: SUPPORTED_LANGUAGES,
-            debug: false,
-            
-            // Set initial language and resources
-            lng: savedLanguage,
-            resources: translations,
-            
-            // Language detection configuration (only if detector is available)
-            ...(hasLanguageDetector && {
-                detection: {
-                    order: ['cookie', 'localStorage', 'navigator', 'htmlTag'],
-                    lookupCookie: 'lang',
-                    lookupLocalStorage: 'preferred_language',
-                    caches: ['cookie', 'localStorage'],
-                    cookieOptions: {
-                        path: '/',
-                        maxAge: 365 * 24 * 60 * 60 // 1 year
-                    }
-                }
-            }),
-            
-            // Interpolation options
-            interpolation: {
-                escapeValue: false
-            }
-        });
-        
-        // Store translation function globally
-        window.i18n.t = i18next.t.bind(i18next);
-        window.i18n.changeLanguage = changeLanguage;
-        window.i18n.getCurrentLanguage = getCurrentLanguage;
-        window.i18n.getSupportedLanguages = () => SUPPORTED_LANGUAGES;
-        
-        // Initialize page translations
-        _isInitialI18nTranslate = true;
-        try {
-            translatePage();
-        } finally {
-            _isInitialI18nTranslate = false;
-        }
-        
-        // Set initial page direction
-        updatePageDirection(i18next.language);
-        
-        // Set up language change listener
-        i18next.on('languageChanged', (lng) => {
-            console.log('Language changed to:', lng);
-            translatePage();
-            updateLanguageAttribute(lng);
-            updatePageDirection(lng);
-        });
-        
-        console.log('i18next initialized successfully with language:', i18next.language);
-        
-        // Dispatch event to notify other scripts that i18n is ready
-        window.dispatchEvent(new CustomEvent('i18nReady', { 
-            detail: { 
-                language: i18next.language,
-                t: window.i18n.t 
-            } 
-        }));
-        
-    } catch (error) {
-        console.error('Failed to initialize i18next:', error);
-        // Fallback to default language without i18next
-        window.i18n.t = (key) => key; // Return key as fallback
-        window.i18n.changeLanguage = () => {};
-        window.i18n.getCurrentLanguage = () => DEFAULT_LANGUAGE;
-        window.i18n.getSupportedLanguages = () => SUPPORTED_LANGUAGES;
-        
-        // Still dispatch event so other scripts know i18n is "ready" (even with fallback)
-        window.dispatchEvent(new CustomEvent('i18nReady', { 
-            detail: { 
-                language: DEFAULT_LANGUAGE,
-                t: window.i18n.t,
-                fallback: true
-            } 
-        }));
-    }
+
+    Object.assign(window.i18n, {
+      t: i18next.t.bind(i18next),
+      changeLanguage,
+      getCurrentLanguage,
+      getSupportedLanguages: () => SUPPORTED_LANGUAGES,
+    });
+
+    _isInitialI18nTranslate = true;
+    try { translatePage(); } finally { _isInitialI18nTranslate = false; }
+    updatePageDirection(i18next.language);
+    i18next.on('languageChanged', (lng) => {
+      translatePage();
+      document.documentElement.lang = lng;
+      updatePageDirection(lng);
+    });
+    window.dispatchEvent(new CustomEvent('i18nReady', { detail: { language: i18next.language, t: window.i18n.t } }));
+  } catch (error) {
+    console.error('Failed to initialize i18next:', error);
+    Object.assign(window.i18n, {
+      t: (key) => key,
+      changeLanguage: () => {},
+      getCurrentLanguage: () => DEFAULT_LANGUAGE,
+      getSupportedLanguages: () => SUPPORTED_LANGUAGES,
+    });
+    window.dispatchEvent(new CustomEvent('i18nReady', { detail: { language: DEFAULT_LANGUAGE, t: window.i18n.t, fallback: true } }));
+  }
 }
 
 async function _fetchSingleLocale(lang) {
-    if (_translationMemoryCache[lang]) {
-        return _translationMemoryCache[lang];
-    }
-    const url = `/locales/${lang}/translation.json?v=${TRANSLATION_CACHE_VERSION}`;
-    const response = await fetch(url);
-    if (!response.ok) {
-        console.warn(`Failed to load translations for ${lang}, status: ${response.status}`);
-        return null;
-    }
-    const data = await response.json();
-    _translationMemoryCache[lang] = data;
-    return data;
+  if (_translationMemoryCache[lang]) return _translationMemoryCache[lang];
+  const res = await fetch(`/locales/${lang}/translation.json?v=${TRANSLATION_CACHE_VERSION}`);
+  if (!res.ok) return null;
+  return (_translationMemoryCache[lang] = await res.json());
 }
 
-/**
- * Load translations for a specific language
- */
 async function loadTranslations(language) {
-    const translations = {};
-    const languagesToLoad = language !== DEFAULT_LANGUAGE ? [language, DEFAULT_LANGUAGE] : [language];
-
-    const results = await Promise.all(
-        languagesToLoad.map(async (lang) => {
-            try {
-                return [lang, await _fetchSingleLocale(lang)];
-            } catch (error) {
-                console.error(`Error loading translations for ${lang}:`, error);
-                return [lang, null];
-            }
-        })
-    );
-
-    for (const [lang, data] of results) {
-        if (data) {
-            translations[lang] = { translation: data };
-        }
-    }
-
-    return translations;
+  const langs = language !== DEFAULT_LANGUAGE ? [language, DEFAULT_LANGUAGE] : [language];
+  const entries = await Promise.all(langs.map(async (lang) => [lang, await _fetchSingleLocale(lang).catch(() => null)]));
+  const translations = {};
+  for (const [lang, data] of entries) {
+    if (data) translations[lang] = { translation: data };
+  }
+  return translations;
 }
 
-/**
- * Get current language from storage or user preferences
- */
 function getCurrentLanguage() {
-    // URL override (e.g., ?lang=tr)
-    try {
-        const params = new URLSearchParams(window.location.search);
-        const urlLang = params.get('lang');
-        if (urlLang && SUPPORTED_LANGUAGES.includes(urlLang)) {
-            setCookie('lang', urlLang, 365);
-            localStorage.setItem('preferred_language', urlLang);
-            return urlLang;
-        }
-    } catch (e) {
-        // Ignore URL parsing errors and continue
+  try {
+    const urlLang = new URLSearchParams(window.location.search).get('lang');
+    if (urlLang && SUPPORTED_LANGUAGES.includes(urlLang)) {
+      setCookie('lang', urlLang, 365);
+      localStorage.setItem('preferred_language', urlLang);
+      return urlLang;
     }
-    // Check cookie first
-    const cookieLang = getCookie('lang');
-    if (cookieLang && SUPPORTED_LANGUAGES.includes(cookieLang)) {
-        return cookieLang;
-    }
-    
-    // Check localStorage
-    const storedLang = localStorage.getItem('preferred_language');
-    if (storedLang && SUPPORTED_LANGUAGES.includes(storedLang)) {
-        return storedLang;
-    }
-    
-    // Check user preferences from API if authenticated
-    const userInfo = JSON.parse(localStorage.getItem('user_info') || '{}');
-    if (userInfo.preferred_language && SUPPORTED_LANGUAGES.includes(userInfo.preferred_language)) {
-        return userInfo.preferred_language;
-    }
-    
-    // Fallback to browser language or default
-    const browserLang = navigator.language?.split('-')[0];
-    return SUPPORTED_LANGUAGES.includes(browserLang) ? browserLang : DEFAULT_LANGUAGE;
+  } catch {}
+  const candidates = [
+    getCookie('lang'),
+    localStorage.getItem('preferred_language'),
+    JSON.parse(localStorage.getItem('user_info') || '{}').preferred_language,
+    navigator.language?.split('-')[0],
+  ];
+  return candidates.find((c) => c && SUPPORTED_LANGUAGES.includes(c)) || DEFAULT_LANGUAGE;
 }
 
-/**
- * Change language and persist preference
- */
 async function changeLanguage(language) {
-    console.log('changeLanguage called with:', language);
-    
-    if (!SUPPORTED_LANGUAGES.includes(language)) {
-        console.warn('Unsupported language:', language);
-        return;
-    }
-    
+  if (!SUPPORTED_LANGUAGES.includes(language)) return;
+  const translations = await loadTranslations(language);
+  for (const [lng, res] of Object.entries(translations)) {
+    i18next.addResourceBundle(lng, 'translation', res.translation, true, true);
+  }
+  await i18next.changeLanguage(language);
+  setCookie('lang', language, 365);
+  localStorage.setItem('preferred_language', language);
+  const token = localStorage.getItem('auth_token');
+  if (token) {
     try {
-        console.log('Loading translations for language:', language);
-        // Load translations for the new language
-        const translations = await loadTranslations(language);
-        console.log('Translations loaded:', Object.keys(translations));
-        
-        // Add new language resources to i18next
-        for (const [lng, resources] of Object.entries(translations)) {
-            console.log('Adding resource bundle for language:', lng);
-            i18next.addResourceBundle(lng, 'translation', resources.translation, true, true);
-        }
-        
-        // Change language in i18next
-        console.log('Changing i18next language to:', language);
-        await i18next.changeLanguage(language);
-        console.log('i18next language changed successfully to:', i18next.language);
-        
-        // Persist to cookie and localStorage
-        setCookie('lang', language, 365);
-        localStorage.setItem('preferred_language', language);
-        console.log('Language preference saved to cookie and localStorage:', language);
-        
-        // Update user preference in backend if authenticated
-        if (localStorage.getItem('auth_token')) {
-            try {
-                await saveLanguagePreference(language);
-                console.log('Language preference saved to backend');
-            } catch (error) {
-                console.warn('Failed to save language preference to backend:', error);
-            }
-        }
-        
-        // Dispatch event for other components
-        window.dispatchEvent(new CustomEvent('languageChanged', { detail: { language } }));
-        console.log('languageChanged event dispatched for:', language);
-        
-    } catch (error) {
-        console.error('Failed to change language:', error);
-        throw error; // Re-throw to let calling code handle it
-    }
-}
-
-/**
- * Save language preference to backend
- */
-async function saveLanguagePreference(language) {
-    const token = localStorage.getItem('auth_token');
-    if (!token) return;
-    
-    const response = await fetch('/api/auth/user/language-preference', {
+      await fetch('/api/auth/user/language-preference', {
         method: 'PUT',
-        headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ preferred_language: language })
-    });
-    
-    if (!response.ok) {
-        throw new Error('Failed to save language preference');
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preferred_language: language }),
+      });
+    } catch (error) {
+      console.warn('Failed to save language preference to backend:', error);
     }
+  }
+  window.dispatchEvent(new CustomEvent('languageChanged', { detail: { language } }));
 }
 
-/**
- * Translate all elements on the current page
- */
 function translatePage() {
-    if (!window.i18n.t) {
-        console.warn('Translation function not available, skipping translation');
+  if (!window.i18n.t) return;
+  document.querySelectorAll('[data-i18n]').forEach((element) => {
+    const raw = element.getAttribute('data-i18n');
+    const attrMatch = raw && raw.match(/^\s*\[(\w+)\]\s*(.+)$/);
+    if (attrMatch) {
+      const translation = window.i18n.t(attrMatch[2]);
+      if (translation && translation !== attrMatch[2]) {
+        element.setAttribute(attrMatch[1], translation);
         return;
+      }
     }
-    
-    console.log('Starting page translation...');
-    let translatedCount = 0;
-    
-    // Translate elements with data-i18n attribute
-    document.querySelectorAll('[data-i18n]').forEach(element => {
-        const raw = element.getAttribute('data-i18n');
-        let handled = false;
-        
-        // Support syntax like [placeholder]warranties.search_placeholder
-        const attrMatch = raw && raw.match(/^\s*\[(\w+)\]\s*(.+)$/);
-        if (attrMatch) {
-            const attrName = attrMatch[1];
-            const key = attrMatch[2];
-            const translation = window.i18n.t(key);
-            if (translation && translation !== key) {
-                element.setAttribute(attrName, translation);
-                translatedCount++;
-                handled = true;
-            }
-        }
-        
-        if (!handled) {
-            const key = raw;
-            const translation = window.i18n.t(key);
-            if (translation && translation !== key) {
-                if (element.tagName === 'INPUT' && (element.type === 'text' || element.type === 'email' || element.type === 'password')) {
-                    element.placeholder = translation;
-                } else if (element.hasAttribute('title')) {
-                    element.title = translation;
-                } else {
-                    element.textContent = translation;
-                }
-                translatedCount++;
-            } else {
-                console.warn(`No translation found for key: ${key}`);
-            }
-        }
-    });
-    
-    // Translate elements with data-i18n-html attribute (allows HTML content)
-    document.querySelectorAll('[data-i18n-html]').forEach(element => {
-        const key = element.getAttribute('data-i18n-html');
-        const translation = window.i18n.t(key);
-        if (translation && translation !== key) {
-            element.innerHTML = translation;
-            translatedCount++;
-        }
-    });
-    
-    // Translate elements with data-i18n-title attribute
-    document.querySelectorAll('[data-i18n-title]').forEach(element => {
-        const key = element.getAttribute('data-i18n-title');
-        const translation = window.i18n.t(key);
-        if (translation && translation !== key) {
-            element.title = translation;
-            translatedCount++;
-        }
-    });
-    
-    // Translate elements with data-i18n-placeholder attribute
-    document.querySelectorAll('[data-i18n-placeholder]').forEach(element => {
-        const key = element.getAttribute('data-i18n-placeholder');
-        const translation = window.i18n.t(key);
-        if (translation && translation !== key) {
-            element.placeholder = translation;
-            translatedCount++;
-        }
-    });
+    const translation = window.i18n.t(raw);
+    if (translation && translation !== raw) {
+      if (element.tagName === 'INPUT' && ['text', 'email', 'password'].includes(element.type)) {
+        element.placeholder = translation;
+      } else if (element.hasAttribute('title')) {
+        element.title = translation;
+      } else {
+        element.textContent = translation;
+      }
+    }
+  });
 
-    // Update dynamic titles that are set by JavaScript after static data-i18n
-    // attributes have been translated so Global View titles are preserved.
-    updateDynamicTitles();
-    
-    console.log(`Page translation completed. Translated ${translatedCount} elements.`);
-    
-    // Re-process warranties to update status text and labels if warranties exist
-    const skipInitialReprocess = _isInitialI18nTranslate && (typeof i18next === 'undefined' || i18next.language === DEFAULT_LANGUAGE);
-    if (!skipInitialReprocess && typeof warranties !== 'undefined' && warranties && warranties.length > 0) {
-        console.log(`[i18n.js] Re-processing ${warranties.length} warranties after language change`);
-        // Re-process each warranty to update status text with new language
-        warranties = warranties.map(warranty => {
-            if (typeof processWarrantyData === 'function') {
-                return processWarrantyData(warranty);
-            }
-            return warranty;
-        });
-        // Re-render warranties with new translations
-        if (typeof applyFilters === 'function') {
-            applyFilters();
-        }
-    }
+  document.querySelectorAll('[data-i18n-html]').forEach((element) => {
+    const key = element.getAttribute('data-i18n-html');
+    const translation = window.i18n.t(key);
+    if (translation && translation !== key) element.innerHTML = translation;
+  });
+
+  document.querySelectorAll('[data-i18n-title]').forEach((element) => {
+    const key = element.getAttribute('data-i18n-title');
+    const translation = window.i18n.t(key);
+    if (translation && translation !== key) element.title = translation;
+  });
+
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((element) => {
+    const key = element.getAttribute('data-i18n-placeholder');
+    const translation = window.i18n.t(key);
+    if (translation && translation !== key) element.placeholder = translation;
+  });
+
+  updateDynamicTitles();
+
+  const skipInitialReprocess = _isInitialI18nTranslate && (typeof i18next === 'undefined' || i18next.language === DEFAULT_LANGUAGE);
+  if (!skipInitialReprocess && typeof warranties !== 'undefined' && warranties?.length) {
+    warranties = warranties.map((w) => (typeof processWarrantyData === 'function' ? processWarrantyData(w) : w));
+    if (typeof applyFilters === 'function') applyFilters();
+  }
 }
 
-/**
- * Update dynamic titles that are set by JavaScript
- */
 function updateDynamicTitles() {
-    // Update warranties panel title on index.html
-    if (typeof updateWarrantiesPanelTitle === 'function' && typeof isGlobalView !== 'undefined') {
-        updateWarrantiesPanelTitle(isGlobalView);
-    }
-    
-    // Update dashboard title on status.html
-    if (typeof updateDashboardTitle === 'function') {
-        updateDashboardTitle();
-    }
-    
-    // Re-process warranty cards if they exist (for dynamic status text)
-    const skipInitialReprocess = _isInitialI18nTranslate && (typeof i18next === 'undefined' || i18next.language === DEFAULT_LANGUAGE);
-    if (!skipInitialReprocess && typeof processAllWarranties === 'function') {
-        processAllWarranties();
-    }
+  if (typeof updateWarrantiesPanelTitle === 'function' && typeof isGlobalView !== 'undefined') {
+    updateWarrantiesPanelTitle(isGlobalView);
+  }
+  if (typeof updateDashboardTitle === 'function') updateDashboardTitle();
+  const skipInitialReprocess = _isInitialI18nTranslate && (typeof i18next === 'undefined' || i18next.language === DEFAULT_LANGUAGE);
+  if (!skipInitialReprocess && typeof processAllWarranties === 'function') processAllWarranties();
 }
 
-/**
- * Update HTML lang attribute
- */
-function updateLanguageAttribute(language) {
-    document.documentElement.lang = language;
-}
-
-/**
- * Update page direction for RTL languages
- */
 function updatePageDirection(language) {
-    const isRTL = RTL_LANGUAGES.includes(language);
-    const htmlElement = document.documentElement;
-    const bodyElement = document.body;
-    
-    if (isRTL) {
-        htmlElement.dir = 'rtl';
-        htmlElement.setAttribute('data-rtl', 'true');
-        bodyElement.classList.add('rtl');
-        console.log(`Applied RTL direction for language: ${language}`);
-    } else {
-        htmlElement.dir = 'ltr';
-        htmlElement.removeAttribute('data-rtl');
-        bodyElement.classList.remove('rtl');
-        console.log(`Applied LTR direction for language: ${language}`);
-    }
+  const isRTL = RTL_LANGUAGES.includes(language);
+  document.documentElement.dir = isRTL ? 'rtl' : 'ltr';
+  if (isRTL) document.documentElement.setAttribute('data-rtl', 'true');
+  else document.documentElement.removeAttribute('data-rtl');
+  document.body.classList.toggle('rtl', isRTL);
 }
 
-/**
- * Utility function to get cookie value
- */
 function getCookie(name) {
-    const value = `; ${document.cookie}`;
-    const parts = value.split(`; ${name}=`);
-    if (parts.length === 2) return parts.pop().split(';').shift();
-    return null;
+  const parts = `; ${document.cookie}`.split(`; ${name}=`);
+  return parts.length === 2 ? parts.pop().split(';').shift() : null;
 }
 
-/**
- * Utility function to set cookie
- */
 function setCookie(name, value, days) {
-    const expires = new Date();
-    expires.setTime(expires.getTime() + (days * 24 * 60 * 60 * 1000));
-    document.cookie = `${name}=${value};expires=${expires.toUTCString()};path=/`;
+  const expires = new Date(Date.now() + days * 86400000).toUTCString();
+  document.cookie = `${name}=${value};expires=${expires};path=/`;
 }
 
-/**
- * Add translation helper for dynamic content
- */
-function t(key, options = {}) {
-    return window.i18n.t ? window.i18n.t(key, options) : key;
-}
+window.t = (key, options = {}) => (window.i18n.t ? window.i18n.t(key, options) : key);
 
-// Expose translation function globally
-window.t = t;
-
-// Initialize when DOM is ready
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initializeI18n);
-} else {
-    initializeI18n();
-}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializeI18n);
+else initializeI18n();

@@ -63,10 +63,9 @@ def test_xss02_document_url_escaped_and_sanitized():
 
 
 def test_xss04a_edit_modal_serials_assigned_via_value_property():
-    src = _read("frontend/script.js")
-    assert 'value="${validSerialNumbers[' not in src
-    assert ".value = validSerialNumbers[0]" in src
-    assert ".value = validSerialNumbers[i]" in src
+    src = _read("frontend/js/components/editModal.js")
+    assert 'value="${' not in src
+    assert "input.value = value" in src
 
 
 def test_xss05_tag_manager_escapes_names_and_colors():
@@ -79,26 +78,6 @@ def test_xss05_tag_manager_escapes_names_and_colors():
     assert "${escapeHtml(createText)}" in src
     # The module helper must escape quotes (attribute contexts).
     assert "'\"': '&quot;'" in src
-
-
-def test_xss05_script_escapehtml_definitions_escape_quotes():
-    src = _read("frontend/script.js")
-    # Both function declarations must escape quotes: the later one
-    # shadows the earlier at every call site.
-    parts = src.split("function escapeHtml")
-    assert len(parts) == 3, "expected exactly two escapeHtml definitions"
-    for body in parts[1:]:
-        assert "&quot;" in body[:500]
-    # The old quote-less div.textContent implementation must be gone.
-    assert "div.textContent = text" not in src
-
-
-def test_xss05_legacy_tag_sites_escaped():
-    src = _read("frontend/script.js")
-    assert "${tag.name}" not in src
-    assert "${tag.color}" not in src
-    assert "${escapeHtml(tag.name)}" in src
-    assert "${escapeHtml(tag.color)}" in src
 
 
 def test_xss08_paperless_debug_render_escaped():
@@ -133,14 +112,6 @@ def test_xss08_paperless_test_renders_escaped():
 
 
 def test_xss09_wizard_summary_serials_built_as_dom_nodes():
-    src = _read("frontend/js/components/formTabs.js")
-    assert "<li>${sn}</li>" not in src
-    assert "serialNumbers.map(sn =>" not in src
-    assert "document.createElement('ul')" in src
-    assert "document.createElement('li')" in src
-    assert "item.textContent = sn" in src
-    # The live summary render is addWarrantyForm.js's updateSummary,
-    # which carried the same raw interpolation; both copies are pinned.
     live = _read("frontend/js/components/addWarrantyForm.js")
     assert "<li>${sn}</li>" not in live
     assert "serialValues.map((sn) =>" not in live

@@ -13,10 +13,13 @@ import { init as initEditModal } from './components/editModal.js';
 import { init as initNotes } from './components/notes.js';
 import { init as initClaims } from './components/claims.js';
 import { init as initExpiryHistory } from './components/expiryHistory.js';
-import { initFormTabs } from './components/formTabs.js';
-import { addSerialNumberInput } from './components/serialNumbers.js';
+import { ensureSharedModals } from './components/sharedModals.js';
+import './components/serialNumbers.js';
 
-function bootstrapModules() {
+initBootstrap();
+
+document.addEventListener('DOMContentLoaded', () => {
+	ensureSharedModals();
 	initListController();
 	initTagManager();
 	initAddForm();
@@ -27,15 +30,8 @@ function bootstrapModules() {
 	initViewControls();
 	loadFilterAndSortPreferences();
 	loadViewPreference();
-}
-
-initBootstrap();
-
-document.addEventListener('DOMContentLoaded', () => {
-	bootstrapModules();
 });
 
 window.addEventListener('authStateReady', (event) => {
-	const isAuthenticated = !!(event.detail && event.detail.isAuthenticated);
-	loadWarranties(isAuthenticated);
+	loadWarranties(Boolean(event.detail?.isAuthenticated));
 });

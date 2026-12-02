@@ -1,34 +1,20 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <!-- Authentication redirect script -->
     <script src="auth-redirect.js?v=20260518001" data-protected="true"></script>
-    
-    <!-- Include authentication script first to handle login state immediately -->
-    <script src="include-auth-new.js?v=20250119001"></script>
-    
-    <!-- File utilities script for secure file handling -->
     <script src="file-utils.js?v=20261127001"></script>
-    
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Warracker - Warranty Tracker</title>
-    <!-- Add standard favicon.ico link -->
     <link rel="shortcut icon" href="favicon.ico" type="image/x-icon">
-    <!-- Replace the old favicon link -->
-    <!-- <link rel="icon" type="image/png" href="img/favicon.png"> -->
-    <!-- Add new favicon links -->
     <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16x16.png?v=2">
     <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32x32.png?v=2">
     <link rel="apple-touch-icon" sizes="180x180" href="img/favicon-512x512.png">
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="style.css?v=20261129002">
-    <script src="theme-loader.js?v=20250119001"></script> <!-- Apply theme early -->
-
-    <!-- Font Awesome for icons -->
+    <script src="theme-loader.js?v=20250119001"></script>
     <link rel="preload" href="vendor/fontawesome/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=20261001001">
-    <!-- Preload core ES modules to avoid serial import waterfall -->
     <link rel="modulepreload" href="js/index.js?v=20261129004">
     <link rel="modulepreload" href="js/bootstrap.js">
     <link rel="modulepreload" href="js/store.js">
@@ -37,75 +23,11 @@
     <link rel="modulepreload" href="js/controllers/warrantyListController.js">
     <link rel="modulepreload" href="js/components/warrantyRenderer.js">
     <link rel="modulepreload" href="js/lib/warrantyProcessing.js">
-    <!-- Load header fix styles to ensure consistent header styling -->
-    <link rel="stylesheet" href="header-fix.css?v=20250119001">
-    <!-- Load fix for auth buttons -->
-    <script src="fix-auth-buttons-loader.js?v=20250119001"></script>
-    <!-- Mobile Header specific styles -->
     <link rel="stylesheet" href="mobile-header.css?v=20261127001">
-    
-    <!-- i18next Local Scripts -->
     <script src="js/lib/i18next.min.js?v=20250119001"></script>
     <script src="js/lib/i18nextBrowserLanguageDetector.min.js?v=20250119001"></script>
-    
-    <!-- i18n Configuration -->
     <script src="js/i18n.js?v=20261129001"></script>
     <script src="mobile-menu.js?v=20261127001" defer></script>
-
-    <!-- Immediate authentication check script -->
-    <script>
-        // Check if user is logged in immediately to hide buttons
-        (function() {
-            if (localStorage.getItem('auth_token')) {
-                // Hide login and register buttons immediately
-                document.addEventListener('DOMContentLoaded', function() {
-                    console.log('Inline script: User is logged in, hiding login/register buttons');
-                    
-                    // Hide auth container
-                    var authContainer = document.getElementById('authContainer');
-                    if (authContainer) {
-                        authContainer.style.display = 'none';
-                        authContainer.style.visibility = 'hidden';
-                    }
-                    
-                    // Show user menu
-                    var userMenu = document.getElementById('userMenu');
-                    if (userMenu) {
-                        userMenu.style.display = 'block';
-                        userMenu.style.visibility = 'visible';
-                    }
-                    
-                    // Update user info if possible
-                    try {
-                        var userInfo = JSON.parse(localStorage.getItem('user_info'));
-                        if (userInfo) {
-                            var displayName = userInfo.first_name || userInfo.username || 'User';
-                            var userDisplayName = document.getElementById('userDisplayName');
-                            if (userDisplayName) {
-                                userDisplayName.textContent = displayName;
-                            }
-                            
-                            var userName = document.getElementById('userName');
-                            if (userName) {
-                                userName.textContent = (userInfo.first_name || '') + ' ' + (userInfo.last_name || '');
-                                if (!userName.textContent.trim()) userName.textContent = userInfo.username || 'User';
-                            }
-                            
-                            var userEmail = document.getElementById('userEmail');
-                            if (userEmail && userInfo.email) {
-                                userEmail.textContent = userInfo.email;
-                            }
-                        }
-                    } catch (e) {
-                        console.error('Error updating user info:', e);
-                    }
-                }, { once: true });
-            }
-        })();
-    </script>
-    
-    <!-- Registration status check script -->        
-            <script src="registration-status.js?v=20250119001"></script>
 </head>
 <body>
     <!-- Header -->
@@ -793,370 +715,6 @@
         </div> <!-- End main-content -->
     </div> <!-- End container -->
     
-    <!-- Edit Warranty Modal -->
-    <div id="editModal" class="modal-backdrop">
-        <div class="modal">
-            <div class="modal-header">
-                <h3 class="modal-title" data-i18n="warranties.edit_warranty">Edit Warranty</h3>
-                <button class="close-btn" data-dismiss="modal">&times;</button>
-            </div>
-            <div class="modal-body">
-                <!-- Tab Navigation -->
-                <div class="edit-tabs-nav">
-                    <button type="button" class="edit-tab-btn active" data-tab="edit-product-info">
-                        <i class="fas fa-box"></i> <span data-i18n="warranties.product">Product</span>
-                    </button>
-                    <button type="button" class="edit-tab-btn" data-tab="edit-warranty-details">
-                        <i class="fas fa-shield-alt"></i> <span data-i18n="warranties.warranty">Warranty</span>
-                    </button>
-                    <button type="button" class="edit-tab-btn" data-tab="edit-documents">
-                        <i class="fas fa-file-alt"></i> <span data-i18n="warranties.documents">Documents</span>
-                    </button>
-                    <button type="button" class="edit-tab-btn" data-tab="edit-tags">
-                        <i class="fas fa-tags"></i> <span data-i18n="warranties.tags">Tags</span>
-                    </button>
-                </div>
-                
-                <form id="editWarrantyForm" novalidate>
-                    <input type="hidden" id="editWarrantyId">
-                    
-                    <!-- Product Info Tab -->
-                    <div class="edit-tab-content active" id="edit-product-info">
-                        <div class="form-group">
-                            <label for="editProductName" data-i18n="warranties.product_name">Product Name</label>
-                            <input type="text" id="editProductName" name="product_name" class="form-control" required>
-                        </div>
-                        
-                        <div class="form-group">
-                            <label for="editProductUrl" data-i18n="warranties.product_url_optional">Product URL (Optional)</label>
-                            <input type="text" id="editProductUrl" name="product_url" class="form-control" data-i18n-placeholder="warranties.product_url_placeholder" placeholder="https://example.com/product">
-                        </div>
-                        
-                        <div class="form-group">
-                            <label data-i18n="warranties.serial_numbers">Serial Numbers</label>
-                            <div id="editSerialNumbersContainer">
-                                <!-- Serial number inputs will be added dynamically -->
-                            </div>
-                        </div>
-                        <div class="form-group">
-                            <label for="editModelNumber" data-i18n="warranties.model_number_optional">Model Number (Optional)</label>
-                            <input type="text" id="editModelNumber" name="model_number" class="form-control" data-i18n-placeholder="warranties.model_number_placeholder" placeholder="e.g. SM-G991U1">
-                        </div>
-                        <div class="form-group">
-                            <label for="editVendor" data-i18n="warranties.vendor_optional">Vendor (Optional)</label>
-                            <input type="text" id="editVendor" name="vendor" class="form-control" data-i18n-placeholder="warranties.vendor_placeholder" placeholder="e.g. Amazon, Best Buy, etc.">
-                        </div>
-                    </div>
-                    
-                    <!-- Warranty Details Tab -->
-                    <div class="edit-tab-content" id="edit-warranty-details">
-                        <div class="form-group">
-                            <label for="editPurchaseDate" data-i18n="warranties.purchase_date">Purchase Date</label>
-                            <input type="date" id="editPurchaseDate" name="purchase_date" class="form-control" required>
-                        </div>
-                        
-                        <!-- Add Lifetime Checkbox -->
-                        <div class="form-group">
-                            <label class="lifetime-label">
-                                <input type="checkbox" id="editIsLifetime" name="is_lifetime" value="true">
-                                <span data-i18n="warranties.lifetime_warranty">Lifetime Warranty</span>
-                            </label>
-                        </div>
-                        <!-- End Lifetime Checkbox -->
-                        
-                        <!-- Warranty Entry Method Selection -->
-                        <div class="form-group" id="editWarrantyEntryMethod">
-                            <label data-i18n="warranties.warranty_entry_method">Warranty Entry Method</label>
-                            <div class="warranty-method-options">
-                                <label class="radio-option">
-                                    <input type="radio" id="editDurationMethod" name="edit_warranty_method" value="duration" checked>
-                                    <span data-i18n="warranties.warranty_duration_option">Warranty Duration</span>
-                                </label>
-                                <label class="radio-option">
-                                    <input type="radio" id="editExactDateMethod" name="edit_warranty_method" value="exact_date">
-                                    <span data-i18n="warranties.exact_expiration_option">Exact Expiration Date</span>
-                                </label>
-                            </div>
-                        </div>
-                        
-                        <div id="editWarrantyDurationFields">
-                            <div class="form-group">
-                                <label for="editWarrantyDurationYears" data-i18n="warranties.warranty_period">Warranty Period</label>
-                                <div class="duration-inputs">
-                                    <div>
-                                        <input type="number" id="editWarrantyDurationYears" name="warranty_duration_years" class="form-control" min="0" max="999" data-i18n-placeholder="warranties.years_placeholder" placeholder="Years">
-                                        <small data-i18n="warranties.years">Years</small>
-                                    </div>
-                                    <div>
-                                        <input type="number" id="editWarrantyDurationMonths" name="warranty_duration_months" class="form-control" min="0" max="999" data-i18n-placeholder="warranties.months_placeholder" placeholder="Months">
-                                        <small data-i18n="warranties.months">Months</small>
-                                    </div>
-                                    <div>
-                                        <input type="number" id="editWarrantyDurationDays" name="warranty_duration_days" class="form-control" min="0" max="9999" data-i18n-placeholder="warranties.days_placeholder" placeholder="Days">
-                                        <small data-i18n="warranties.days">Days</small>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div id="editExactExpirationField" style="display: none;">
-                            <div class="form-group">
-                                <label for="editExactExpirationDate" data-i18n="warranties.expiration_date_label">Expiration Date</label>
-                                <input type="date" id="editExactExpirationDate" name="exact_expiration_date" class="form-control">
-                            </div>
-                        </div>
-
-                        <div class="form-group expiry-reason-group" id="editExpiryChangeReasonGroup" style="display: none;">
-                            <label for="editExpiryChangeReason" data-i18n="warranties.expiry_change_reason_label">Reason for Expiry Change (Optional)</label>
-                            <input type="text" id="editExpiryChangeReason" name="expiry_change_reason" class="form-control" maxlength="255" data-i18n-placeholder="warranties.expiry_change_reason_placeholder" placeholder="e.g. Extended after repair claim, manufacturer goodwill...">
-                        </div>
-
-                        <div class="form-group expiry-history-section" id="editExpiryHistorySection" style="display: none;">
-                            <details class="expiry-history-details" id="editExpiryHistoryDetails">
-                                <summary id="editExpiryHistorySummary" data-i18n="warranties.expiry_history_title">Expiry History</summary>
-                                <div id="editExpiryHistoryContent" class="expiry-history-content"></div>
-                            </details>
-                        </div>
-                        
-                        <div class="form-group">
-                            <label for="editWarrantyType" data-i18n="warranties.warranty_type_optional">Warranty Type (Optional)</label>
-                            <select id="editWarrantyType" name="warranty_type" class="form-control">
-                                <option value="" data-i18n="warranties.select_warranty_type">Select warranty type...</option>
-                                <option value="Standard" data-i18n="warranties.standard">Standard</option>
-                                <option value="Extended" data-i18n="warranties.extended">Extended</option>
-                                <option value="Manufacturer" data-i18n="warranties.manufacturer">Manufacturer</option>
-                                <option value="Third Party" data-i18n="warranties.third_party">Third Party</option>
-                                <option value="Store" data-i18n="warranties.store">Store</option>
-                                <option value="Premium" data-i18n="warranties.premium">Premium</option>
-                                <option value="Limited" data-i18n="warranties.limited">Limited</option>
-                                <option value="Full" data-i18n="warranties.full">Full</option>
-                                <option value="Parts Only" data-i18n="warranties.parts_only">Parts Only</option>
-                                <option value="Labor Only" data-i18n="warranties.labor_only">Labor Only</option>
-                                <option value="International" data-i18n="warranties.international">International</option>
-                                <option value="Accidental Damage" data-i18n="warranties.accidental_damage">Accidental Damage</option>
-                                <option value="other" data-i18n="warranties.other_custom">Other (Custom)</option>
-                            </select>
-                            <input type="text" id="editWarrantyTypeCustom" name="warranty_type_custom" class="form-control" style="display: none; margin-top: 8px;" data-i18n-placeholder="warranties.enter_custom_warranty_type" placeholder="Enter custom warranty type">
-                        </div>
-                        <div class="form-group">
-                            <label for="editCurrency" data-i18n="warranties.currency">Currency</label>
-                            <select id="editCurrency" name="currency" class="form-control">
-                                <option value="USD">USD - US Dollar ($)</option>
-                                <!-- Currency options will be populated by JavaScript -->
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="editPurchasePrice" class="label-with-help"><span data-i18n="warranties.purchase_price_optional">Purchase Price (Optional)</span> <i class="fas fa-info-circle field-help-icon" data-i18n-title="warranties.purchase_price_tooltip" title="The price you paid for the product itself, not the cost of the warranty. If the warranty was included with the product, enter the product's price."></i></label>
-                            <div class="price-input-wrapper" id="editPriceInputWrapper">
-                                <span class="currency-symbol" id="editCurrencySymbol">$</span>
-                                <input type="number" id="editPurchasePrice" name="purchase_price" class="form-control" min="0" step="0.01" placeholder="0.00">
-                            </div>
-                        </div>
-                        <div class="form-group">
-                            <label for="editNotes" data-i18n="warranties.notes_optional">Notes (Optional)</label>
-                            <textarea id="editNotes" name="notes" class="form-control" rows="3" data-i18n-placeholder="warranties.add_any_notes_placeholder" placeholder="Add any notes about this warranty..."></textarea>
-                        </div>
-                    </div>
-                    
-                    <!-- Documents Tab -->
-                    <div class="edit-tab-content" id="edit-documents">
-                        <div class="form-group">
-                            <label data-i18n="warranties.product_photo_optional">Product Photo (Optional)</label>
-                            <div class="file-input-wrapper">
-                                <label for="editProductPhoto" class="file-input-label">
-                                    <i class="fas fa-upload"></i> <span data-i18n="warranties.choose_photo">Choose Photo</span>
-                                </label>
-                                <input type="file" id="editProductPhoto" name="product_photo" class="file-input" accept=".png,.jpg,.jpeg,.webp">
-                            </div>
-                            <label for="editProductPhotoCamera" class="file-input-label" tabindex="0">
-                                <i class="fas fa-camera"></i> <span data-i18n="warranties.take_photo">Take Photo</span>
-                            </label>
-                            <input type="file" accept="image/*" capture="environment" id="editProductPhotoCamera" style="display: none;">
-                            <div id="editProductPhotoFileName" class="file-name"></div>
-                            <div id="editProductPhotoPreview" class="photo-preview" style="display: none;">
-                                <img id="editProductPhotoImg" src="" alt="Product Photo Preview" style="max-width: 200px; max-height: 200px; border-radius: 8px; margin-top: 10px;">
-                            </div>
-                            <input type="url" id="editProductPhotoUrl" name="product_photo_url" class="form-control photo-url-input" data-i18n-placeholder="warranties.photo_url_placeholder" placeholder="Or paste a photo URL">
-                            <div id="currentProductPhoto" class="mt-10"></div>
-                            <button type="button" id="deleteProductPhotoBtn" class="btn btn-danger btn-sm mt-2" style="display:none;"><i class="fas fa-trash"></i> <span data-i18n="warranties.delete_photo">Delete Photo</span></button>
-                            
-                        </div>
-                        
-                        <div class="form-group">
-                            <label data-i18n="warranties.invoice_receipt_short">Invoice</label>
-                            <!-- Storage Selection -->
-                            <div id="editInvoiceStorageSelection" class="storage-selection" style="display: none;">
-                                <div class="storage-options">
-                                    <label class="storage-option">
-                                        <input type="radio" name="editInvoiceStorage" value="local" checked>
-                                        <span class="storage-label">
-                                            <i class="fas fa-hdd"></i> <span data-i18n="warranties.store_locally">Store Locally</span>
-                                        </span>
-                                    </label>
-                                    <label class="storage-option">
-                                        <input type="radio" name="editInvoiceStorage" value="paperless">
-                                        <span class="storage-label">
-                                            <i class="fas fa-cloud"></i> <span data-i18n="warranties.store_in_paperless">Store in Paperless-ngx</span>
-                                        </span>
-                                    </label>
-                                </div>
-                            </div>
-                            <div class="file-input-wrapper">
-                                <label for="editInvoice" class="file-input-label">
-                                    <i class="fas fa-upload"></i> <span data-i18n="warranties.choose_file">Choose File</span>
-                                </label>
-                                <input type="file" id="editInvoice" name="invoice" class="file-input" accept=".pdf,.png,.jpg,.jpeg">
-                            </div>
-                            <div id="editFileName" class="file-name"></div>
-                            <div id="currentInvoice" class="mt-10"></div>
-                            <button type="button" id="deleteInvoiceBtn" class="btn btn-danger btn-sm mt-2" style="display:none;"><i class="fas fa-trash"></i> <span data-i18n="warranties.delete_invoice">Delete Invoice</span></button>
-                            <!-- Paperless Browse Button -->
-                            <div id="editInvoicePaperlessBrowse" class="paperless-browse-section" style="display: none;">
-                                <button type="button" class="btn btn-secondary btn-sm" onclick="openPaperlessBrowser('edit_invoice')">
-                                    <i class="fas fa-search"></i> <span data-i18n="warranties.browse_paperless">Browse Paperless-ngx Documents</span>
-                                </button>
-                                <div id="selectedEditInvoiceFromPaperless" class="selected-paperless-doc" style="display: none;">
-                                    <span class="selected-doc-name"></span>
-                                    <button type="button" class="btn btn-danger btn-xs" onclick="clearPaperlessSelection('edit_invoice')">
-                                        <i class="fas fa-times"></i>
-                                    </button>
-                                </div>
-                            </div>
-                            <!-- URL Input for Invoice -->
-                            <div class="form-group url-input-group">
-                                <label for="editInvoiceUrl" data-i18n="warranties.or_link_to_invoice_url">Or Link to Invoice URL</label>
-                                <div class="input-with-icon">
-                                    <i class="fas fa-link"></i>
-                                    <input type="url" id="editInvoiceUrl" name="invoice_url" class="form-control" placeholder="https://example.com/invoice.pdf">
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div class="form-group">
-                            <label data-i18n="warranties.product_manual_optional">Product Manual (Optional)</label>
-                            <!-- Storage Selection -->
-                            <div id="editManualStorageSelection" class="storage-selection" style="display: none;">
-                                <div class="storage-options">
-                                    <label class="storage-option">
-                                        <input type="radio" name="editManualStorage" value="local" checked>
-                                        <span class="storage-label">
-                                            <i class="fas fa-hdd"></i> <span data-i18n="warranties.store_locally">Store Locally</span>
-                                        </span>
-                                    </label>
-                                    <label class="storage-option">
-                                        <input type="radio" name="editManualStorage" value="paperless">
-                                        <span class="storage-label">
-                                            <i class="fas fa-cloud"></i> <span data-i18n="warranties.store_in_paperless">Store in Paperless-ngx</span>
-                                        </span>
-                                    </label>
-                                </div>
-                            </div>
-                            <div class="file-input-wrapper">
-                                <label for="editManual" class="file-input-label">
-                                    <i class="fas fa-upload"></i> <span data-i18n="warranties.choose_file">Choose File</span>
-                                </label>
-                                <input type="file" id="editManual" name="manual" class="file-input" accept=".pdf,.png,.jpg,.jpeg">
-                            </div>
-                            <div id="editManualFileName" class="file-name"></div>
-                            <div id="currentManual" class="mt-10"></div>
-                            <button type="button" id="deleteManualBtn" class="btn btn-danger btn-sm mt-2" style="display:none;"><i class="fas fa-trash"></i> <span data-i18n="warranties.delete_manual">Delete Manual</span></button>
-                            <!-- Paperless Browse Button -->
-                            <div id="editManualPaperlessBrowse" class="paperless-browse-section" style="display: none;">
-                                <button type="button" class="btn btn-secondary btn-sm" onclick="openPaperlessBrowser('edit_manual')">
-                                    <i class="fas fa-search"></i> <span data-i18n="warranties.browse_paperless">Browse Paperless-ngx Documents</span>
-                                </button>
-                                <div id="selectedEditManualFromPaperless" class="selected-paperless-doc" style="display: none;">
-                                    <span class="selected-doc-name"></span>
-                                    <button type="button" class="btn btn-danger btn-xs" onclick="clearPaperlessSelection('edit_manual')">
-                                        <i class="fas fa-times"></i>
-                                    </button>
-                                </div>
-                            </div>
-                            <!-- URL Input for Manual -->
-                            <div class="form-group url-input-group">
-                                <label for="editManualUrl" data-i18n="warranties.or_link_to_manual_url">Or Link to Manual URL</label>
-                                <div class="input-with-icon">
-                                    <i class="fas fa-link"></i>
-                                    <input type="url" id="editManualUrl" name="manual_url" class="form-control" placeholder="https://example.com/manual.pdf">
-                                </div>
-                            </div>
-                        </div>
-                        <div class="form-group">
-                            <label data-i18n="warranties.files_optional">Files (Optional)</label>
-                            <div class="file-input-wrapper">
-                                <label for="editOtherDocument" class="file-input-label">
-                                    <i class="fas fa-upload"></i> <span data-i18n="warranties.choose_file">Choose File</span>
-                                </label>
-                                <input type="file" id="editOtherDocument" name="other_document" class="file-input" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.zip,.rar">
-                            </div>
-                            <div id="editOtherDocumentFileName" class="file-name"></div>
-                            <div id="currentOtherDocument" class="mt-10"></div>
-                            <button type="button" id="deleteOtherDocumentBtn" class="btn btn-danger btn-sm mt-2" style="display:none;"><i class="fas fa-trash"></i> <span data-i18n="warranties.delete_files">Delete Files</span></button>
-                            <!-- URL Input for Other Document -->
-                            <div class="form-group url-input-group">
-                                <label for="editOtherDocumentUrl" data-i18n="warranties.or_link_to_files_url">Or Link to Files URL</label>
-                                <div class="input-with-icon">
-                                    <i class="fas fa-link"></i>
-                                    <input type="url" id="editOtherDocumentUrl" name="other_document_url" class="form-control" placeholder="https://example.com/files.zip">
-                                </div>
-                            </div>
-                            
-                        </div>
-                    </div>
-                    
-                    <!-- Tags Tab -->
-                    <div class="edit-tab-content" id="edit-tags">
-                        <div class="form-group">
-                            <label data-i18n="warranties.add_tags">Add Tags</label>
-                            <p class="text-muted" data-i18n="warranties.add_tags_desc">Tags help you organize and filter your warranties</p>
-                            
-                            <div class="tags-container">
-                                <div class="selected-tags" id="editSelectedTags">
-                                    <!-- Selected tags will be displayed here -->
-                                </div>
-                                
-                                <div class="tags-dropdown">
-                                    <input type="text" id="editTagSearch" class="form-control" data-i18n-placeholder="warranties.search_or_add_new_tag" placeholder="Search or add new tag...">
-                                    <div class="tags-list" id="editTagsList">
-                                        <!-- Tag options will be populated by JavaScript -->
-                                    </div>
-                                </div>
-                                
-                                <div class="mt-10">
-                                    <button type="button" id="editManageTagsBtn" class="btn btn-secondary btn-sm">
-                                        <i class="fas fa-cog"></i> <span data-i18n="actions.manage_tags">Manage Tags</span>
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </form>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-danger" data-dismiss="modal" data-i18n="actions.cancel">Cancel</button>
-                <button id="saveWarrantyBtn" class="btn btn-primary" data-i18n="warranties.save_changes">Save Changes</button>
-            </div>
-        </div>
-        </div>
-    
-    <!-- Confirm Delete Modal -->
-    <div id="deleteModal" class="modal-backdrop">
-        <div class="modal">
-            <div class="modal-header">
-                <h3 class="modal-title" data-i18n="warranties.confirm_delete">Confirm Delete</h3>
-                <button class="close-btn" data-dismiss="modal">&times;</button>
-            </div>
-            <div class="modal-body">
-                <p data-i18n="warranties.confirm_delete_message">Are you sure you want to delete this warranty? This action cannot be undone.</p>
-                <p><strong><span data-i18n="warranties.product">Product</span>:</strong> <span id="deleteProductName"></span></p>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.cancel">Cancel</button>
-                <button id="confirmDeleteBtn" class="btn btn-danger" data-i18n="actions.delete">Delete</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Confirm Archive Modal -->
     <div id="archiveModal" class="modal-backdrop">
         <div class="modal">
@@ -1175,89 +733,7 @@
             </div>
         </div>
     </div>
-    
-    <!-- Tag Management Modal -->
-    <div id="tagManagementModal" class="modal-backdrop">
-        <div class="modal">
-            <div class="modal-header">
-                <h3 class="modal-title" data-i18n="actions.manage_tags">Manage Tags</h3>
-                <button class="close-btn" data-dismiss="modal">&times;</button>
-            </div>
-            <div class="modal-body">
-                <form id="newTagForm" class="tag-form">
-                    <input type="text" id="newTagName" class="form-control" data-i18n-placeholder="warranties.new_tag_name" placeholder="New tag name" required>
-                    <input type="color" id="newTagColor" value="#808080">
-                    <button type="submit" class="btn btn-primary" data-i18n="warranties.add_tag">Add Tag</button>
-                </form>
-                
-                <h4 class="mt-20" data-i18n="warranties.existing_tags">Existing Tags</h4>
-                <div id="existingTags" class="existing-tags">
-                    <!-- Tags will be populated here by JavaScript -->
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.close">Close</button>
-            </div>
-        </div>
-    </div>
-    
-    <!-- Paperless Document Browser Modal -->
-    <div id="paperlessBrowserModal" class="modal-backdrop">
-        <div class="modal modal-large">
-            <div class="modal-header">
-                <h3 class="modal-title" data-i18n="warranties.browse_paperless">Browse Paperless-ngx Documents</h3>
-                <button class="close-btn" data-dismiss="modal">&times;</button>
-            </div>
-            <div class="modal-body">
-                <div class="paperless-browser-controls">
-                    <div class="search-section">
-                        <input type="text" id="paperlessSearchInput" class="form-control" data-i18n-placeholder="paperless.search_placeholder" placeholder="Search documents by title, content, or tags...">
-                        <button type="button" class="btn btn-primary" id="paperlessSearchBtn">
-                            <i class="fas fa-search"></i> <span data-i18n="actions.search">Search</span>
-                        </button>
-                        <button type="button" class="btn btn-secondary" id="paperlessShowAllBtn">
-                            <i class="fas fa-list"></i> <span data-i18n="actions.show_all">Show All</span>
-                        </button>
-                    </div>
-                    <div class="filter-section">
-                        <select id="paperlessTypeFilter" class="form-control">
-                            <option value="" data-i18n="paperless.all_document_types">All Document Types</option>
-                            <option value="application/pdf" data-i18n="paperless.pdf_documents">PDF Documents</option>
-                            <option value="image/jpeg,image/jpg,image/png" data-i18n="paperless.images">Images</option>
-                            <option value="application/zip" data-i18n="paperless.archives">Archives</option>
-                        </select>
-                        <select id="paperlessTagFilter" class="form-control">
-                            <option value="" data-i18n="paperless.all_tags">All Tags</option>
-                            <!-- Tags will be populated dynamically -->
-                        </select>
-                    </div>
-                </div>
-                
-                <div id="paperlessDocumentsList" class="paperless-documents-list">
-                    <div class="loading-message" style="text-align: center; padding: 20px;">
-                        <i class="fas fa-spinner fa-spin"></i> <span data-i18n="paperless.loading_documents">Loading documents...</span>
-                    </div>
-                </div>
-                
-                <div class="pagination-controls" id="paperlessPagination" style="display: none;">
-                    <button type="button" class="btn btn-secondary" id="prevPageBtn" onclick="changePage(-1)">
-                        <i class="fas fa-chevron-left"></i> <span data-i18n="warranties.previous_tab">Previous</span>
-                    </button>
-                    <span id="pageInfo">Page 1 of 1</span>
-                    <button type="button" class="btn btn-secondary" id="nextPageBtn" onclick="changePage(1)">
-                        <span data-i18n="warranties.next_tab">Next</span> <i class="fas fa-chevron-right"></i>
-                    </button>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.cancel">Cancel</button>
-                <button id="selectPaperlessDocBtn" class="btn btn-primary" style="display: none;">
-                    <i class="fas fa-check"></i> <span data-i18n="paperless.select_document">Select Document</span>
-                </button>
-            </div>
-        </div>
-    </div>
-    
+
     <!-- Claims Modal -->
     <div id="claimsModal" class="modal-backdrop">
         <div class="modal modal-large">
@@ -1266,11 +742,7 @@
                 <button class="close-btn" data-dismiss="modal">&times;</button>
             </div>
             <div class="modal-body">
-                <div class="claims-header">
-                    <div id="warrantyClaimInfo" class="warranty-claim-info">
-                        <!-- Warranty info will be populated here -->
-                    </div>
-                </div>
+                <div class="claims-header"><div id="warrantyClaimInfo" class="warranty-claim-info"></div></div>
                 <div id="claimsListBody" class="claims-list">
                     <div class="loading-message" style="text-align: center; padding: 20px;">
                         <i class="fas fa-spinner fa-spin"></i> <span data-i18n="claims.loading">Loading claims...</span>
@@ -1278,14 +750,12 @@
                 </div>
             </div>
             <div class="modal-footer">
-                <button id="addClaimBtn" class="btn btn-primary">
-                    <i class="fas fa-plus"></i> <span data-i18n="claims.add_new_claim">Add New Claim</span>
-                </button>
+                <button id="addClaimBtn" class="btn btn-primary"><i class="fas fa-plus"></i> <span data-i18n="claims.add_new_claim">Add New Claim</span></button>
                 <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.close">Close</button>
             </div>
         </div>
     </div>
-    
+
     <!-- Claim Form Modal -->
     <div id="claimFormModal" class="modal-backdrop">
         <div class="modal">
@@ -1296,12 +766,10 @@
             <div class="modal-body">
                 <form id="claimForm">
                     <input type="hidden" id="editClaimId" value="">
-                    
                     <div class="form-group">
                         <label for="claimDate" data-i18n="claims.claim_date">Claim Date:</label>
                         <input type="date" id="claimDate" name="claim_date" class="form-control" required>
                     </div>
-                    
                     <div class="form-group">
                         <label for="claimStatus" data-i18n="claims.status">Status:</label>
                         <select id="claimStatus" name="status" class="form-control" required>
@@ -1313,27 +781,18 @@
                             <option value="Cancelled" data-i18n="claims.status_cancelled">Cancelled</option>
                         </select>
                     </div>
-                    
                     <div class="form-group">
                         <label for="claimNumber" data-i18n="claims.claim_number">Claim Number:</label>
-                        <input type="text" id="claimNumber" name="claim_number" class="form-control" 
-                               placeholder="e.g., CLM-2025-001">
+                        <input type="text" id="claimNumber" name="claim_number" class="form-control" placeholder="e.g., CLM-2025-001">
                     </div>
-                    
                     <div class="form-group">
                         <label for="claimDescription" data-i18n="claims.description">Description:</label>
-                        <textarea id="claimDescription" name="description" class="form-control" rows="4" 
-                                  data-i18n-placeholder="claims.description_placeholder" 
-                                  placeholder="Describe the issue and reason for the claim..."></textarea>
+                        <textarea id="claimDescription" name="description" class="form-control" rows="4" data-i18n-placeholder="claims.description_placeholder" placeholder="Describe the issue and reason for the claim..."></textarea>
                     </div>
-                    
                     <div class="form-group">
                         <label for="claimResolution" data-i18n="claims.resolution">Resolution:</label>
-                        <textarea id="claimResolution" name="resolution" class="form-control" rows="3" 
-                                  data-i18n-placeholder="claims.resolution_placeholder" 
-                                  placeholder="Resolution details (if any)..."></textarea>
+                        <textarea id="claimResolution" name="resolution" class="form-control" rows="3" data-i18n-placeholder="claims.resolution_placeholder" placeholder="Resolution details (if any)..."></textarea>
                     </div>
-                    
                     <div class="form-group">
                         <label for="resolutionDate" data-i18n="claims.resolution_date">Resolution Date:</label>
                         <input type="date" id="resolutionDate" name="resolution_date" class="form-control">
@@ -1342,393 +801,160 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.cancel">Cancel</button>
-                <button type="submit" form="claimForm" class="btn btn-primary" id="saveClaimBtn">
-                    <i class="fas fa-save"></i> <span data-i18n="actions.save">Save</span>
-                </button>
+                <button type="submit" form="claimForm" class="btn btn-primary" id="saveClaimBtn"><i class="fas fa-save"></i> <span data-i18n="actions.save">Save</span></button>
             </div>
         </div>
     </div>
-    
-    <!-- Toast Container -->
+
     <div id="toastContainer" class="toast-container"></div>
-    
-    <!-- Loading Spinner -->
-    <div class="loading-container" id="loadingContainer">
-        <div class="loading-spinner"></div>
-    </div>
-    
+    <div class="loading-container" id="loadingContainer"><div class="loading-spinner"></div></div>
+
     <script type="module" src="js/index.js?v=20261129004"></script>
-    <script src="auth.js?v=20250119001"></script>
-    <script src="script.js?v=20261129004"></script>
     <script>
-        // Lightweight UI logic for Filter/Sort popovers (no change to core logic)
         document.addEventListener('DOMContentLoaded', function () {
-            var filterBtn = document.getElementById('filterBtn');
-            var sortBtn = document.getElementById('sortBtn');
-            var viewMenuBtn = document.getElementById('viewMenuBtn');
-            var viewMenu = document.getElementById('viewMenu');
-            var viewGridOption = document.getElementById('viewGridOption');
-            var viewListOption = document.getElementById('viewListOption');
-            var viewTableOption = document.getElementById('viewTableOption');
-            var currentViewLabel = document.getElementById('currentViewLabel');
-            var scopeDropdown = document.getElementById('scopeDropdown');
-            var scopeMenuBtn = document.getElementById('scopeMenuBtn');
-            var scopeMenu = document.getElementById('scopeMenu');
-            var scopePersonalOption = document.getElementById('scopePersonalOption');
-            var scopeGlobalOption = document.getElementById('scopeGlobalOption');
-            var currentScopeLabel = document.getElementById('currentScopeLabel');
-            var filterPopover = document.getElementById('filterPopover');
-            var sortPopover = document.getElementById('sortPopover');
-            var sortOptionsList = document.getElementById('sortOptionsList');
-            var sortBy = document.getElementById('sortBy');
+            const $ = (id) => document.getElementById(id);
+            const getPrefix = () => (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');
+            const filterPopover = $('filterPopover'), sortPopover = $('sortPopover');
+            const viewMenu = $('viewMenu'), scopeMenu = $('scopeMenu'), dataMenu = $('dataMenu');
+            const popovers = [
+                [$('filterBtn'), filterPopover],
+                [$('sortBtn'), sortPopover],
+                [$('viewMenuBtn'), viewMenu],
+                [$('scopeMenuBtn'), scopeMenu],
+                [$('dataMenuBtn'), dataMenu],
+            ];
+            const closeAll = (except) => popovers.forEach(([, p]) => { if (p && p !== except) p.classList.remove('active'); });
 
-            var statusFilter = document.getElementById('statusFilter');
-            var tagFilter = document.getElementById('tagFilter');
-            var vendorFilter = document.getElementById('vendorFilter');
-            var warrantyTypeFilter = document.getElementById('warrantyTypeFilter');
-            var clearFiltersBtn = document.getElementById('clearFiltersBtn');
-            var applyFiltersBtn = document.getElementById('applyFiltersBtn');
-            var filterIndicator = document.getElementById('filterIndicator');
-
-            // Data dropdown
-            var dataMenuBtn = document.getElementById('dataMenuBtn');
-            var dataMenu = document.getElementById('dataMenu');
-            var dataImportOption = document.getElementById('dataImportOption');
-            var dataExportOption = document.getElementById('dataExportOption');
-            var legacyImportBtn = document.getElementById('importBtn');
-            var legacyExportBtn = document.getElementById('exportBtn');
-
-            if (dataMenuBtn && dataMenu) {
-                dataMenuBtn.addEventListener('click', function (e) {
-                    e.stopPropagation();
-                    dataMenu.classList.toggle('active');
-                    if (dataMenu.classList.contains('active')) closeAllPopovers(dataMenu);
+            const setViewIconFrom = (viewType) => {
+                const icon = $('currentViewIcon');
+                const map = { list: ['fa-list', 'List'], table: ['fa-table', 'Table'] };
+                const [cls, label] = map[viewType] || ['fa-th-large', 'Grid'];
+                if (icon) { icon.className = 'fas ' + cls; icon.setAttribute('aria-label', label); }
+                [['viewGridOption', 'grid'], ['viewListOption', 'list'], ['viewTableOption', 'table']].forEach(([id, v]) => {
+                    $(id)?.classList.toggle('active', v === viewType);
                 });
-            }
-
-            if (dataImportOption && legacyImportBtn) {
-                dataImportOption.addEventListener('click', function () {
-                    legacyImportBtn.click();
-                    if (dataMenu) dataMenu.classList.remove('active');
-                });
-            }
-
-            if (dataExportOption && legacyExportBtn) {
-                dataExportOption.addEventListener('click', function () {
-                    legacyExportBtn.click();
-                    if (dataMenu) dataMenu.classList.remove('active');
-                });
-            }
-
-            // Expose globally so core script can trigger it after async loads
-            window.updateFilterIndicator = function () {
-                try {
-                    var hasActive = false;
-                    if (statusFilter && statusFilter.value && statusFilter.value !== 'all') hasActive = true;
-                    if (tagFilter && tagFilter.value && tagFilter.value !== 'all') hasActive = true;
-                    if (vendorFilter && vendorFilter.value && vendorFilter.value !== 'all') hasActive = true;
-                    if (warrantyTypeFilter && warrantyTypeFilter.value && warrantyTypeFilter.value !== 'all') hasActive = true;
-                    if (filterIndicator) filterIndicator.style.display = hasActive ? 'inline-block' : 'none';
-                } catch (e) { /* no-op */ }
+            };
+            const setScopeIconFrom = (scope) => {
+                const icon = $('currentScopeIcon');
+                if (icon) {
+                    icon.className = 'fas ' + (scope === 'global' ? 'fa-globe' : 'fa-user');
+                    icon.setAttribute('aria-label', scope === 'global' ? 'Global' : 'Personal');
+                }
+                $('scopePersonalOption')?.classList.toggle('active', scope === 'personal');
+                $('scopeGlobalOption')?.classList.toggle('active', scope === 'global');
             };
 
-            function closeAllPopovers(except) {
-                [filterPopover, sortPopover, viewMenu, scopeMenu, dataMenu].forEach(function (p) {
-                    if (p && p !== except) p.classList.remove('active');
-                });
-            }
-
-            if (filterBtn && filterPopover) {
-                filterBtn.addEventListener('click', function (e) {
+            popovers.forEach(([btn, menu]) => {
+                if (!btn || !menu) return;
+                btn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    filterPopover.classList.toggle('active');
-                    if (filterPopover.classList.contains('active')) closeAllPopovers(filterPopover);
-                });
-            }
-
-            if (sortBtn && sortPopover) {
-                sortBtn.addEventListener('click', function (e) {
-                    e.stopPropagation();
-                    sortPopover.classList.toggle('active');
-                    if (sortPopover.classList.contains('active')) closeAllPopovers(sortPopover);
-                });
-            }
-
-            if (viewMenuBtn && viewMenu) {
-                viewMenuBtn.addEventListener('click', function (e) {
-                    e.stopPropagation();
-                    viewMenu.classList.toggle('active');
-                    if (viewMenu.classList.contains('active')) {
-                        closeAllPopovers(viewMenu);
-                        // Sync highlight with the currently selected view when opening
-                        try {
-                            var currentType = 'grid';
-                            var wl = document.getElementById('warrantiesList');
-                            if (wl) {
-                                if (wl.classList.contains('list-view')) currentType = 'list';
-                                else if (wl.classList.contains('table-view')) currentType = 'table';
-                            } else {
-                                var prefixV = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');
-                                var savedV = localStorage.getItem(prefixV + 'defaultView') || localStorage.getItem(prefixV + 'warrantyView') || 'grid';
-                                currentType = savedV;
-                            }
-                            if (typeof setViewIconFrom === 'function') setViewIconFrom(currentType);
-                        } catch (e) { /* no-op */ }
+                    menu.classList.toggle('active');
+                    if (!menu.classList.contains('active')) return;
+                    closeAll(menu);
+                    if (menu === viewMenu) {
+                        const wl = $('warrantiesList');
+                        const cur = wl?.classList.contains('list-view') ? 'list' : wl?.classList.contains('table-view') ? 'table' : (localStorage.getItem(getPrefix() + 'defaultView') || 'grid');
+                        setViewIconFrom(cur);
+                    } else if (menu === scopeMenu) {
+                        setScopeIconFrom(localStorage.getItem(getPrefix() + 'viewScope') || 'personal');
                     }
                 });
-                function setViewIconFrom(viewType) {
-                    var icon = document.getElementById('currentViewIcon');
-                    if (icon) {
-                        icon.className = 'fas';
-                        if (viewType === 'list') {
-                            icon.classList.add('fa-list');
-                            icon.setAttribute('aria-label', 'List');
-                        } else if (viewType === 'table') {
-                            icon.classList.add('fa-table');
-                            icon.setAttribute('aria-label', 'Table');
-                        } else {
-                            icon.classList.add('fa-th-large');
-                            icon.setAttribute('aria-label', 'Grid');
-                        }
-                    }
-                    // Highlight active option in the dropdown
-                    try {
-                        if (viewGridOption) viewGridOption.classList.toggle('active', viewType === 'grid');
-                        if (viewListOption) viewListOption.classList.toggle('active', viewType === 'list');
-                        if (viewTableOption) viewTableOption.classList.toggle('active', viewType === 'table');
-                    } catch (e) { /* no-op */ }
-                }
-                if (viewGridOption) viewGridOption.addEventListener('click', function () { if (window.switchView) window.switchView('grid'); setViewIconFrom('grid'); viewMenu.classList.remove('active'); });
-                if (viewListOption) viewListOption.addEventListener('click', function () { if (window.switchView) window.switchView('list'); setViewIconFrom('list'); viewMenu.classList.remove('active'); });
-                if (viewTableOption) viewTableOption.addEventListener('click', function () { if (window.switchView) window.switchView('table'); setViewIconFrom('table'); viewMenu.classList.remove('active'); });
-                // Initialize label from saved preference
-                try {
-                    var prefix = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');
-                    var savedView = localStorage.getItem(prefix + 'defaultView') || localStorage.getItem(prefix + 'warrantyView') || 'grid';
-                    setViewIconFrom(savedView);
-                } catch (e) { /* no-op */ }
-            }
-
-            if (scopeMenuBtn && scopeMenu) {
-                scopeMenuBtn.addEventListener('click', function (e) {
-                    e.stopPropagation();
-                    scopeMenu.classList.toggle('active');
-                    if (scopeMenu.classList.contains('active')) {
-                        closeAllPopovers(scopeMenu);
-                        // Sync highlight with the currently selected scope when opening
-                        try {
-                            var prefixS = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');
-                            var savedS = localStorage.getItem(prefixS + 'viewScope') || 'personal';
-                            if (typeof setScopeIconFrom === 'function') setScopeIconFrom(savedS);
-                        } catch (e) { /* no-op */ }
-                    }
-                });
-                function setScopeIconFrom(scope) {
-                    var icon = document.getElementById('currentScopeIcon');
-                    if (icon) {
-                        icon.className = 'fas';
-                        if (scope === 'global') {
-                            icon.classList.add('fa-globe');
-                            icon.setAttribute('aria-label', 'Global');
-                        } else {
-                            icon.classList.add('fa-user');
-                            icon.setAttribute('aria-label', 'Personal');
-                        }
-                    }
-                    // Highlight active option in the dropdown
-                    try {
-                        if (scopePersonalOption) scopePersonalOption.classList.toggle('active', scope === 'personal');
-                        if (scopeGlobalOption) scopeGlobalOption.classList.toggle('active', scope === 'global');
-                    } catch (e) { /* no-op */ }
-                }
-                if (scopePersonalOption) scopePersonalOption.addEventListener('click', function () {
-                    if (window.warrantyListController) return;
-                    if (window.switchToPersonalView) window.switchToPersonalView();
-                    setScopeIconFrom('personal');
-                    scopeMenu.classList.remove('active');
-                });
-                if (scopeGlobalOption) scopeGlobalOption.addEventListener('click', function () {
-                    if (window.warrantyListController) return;
-                    if (window.switchToGlobalView) window.switchToGlobalView();
-                    setScopeIconFrom('global');
-                    scopeMenu.classList.remove('active');
-                });
-                // Initialize scope label from saved preference
-                try {
-                    var prefix2 = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');
-                    var savedScope = localStorage.getItem(prefix2 + 'viewScope') || 'personal';
-                    setScopeIconFrom(savedScope);
-                } catch (e) { /* no-op */ }
-            }
-
-            document.addEventListener('click', function (e) {
-                if (filterPopover && !filterPopover.contains(e.target) && e.target !== filterBtn) filterPopover.classList.remove('active');
-                if (sortPopover && !sortPopover.contains(e.target) && e.target !== sortBtn) sortPopover.classList.remove('active');
-                if (viewMenu && !viewMenu.contains(e.target) && e.target !== viewMenuBtn) viewMenu.classList.remove('active');
-                if (scopeMenu && !scopeMenu.contains(e.target) && e.target !== scopeMenuBtn) scopeMenu.classList.remove('active');
-                if (dataMenu && !dataMenu.contains(e.target) && e.target !== dataMenuBtn) dataMenu.classList.remove('active');
+            });
+            document.addEventListener('click', (e) => {
+                popovers.forEach(([btn, menu]) => { if (menu && !menu.contains(e.target) && e.target !== btn) menu.classList.remove('active'); });
             });
 
-            // Restore saved filters early so indicator reflects persisted state immediately
+            [['dataImportOption', 'importBtn'], ['dataExportOption', 'exportBtn']].forEach(([optId, targetId]) => {
+                $(optId)?.addEventListener('click', () => { $(targetId)?.click(); dataMenu?.classList.remove('active'); });
+            });
+            [['viewGridOption', 'grid'], ['viewListOption', 'list'], ['viewTableOption', 'table']].forEach(([id, v]) => {
+                $(id)?.addEventListener('click', () => { window.switchView?.(v); setViewIconFrom(v); viewMenu?.classList.remove('active'); });
+            });
+            $('scopePersonalOption')?.addEventListener('click', () => {
+                if (window.warrantyListController) return;
+                window.switchToPersonalView?.(); setScopeIconFrom('personal'); scopeMenu?.classList.remove('active');
+            });
+            $('scopeGlobalOption')?.addEventListener('click', () => {
+                if (window.warrantyListController) return;
+                window.switchToGlobalView?.(); setScopeIconFrom('global'); scopeMenu?.classList.remove('active');
+            });
+
+            const filterIds = ['statusFilter', 'tagFilter', 'vendorFilter', 'warrantyTypeFilter'];
+            window.updateFilterIndicator = () => {
+                const ind = $('filterIndicator');
+                if (ind) ind.style.display = filterIds.some((id) => { const v = $(id)?.value; return v && v !== 'all'; }) ? 'inline-block' : 'none';
+            };
+
             try {
-                var prefix = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');
-                var savedFiltersRaw = localStorage.getItem(prefix + 'warrantyFilters');
-                if (savedFiltersRaw) {
-                    var savedFilters = JSON.parse(savedFiltersRaw) || {};
-                    if (statusFilter && savedFilters.status) statusFilter.value = savedFilters.status;
-                    if (tagFilter && savedFilters.tag) tagFilter.value = savedFilters.tag;
-                    if (vendorFilter && savedFilters.vendor) vendorFilter.value = savedFilters.vendor;
-                    if (warrantyTypeFilter && savedFilters.warranty_type) warrantyTypeFilter.value = savedFilters.warranty_type;
-                    // Restore search field if present
-                    var searchInput = document.getElementById('searchWarranties');
-                    var clearSearchBtn = document.getElementById('clearSearch');
-                    if (searchInput && savedFilters.search) {
-                        searchInput.value = savedFilters.search;
-                        if (clearSearchBtn) clearSearchBtn.style.display = 'flex';
-                        if (searchInput.parentElement) searchInput.parentElement.classList.add('active-search');
+                const p = getPrefix();
+                setViewIconFrom(localStorage.getItem(p + 'defaultView') || localStorage.getItem(p + 'warrantyView') || 'grid');
+                setScopeIconFrom(localStorage.getItem(p + 'viewScope') || 'personal');
+                const saved = JSON.parse(localStorage.getItem(p + 'warrantyFilters') || 'null');
+                if (saved) {
+                    if ($('statusFilter') && saved.status) $('statusFilter').value = saved.status;
+                    if ($('tagFilter') && saved.tag) $('tagFilter').value = saved.tag;
+                    if ($('vendorFilter') && saved.vendor) $('vendorFilter').value = saved.vendor;
+                    if ($('warrantyTypeFilter') && saved.warranty_type) $('warrantyTypeFilter').value = saved.warranty_type;
+                    const search = $('searchWarranties');
+                    if (search && saved.search) {
+                        search.value = saved.search;
+                        if ($('clearSearch')) $('clearSearch').style.display = 'flex';
+                        search.parentElement?.classList.add('active-search');
                     }
                 }
-            } catch (e) { /* no-op */ }
+            } catch {}
 
-            if (applyFiltersBtn) {
-                applyFiltersBtn.addEventListener('click', function () {
-                    var searchInput = document.getElementById('searchWarranties');
-                    var nextFilters = {
-                        status: statusFilter ? statusFilter.value : 'all',
-                        tag: tagFilter ? tagFilter.value : 'all',
-                        vendor: vendorFilter ? vendorFilter.value : 'all',
-                        warranty_type: warrantyTypeFilter ? warrantyTypeFilter.value : 'all',
-                        search: searchInput ? searchInput.value.toLowerCase() : ''
-                    };
-                    if (window.warrantyListController && typeof window.warrantyListController.applyFilterBatch === 'function') {
-                        window.warrantyListController.applyFilterBatch(nextFilters);
-                    } else {
-                        [statusFilter, tagFilter, vendorFilter, warrantyTypeFilter].forEach(function (el) {
-                            if (el) el.dispatchEvent(new Event('change', { bubbles: true }));
-                        });
-                    }
-                    window.updateFilterIndicator();
-                    if (filterPopover) filterPopover.classList.remove('active');
-                });
-            }
+            $('applyFiltersBtn')?.addEventListener('click', () => {
+                const next = {
+                    status: $('statusFilter')?.value || 'all',
+                    tag: $('tagFilter')?.value || 'all',
+                    vendor: $('vendorFilter')?.value || 'all',
+                    warranty_type: $('warrantyTypeFilter')?.value || 'all',
+                    search: ($('searchWarranties')?.value || '').toLowerCase(),
+                };
+                if (window.warrantyListController?.applyFilterBatch) window.warrantyListController.applyFilterBatch(next);
+                else filterIds.forEach((id) => $(id)?.dispatchEvent(new Event('change', { bubbles: true })));
+                window.updateFilterIndicator();
+                filterPopover?.classList.remove('active');
+            });
 
-            if (clearFiltersBtn) {
-                clearFiltersBtn.addEventListener('click', function () {
-                    if (statusFilter) statusFilter.value = 'all';
-                    if (tagFilter) tagFilter.value = 'all';
-                    if (vendorFilter) vendorFilter.value = 'all';
-                    if (warrantyTypeFilter) warrantyTypeFilter.value = 'all';
-                    // Clear search field and its UI state
-                    var searchInput = document.getElementById('searchWarranties');
-                    var clearSearchBtn = document.getElementById('clearSearch');
-                    if (searchInput) {
-                        searchInput.value = '';
-                        if (searchInput.parentElement) searchInput.parentElement.classList.remove('active-search');
-                    }
-                    if (clearSearchBtn) clearSearchBtn.style.display = 'none';
+            $('clearFiltersBtn')?.addEventListener('click', () => {
+                filterIds.forEach((id) => { const el = $(id); if (el) el.value = 'all'; });
+                const search = $('searchWarranties');
+                if (search) { search.value = ''; search.parentElement?.classList.remove('active-search'); }
+                if ($('clearSearch')) $('clearSearch').style.display = 'none';
+                if (window.warrantyListController?.clearAllFilters) window.warrantyListController.clearAllFilters();
+                else filterIds.forEach((id) => $(id)?.dispatchEvent(new Event('change', { bubbles: true })));
+                try { const p = getPrefix(); localStorage.removeItem(p + 'warrantyFilters'); localStorage.removeItem(p + 'warrantySortBy'); } catch {}
+                window.updateFilterIndicator();
+                filterPopover?.classList.remove('active');
+            });
 
-                    if (window.warrantyListController && typeof window.warrantyListController.clearAllFilters === 'function') {
-                        window.warrantyListController.clearAllFilters();
-                    } else {
-                        [statusFilter, tagFilter, vendorFilter, warrantyTypeFilter].forEach(function (el) {
-                            if (el) el.dispatchEvent(new Event('change', { bubbles: true }));
-                        });
-                    }
-                    // Clear persisted filter preferences on reset (including search and sort)
-                    try {
-                        var prefix = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');
-                        localStorage.removeItem(prefix + 'warrantyFilters');
-                        localStorage.removeItem(prefix + 'warrantySortBy');
-                    } catch (e) { /* no-op */ }
-                    updateFilterIndicator();
-                    if (filterPopover) filterPopover.classList.remove('active');
-                });
-            }
+            const sortOptionsList = $('sortOptionsList'), sortBy = $('sortBy');
+            sortOptionsList?.addEventListener('click', (e) => {
+                const li = e.target?.closest('li[data-sort]');
+                if (!li) return;
+                sortOptionsList.querySelectorAll('li').forEach((n) => n.classList.remove('active'));
+                li.classList.add('active');
+                if (sortBy) {
+                    sortBy.value = li.getAttribute('data-sort');
+                    sortBy.dispatchEvent(new Event('change', { bubbles: true }));
+                    try { localStorage.setItem(getPrefix() + 'warrantySortBy', sortBy.value || 'expiration'); } catch {}
+                }
+                sortPopover?.classList.remove('active');
+            });
 
-            if (sortOptionsList) {
-                sortOptionsList.addEventListener('click', function (e) {
-                    var li = e.target && e.target.closest('li[data-sort]');
-                    if (!li) return;
-                    Array.prototype.forEach.call(sortOptionsList.querySelectorAll('li'), function (n) { n.classList.remove('active'); });
-                    li.classList.add('active');
-                    if (sortBy) {
-                        sortBy.value = li.getAttribute('data-sort');
-                        sortBy.dispatchEvent(new Event('change', { bubbles: true }));
-                        // Persist sort
-                        try {
-                            var prefix = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');
-                            localStorage.setItem(prefix + 'warrantySortBy', sortBy.value || 'expiration');
-                        } catch (e) { /* no-op */ }
-                    }
-                    if (sortPopover) sortPopover.classList.remove('active');
-                });
-            }
-
-            // Initialize states
             window.updateFilterIndicator();
             if (sortBy && sortOptionsList) {
-                // Try to load saved sort preference
-                try {
-                    var prefix = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');
-                    var savedSort = localStorage.getItem(prefix + 'warrantySortBy');
-                    if (savedSort) sortBy.value = savedSort;
-                } catch (e) { /* no-op */ }
-                var current = sortBy.value || 'expiration';
-                var activeLi = sortOptionsList.querySelector('li[data-sort="' + current + '"]');
-                if (activeLi) activeLi.classList.add('active');
+                try { const s = localStorage.getItem(getPrefix() + 'warrantySortBy'); if (s) sortBy.value = s; } catch {}
+                sortOptionsList.querySelector('li[data-sort="' + (sortBy.value || 'expiration') + '"]')?.classList.add('active');
             }
         });
     </script>
 
-    <!-- Footer Width Fix -->
-    <script src="footer-fix.js?v=20251024001"></script>
-    
-    <!-- Footer Content Manager -->
-    <script src="footer-content.js?v=20250119001"></script>
-
-    <!-- Powered by Warracker Footer -->
     <footer class="warracker-footer" id="warrackerFooter">
-        <!-- Content will be dynamically generated by footer-content.js -->
+        <p>Powered by <a href="https://warracker.com" target="_blank" rel="noopener noreferrer" id="warrackerFooterLink">Warracker</a></p>
     </footer>
-
-    <script>
-        // Apply footer styles based on theme
-        function applyFooterStyles() {
-            const footer = document.getElementById('warrackerFooter');
-            const link = document.getElementById('warrackerFooterLink');
-            const isDarkMode = document.documentElement.getAttribute('data-theme') === 'dark' || 
-                              document.documentElement.classList.contains('dark-mode') ||
-                              document.body.classList.contains('dark-mode');
-            
-            if (footer) {
-                if (isDarkMode) {
-                    // Dark mode styles - using same background as header (#2d2d2d)
-                    footer.style.cssText = 'margin-top: 50px; padding: 20px; text-align: center; border-top: 1px solid #444; background-color: #2d2d2d; color: #e0e0e0; font-size: 0.9rem;';
-                    if (link) link.style.cssText = 'color: #4dabf7; text-decoration: none; font-weight: 500;';
-                } else {
-                    // Light mode styles - using same background as header (#ffffff)
-                    footer.style.cssText = 'margin-top: 50px; padding: 20px; text-align: center; border-top: 1px solid #e0e0e0; background-color: #ffffff; color: #333333; font-size: 0.9rem;';
-                    if (link) link.style.cssText = 'color: #3498db; text-decoration: none; font-weight: 500;';
-                }
-            }
-        }
-        
-        // Apply styles when page loads
-        document.addEventListener('DOMContentLoaded', applyFooterStyles);
-        
-        // Watch for theme changes
-        const observer = new MutationObserver(applyFooterStyles);
-        observer.observe(document.documentElement, { 
-            attributes: true, 
-            attributeFilter: ['data-theme', 'class'] 
-        });
-        
-        // Also watch body for theme changes
-        observer.observe(document.body, { 
-            attributes: true, 
-            attributeFilter: ['class'] 
-        });
-    </script>
 
 </body>
 </html>

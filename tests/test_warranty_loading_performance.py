@@ -465,9 +465,6 @@ def test_scope_switch_race_and_non_owner_editability_in_node():
     claims_src = (FRONTEND / "js" / "components" / "claims.js").read_text(encoding="utf-8")
     assert "!globalView ||" not in claims_src
 
-    script_src = (FRONTEND / "script.js").read_text(encoding="utf-8")
-    assert "!isGlobalView || (warranty.user_id === currentUserId)" not in script_src
-
     status_src = (FRONTEND / "status.js").read_text(encoding="utf-8")
     assert "let dashboardLoadSeq = 0;" in status_src
     assert "let scopeSwitchToken = 0;" in status_src
@@ -711,10 +708,6 @@ def test_frontend_and_infra_anti_thrashing_guards():
 
     currency_src = (FRONTEND / "js" / "lib" / "currency.js").read_text(encoding="utf-8")
     assert "setTimeout(updatePosition, 50)" not in currency_src
-
-    script_src = (FRONTEND / "script.js").read_text(encoding="utf-8")
-    assert "setTimeout(updatePosition, 50)" not in script_src
-    assert "const alignHeights =" not in script_src
 
     wlc_src = (FRONTEND / "js" / "controllers" / "warrantyListController.js").read_text(encoding="utf-8")
     assert "export function applyFilterBatch(" in wlc_src

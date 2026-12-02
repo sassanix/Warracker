@@ -62,8 +62,6 @@ def test_all_five_maps_match_canonical_list():
             "backend/warranties_routes.py", r"symbol_to_currency_map = (\{.*?\})"),
         "currency.js getCurrencyCode map": _js_map(
             "frontend/js/lib/currency.js", r"const map = (\{.*?\});"),
-        "script.js symbolToCurrencyMap": _js_map(
-            "frontend/script.js", r"const symbolToCurrencyMap = (\{.*?\});"),
     }
     for name, mapping in maps.items():
         assert mapping == expected, (

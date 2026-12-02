@@ -341,12 +341,6 @@ def test_m01_frontend_xss_and_url_sanitizer_pins():
     assert "escapeHtmlSafe(log.ip_address" in settings_js
     assert "<td>${log.ip_address" not in settings_js
 
-    script_js = _read("frontend/script.js")
-    assert 'Create "${searchTerm}"' not in script_js
-    assert 'Create "${escapeHtml(searchTerm)}"' in script_js
-    assert '<i class="fas fa-file"></i> ${escapeHtml(fileType)}' in script_js
-    assert '<i class="fas fa-file"></i> ${fileType}' not in script_js
-
     paperless_js = _read("frontend/js/components/paperless.js")
     assert "<p>${message}</p>" not in paperless_js
     assert "SAFE_INLINE_BLOB_MIME_TYPES" in paperless_js

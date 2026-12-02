@@ -13,19 +13,13 @@
     <link rel="stylesheet" href="style.css?v=20261129002">
     <script src="theme-loader.js?v=20250119001"></script>
     <script>
-        // Reflect stored user theme early to avoid a light/dark flash during SSO handoff
         try {
             const user = JSON.parse(localStorage.getItem('user_info') || '{}');
-            if (user && user.theme) {
-                document.documentElement.setAttribute('data-theme', user.theme);
-            }
+            if (user && user.theme) document.documentElement.setAttribute('data-theme', user.theme);
         } catch (_) {}
     </script>
-    <!-- i18next Local Scripts -->
     <script src="js/lib/i18next.min.js?v=20250119001"></script>
-    <script src="js/lib/i18nextHttpBackend.min.js?v=20250119001"></script>
     <script src="js/lib/i18nextBrowserLanguageDetector.min.js?v=20250119001"></script>
-    <!-- i18n Configuration -->
     <script src="js/i18n.js?v=20261129001"></script>
     <style>
         .oidc-redirect-page {
@@ -47,7 +41,6 @@
             --oidc-danger-border: rgba(231, 76, 60, 0.24);
             --oidc-danger-text: #b91c1c;
             --oidc-track: rgba(15, 23, 42, 0.08);
-
             display: flex;
             flex-direction: column;
             min-height: 100vh;
@@ -61,9 +54,7 @@
             font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
             line-height: 1.5;
         }
-
-        :root[data-theme="dark"] .oidc-redirect-page,
-        html.dark-mode .oidc-redirect-page {
+        :root[data-theme="dark"] .oidc-redirect-page, html.dark-mode .oidc-redirect-page {
             --oidc-bg: var(--bg-color, #1a1a1a);
             --oidc-surface: var(--card-bg, #2d2d2d);
             --oidc-text: var(--text-color, #e0e0e0);
@@ -84,356 +75,59 @@
             --oidc-track: rgba(255, 255, 255, 0.1);
             background-image: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(77, 171, 247, 0.12), transparent 70%);
         }
-
-        .oidc-main {
-            flex: 1 0 auto;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            width: 100%;
-            padding: 32px 16px;
-        }
-
+        .oidc-main { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; padding: 32px 16px; }
         .oidc-card {
-            width: 100%;
-            max-width: 440px;
-            background-color: var(--oidc-surface);
-            border: 1px solid var(--oidc-border);
-            border-radius: 16px;
-            box-shadow: var(--oidc-shadow);
-            padding: 40px 36px 36px;
-            text-align: center;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
+            width: 100%; max-width: 440px; padding: 40px 36px 36px; text-align: center;
+            background-color: var(--oidc-surface); border: 1px solid var(--oidc-border); border-radius: 16px;
+            box-shadow: var(--oidc-shadow); display: flex; flex-direction: column; align-items: center;
             animation: oidcCardIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
         }
-
-        .oidc-brand {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-            margin-bottom: 28px;
-        }
-
-        .oidc-brand-mark {
-            width: 34px;
-            height: 34px;
-            border-radius: 9px;
-            background-color: var(--oidc-primary-soft);
-            color: var(--oidc-primary);
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-        }
-
-        .oidc-brand-mark svg {
-            width: 19px;
-            height: 19px;
-            display: block;
-        }
-
-        .oidc-brand-name {
-            font-size: 1.2rem;
-            font-weight: 700;
-            letter-spacing: -0.02em;
-            color: var(--oidc-text);
-        }
-
-        .oidc-status-visual {
-            position: relative;
-            width: 72px;
-            height: 72px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: 24px;
-            background-color: var(--oidc-primary-soft);
-            color: var(--oidc-primary);
-            transition: background-color 0.2s ease, color 0.2s ease;
-        }
-
-        .oidc-card[data-state="success"] .oidc-status-visual {
-            background-color: var(--oidc-success-soft);
-            color: var(--oidc-success);
-        }
-
-        .oidc-card[data-state="error"] .oidc-status-visual {
-            background-color: var(--oidc-danger-soft);
-            color: var(--oidc-danger);
-        }
-
-        .oidc-spinner-ring {
-            position: absolute;
-            inset: 0;
-            border-radius: 50%;
-            border: 3px solid transparent;
-            border-top-color: var(--oidc-primary);
-            border-right-color: rgba(52, 152, 219, 0.3);
-            animation: oidcSpin 0.85s linear infinite;
-        }
-
-        :root[data-theme="dark"] .oidc-spinner-ring,
-        html.dark-mode .oidc-spinner-ring {
-            border-right-color: rgba(77, 171, 247, 0.32);
-        }
-
-        .oidc-card[data-state="success"] .oidc-spinner-ring,
-        .oidc-card[data-state="error"] .oidc-spinner-ring {
-            display: none;
-        }
-
-        .oidc-state-icon {
-            width: 30px;
-            height: 30px;
-            display: none;
-            flex-shrink: 0;
-        }
-
-        .oidc-card[data-state="loading"] .oidc-icon-loading {
-            display: block;
-        }
-
-        .oidc-card[data-state="success"] .oidc-icon-success {
-            display: block;
-            animation: oidcPopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
-        }
-
-        .oidc-card[data-state="error"] .oidc-icon-error {
-            display: block;
-            animation: oidcPopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
-        }
-
-        .oidc-status-title {
-            font-size: 1.35rem;
-            font-weight: 600;
-            letter-spacing: -0.015em;
-            line-height: 1.35;
-            color: var(--oidc-text);
-            margin: 0;
-            max-width: 100%;
-            overflow-wrap: break-word;
-        }
-
-        .oidc-progress-track {
-            width: 100%;
-            height: 4px;
-            border-radius: 999px;
-            background-color: var(--oidc-track);
-            overflow: hidden;
-            margin-top: 24px;
-        }
-
-        .oidc-card[data-state="error"] .oidc-progress-track {
-            display: none;
-        }
-
-        .oidc-progress-bar {
-            position: relative;
-            height: 100%;
-            width: 28%;
-            border-radius: 999px;
-            background-color: var(--oidc-primary);
-            transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease;
-            overflow: hidden;
-        }
-
-        .oidc-card[data-state="loading"] .oidc-progress-bar::after {
-            content: '';
-            position: absolute;
-            inset: 0;
-            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
-            animation: oidcShimmer 1.4s ease-in-out infinite;
-        }
-
-        .oidc-card[data-state="success"] .oidc-progress-bar {
-            width: 100%;
-            background-color: var(--oidc-success);
-        }
-
-        .oidc-error-box {
-            width: 100%;
-            margin-top: 20px;
-            padding: 14px 16px;
-            border-radius: 10px;
-            background-color: var(--oidc-danger-soft);
-            border: 1px solid var(--oidc-danger-border);
-            color: var(--oidc-danger-text);
-            font-size: 0.9375rem;
-            line-height: 1.55;
-            text-align: center;
-            overflow-wrap: break-word;
-        }
-
-        .oidc-actions {
-            width: 100%;
-            margin-top: 24px;
-            display: none;
-        }
-
-        .oidc-card[data-state="error"] .oidc-actions {
-            display: block;
-        }
-
-        .oidc-btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            width: 100%;
-            min-height: 46px;
-            padding: 12px 20px;
-            border-radius: 10px;
-            font-size: 0.95rem;
-            font-weight: 600;
-            line-height: 1.25;
-            text-decoration: none;
-            cursor: pointer;
-            transition: background-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
-        }
-
-        .oidc-btn-primary {
-            background-color: var(--oidc-btn-bg);
-            color: #ffffff;
-        }
-
-        .oidc-btn-primary:hover {
-            background-color: var(--oidc-btn-hover);
-            color: #ffffff;
-            transform: translateY(-1px);
-            box-shadow: 0 6px 16px rgba(37, 127, 190, 0.28);
-        }
-
-        .oidc-btn-primary:active {
-            transform: translateY(0);
-        }
-
-        .oidc-btn-primary:focus-visible {
-            outline: 3px solid rgba(52, 152, 219, 0.45);
-            outline-offset: 2px;
-        }
-
-        .oidc-btn-icon {
-            width: 18px;
-            height: 18px;
-            flex-shrink: 0;
-            display: block;
-        }
-
-        [dir="rtl"] .oidc-btn-icon {
-            transform: scaleX(-1);
-        }
-
-        /* Clean full-width bottom footer without colliding with the centered card */
-        .oidc-redirect-page .warracker-footer {
-            width: 100%;
-            flex-shrink: 0;
-            margin-top: 0;
-            padding: 16px 20px;
-            text-align: center;
-            font-size: 0.875rem;
-            background-color: var(--oidc-surface) !important;
-            color: var(--oidc-muted);
-            border-top: 1px solid var(--oidc-border);
-        }
-
-        .oidc-redirect-page .warracker-footer p {
-            margin: 0;
-        }
-
-        .oidc-redirect-page .warracker-footer a {
-            color: var(--oidc-primary);
-            text-decoration: none;
-            font-weight: 500;
-        }
-
-        .oidc-redirect-page .warracker-footer a:hover {
-            color: var(--oidc-primary-dark);
-            text-decoration: underline;
-        }
-
-        .oidc-redirect-page .warracker-footer a:focus-visible {
-            outline: 2px solid var(--oidc-primary);
-            outline-offset: 2px;
-            border-radius: 3px;
-        }
-
-        @keyframes oidcSpin {
-            to { transform: rotate(360deg); }
-        }
-
-        @keyframes oidcCardIn {
-            from {
-                opacity: 0;
-                transform: translateY(10px);
-            }
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        @keyframes oidcPopIn {
-            from {
-                opacity: 0;
-                transform: scale(0.75);
-            }
-            to {
-                opacity: 1;
-                transform: scale(1);
-            }
-        }
-
-        @keyframes oidcShimmer {
-            from { transform: translateX(-100%); }
-            to { transform: translateX(100%); }
-        }
-
+        .oidc-brand { display: inline-flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 28px; }
+        .oidc-brand-mark { width: 34px; height: 34px; border-radius: 9px; background-color: var(--oidc-primary-soft); color: var(--oidc-primary); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .oidc-brand-mark svg { width: 19px; height: 19px; display: block; }
+        .oidc-brand-name { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; color: var(--oidc-text); }
+        .oidc-status-visual { position: relative; width: 72px; height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 24px; background-color: var(--oidc-primary-soft); color: var(--oidc-primary); transition: background-color 0.2s ease, color 0.2s ease; }
+        .oidc-card[data-state="success"] .oidc-status-visual { background-color: var(--oidc-success-soft); color: var(--oidc-success); }
+        .oidc-card[data-state="error"] .oidc-status-visual { background-color: var(--oidc-danger-soft); color: var(--oidc-danger); }
+        .oidc-spinner-ring { position: absolute; inset: 0; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--oidc-primary); border-right-color: rgba(52, 152, 219, 0.3); animation: oidcSpin 0.85s linear infinite; }
+        :root[data-theme="dark"] .oidc-spinner-ring, html.dark-mode .oidc-spinner-ring { border-right-color: rgba(77, 171, 247, 0.32); }
+        .oidc-card[data-state="success"] .oidc-spinner-ring, .oidc-card[data-state="error"] .oidc-spinner-ring, .oidc-card[data-state="error"] .oidc-progress-track { display: none; }
+        .oidc-state-icon { width: 30px; height: 30px; display: none; flex-shrink: 0; }
+        .oidc-card[data-state="loading"] .oidc-icon-loading { display: block; }
+        .oidc-card[data-state="success"] .oidc-icon-success, .oidc-card[data-state="error"] .oidc-icon-error { display: block; animation: oidcPopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both; }
+        .oidc-status-title { font-size: 1.35rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.35; color: var(--oidc-text); margin: 0; max-width: 100%; overflow-wrap: break-word; }
+        .oidc-progress-track { width: 100%; height: 4px; border-radius: 999px; background-color: var(--oidc-track); overflow: hidden; margin-top: 24px; }
+        .oidc-progress-bar { position: relative; height: 100%; width: 28%; border-radius: 999px; background-color: var(--oidc-primary); transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease; overflow: hidden; }
+        .oidc-card[data-state="loading"] .oidc-progress-bar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent); animation: oidcShimmer 1.4s ease-in-out infinite; }
+        .oidc-card[data-state="success"] .oidc-progress-bar { width: 100%; background-color: var(--oidc-success); }
+        .oidc-error-box { width: 100%; margin-top: 20px; padding: 14px 16px; border-radius: 10px; background-color: var(--oidc-danger-soft); border: 1px solid var(--oidc-danger-border); color: var(--oidc-danger-text); font-size: 0.9375rem; line-height: 1.55; text-align: center; overflow-wrap: break-word; }
+        .oidc-actions { width: 100%; margin-top: 24px; display: none; }
+        .oidc-card[data-state="error"] .oidc-actions { display: block; }
+        .oidc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px; padding: 12px 20px; border-radius: 10px; font-size: 0.95rem; font-weight: 600; line-height: 1.25; text-decoration: none; cursor: pointer; transition: background-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease; }
+        .oidc-btn-primary { background-color: var(--oidc-btn-bg); color: #ffffff; }
+        .oidc-btn-primary:hover { background-color: var(--oidc-btn-hover); color: #ffffff; transform: translateY(-1px); box-shadow: 0 6px 16px rgba(37, 127, 190, 0.28); }
+        .oidc-btn-primary:active { transform: translateY(0); }
+        .oidc-btn-primary:focus-visible { outline: 3px solid rgba(52, 152, 219, 0.45); outline-offset: 2px; }
+        .oidc-btn-icon { width: 18px; height: 18px; flex-shrink: 0; display: block; }
+        [dir="rtl"] .oidc-btn-icon { transform: scaleX(-1); }
+        .oidc-redirect-page .warracker-footer { margin-top: 0; padding: 16px 20px; font-size: 0.875rem; background-color: var(--oidc-surface) !important; color: var(--oidc-muted); border-top: 1px solid var(--oidc-border); flex-shrink: 0; }
+        .oidc-redirect-page .warracker-footer p { margin: 0; }
+        @keyframes oidcSpin { to { transform: rotate(360deg); } }
+        @keyframes oidcCardIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes oidcPopIn { from { opacity: 0; transform: scale(0.75); } to { opacity: 1; transform: scale(1); } }
+        @keyframes oidcShimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
         @media (max-width: 480px) {
-            .oidc-main {
-                padding: 24px 14px;
-            }
-            .oidc-card {
-                padding: 32px 22px 28px;
-                border-radius: 14px;
-            }
-            .oidc-brand {
-                margin-bottom: 24px;
-            }
-            .oidc-status-visual {
-                width: 64px;
-                height: 64px;
-                margin-bottom: 20px;
-            }
-            .oidc-state-icon {
-                width: 26px;
-                height: 26px;
-            }
-            .oidc-status-title {
-                font-size: 1.2rem;
-            }
-            .oidc-redirect-page .warracker-footer {
-                margin-top: 0;
-                padding: 14px 16px;
-                font-size: 0.85rem;
-            }
+            .oidc-main { padding: 24px 14px; }
+            .oidc-card { padding: 32px 22px 28px; border-radius: 14px; }
+            .oidc-brand { margin-bottom: 24px; }
+            .oidc-status-visual { width: 64px; height: 64px; margin-bottom: 20px; }
+            .oidc-state-icon { width: 26px; height: 26px; }
+            .oidc-status-title { font-size: 1.2rem; }
+            .oidc-redirect-page .warracker-footer { margin-top: 0; padding: 14px 16px; font-size: 0.85rem; }
         }
-
         @media (prefers-reduced-motion: reduce) {
-            .oidc-card,
-            .oidc-spinner-ring,
-            .oidc-state-icon,
-            .oidc-progress-bar::after {
-                animation: none !important;
-            }
-            .oidc-progress-bar,
-            .oidc-btn {
-                transition: none !important;
-            }
+            .oidc-card, .oidc-spinner-ring, .oidc-state-icon, .oidc-progress-bar::after { animation: none !important; }
+            .oidc-progress-bar, .oidc-btn { transition: none !important; }
         }
     </style>
 </head>
@@ -442,64 +136,42 @@
         <section class="oidc-card" id="oidcCard" data-state="loading" role="status" aria-live="polite">
             <div class="oidc-brand">
                 <span class="oidc-brand-mark" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                    </svg>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                 </span>
                 <span class="oidc-brand-name" data-i18n="app_title">Warracker</span>
             </div>
-
             <div class="oidc-status-visual" aria-hidden="true">
                 <span class="oidc-spinner-ring"></span>
-                <svg class="oidc-state-icon oidc-icon-loading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-                </svg>
-                <svg class="oidc-state-icon oidc-icon-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="20 6 9 17 4 12"/>
-                </svg>
-                <svg class="oidc-state-icon oidc-icon-error" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="10"/>
-                    <line x1="12" y1="8" x2="12" y2="12"/>
-                    <line x1="12" y1="16" x2="12.01" y2="16"/>
-                </svg>
+                <svg class="oidc-state-icon oidc-icon-loading" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <svg class="oidc-state-icon oidc-icon-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                <svg class="oidc-state-icon oidc-icon-error" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
             </div>
-
             <h1 id="statusMessage" class="oidc-status-title" data-i18n="auth.authenticating_wait">Authenticating, please wait...</h1>
-
-            <div class="oidc-progress-track" aria-hidden="true">
-                <div class="oidc-progress-bar" id="progressBar"></div>
-            </div>
-
+            <div class="oidc-progress-track" aria-hidden="true"><div class="oidc-progress-bar" id="progressBar"></div></div>
             <div id="errorMessage" class="oidc-error-box" role="alert" style="display: none;"></div>
-
             <div class="oidc-actions" id="oidcActions">
                 <a href="login.html" id="loginLink" class="oidc-btn oidc-btn-primary" style="display: none;">
-                    <svg class="oidc-btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="19" y1="12" x2="5" y2="12"/>
-                        <polyline points="12 19 5 12 12 5"/>
-                    </svg>
+                    <svg class="oidc-btn-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
                     <span data-i18n="auth.return_to_login">Return to Login</span>
                 </a>
             </div>
         </section>
     </main>
 
-    <!-- Powered by Warracker Footer -->
     <footer class="warracker-footer" id="warrackerFooter">
-        <!-- Content will be dynamically generated by footer-content.js -->
+        <p>Powered by <a href="https://warracker.com" target="_blank" rel="noopener noreferrer" id="warrackerFooterLink">Warracker</a></p>
     </footer>
 
     <script>
         function tAuth(key, fallback) {
             try {
-                if (window.i18n && typeof window.i18n.t === 'function') {
-                    const translated = window.i18n.t(key);
-                    if (translated && translated !== key) return translated;
+                if (typeof window.i18n?.t === 'function') {
+                    const v = window.i18n.t(key);
+                    if (v && v !== key) return v;
                 }
-                if (window.i18next && typeof window.i18next.t === 'function' && window.i18next.isInitialized) {
-                    const translated = window.i18next.t(key);
-                    if (translated && translated !== key) return translated;
+                if (window.i18next?.isInitialized && typeof window.i18next.t === 'function') {
+                    const v = window.i18next.t(key);
+                    if (v && v !== key) return v;
                 }
             } catch (_) {}
             return fallback;
@@ -515,14 +187,9 @@
         let currentErrorDescriptor = null;
 
         function setCardState(state, progressPct) {
-            const card = document.getElementById('oidcCard');
-            const progressBar = document.getElementById('progressBar');
-            if (card) {
-                card.setAttribute('data-state', state);
-            }
-            if (progressBar && typeof progressPct === 'number') {
-                progressBar.style.width = `${progressPct}%`;
-            }
+            document.getElementById('oidcCard')?.setAttribute('data-state', state);
+            const bar = document.getElementById('progressBar');
+            if (bar && typeof progressPct === 'number') bar.style.width = `${progressPct}%`;
         }
 
         function updateStatus(el, key, fallback) {
@@ -531,227 +198,95 @@
         }
 
         function updateDocumentTitle(isError) {
-            const appTitle = tAuth('app_title', 'Warracker');
-            const pageLabel = isError
-                ? tAuth('auth.sso_login_failed', 'SSO Login Failed')
-                : tAuth('auth.authenticating', 'Authenticating...');
-            document.title = `${pageLabel} - ${appTitle}`;
+            const label = isError ? tAuth('auth.sso_login_failed', 'SSO Login Failed') : tAuth('auth.authenticating', 'Authenticating...');
+            document.title = `${label} - ${tAuth('app_title', 'Warracker')}`;
         }
+
+        const makeErr = (key, fallback) => ({ key, fallback, text: tAuth(key, fallback) });
 
         function getOidcErrorDescriptor(oidcError) {
             switch (oidcError) {
-                case 'oidc_disabled':
-                    return {
-                        key: 'auth.sso_err_oidc_disabled',
-                        fallback: 'SSO login is currently disabled.',
-                        text: tAuth('auth.sso_err_oidc_disabled', 'SSO login is currently disabled.')
-                    };
-                case 'oidc_misconfigured':
-                    return {
-                        key: 'auth.sso_err_oidc_misconfigured',
-                        fallback: 'SSO is not properly configured. Please contact your administrator.',
-                        text: tAuth('auth.sso_err_oidc_misconfigured', 'SSO is not properly configured. Please contact your administrator.')
-                    };
-                case 'token_exchange_failed':
-                    return {
-                        key: 'auth.sso_err_token_exchange',
-                        fallback: 'Failed to exchange authorization code for tokens with the SSO provider.',
-                        text: tAuth('auth.sso_err_token_exchange', 'Failed to exchange authorization code for tokens with the SSO provider.')
-                    };
-                case 'token_missing':
-                    return {
-                        key: 'auth.sso_err_token_missing',
-                        fallback: 'Access token was not received from the SSO provider.',
-                        text: tAuth('auth.sso_err_token_missing', 'Access token was not received from the SSO provider.')
-                    };
-                case 'userinfo_fetch_failed':
-                    return {
-                        key: 'auth.sso_err_userinfo_fetch',
-                        fallback: 'Failed to fetch user information from the SSO provider.',
-                        text: tAuth('auth.sso_err_userinfo_fetch', 'Failed to fetch user information from the SSO provider.')
-                    };
-                case 'userinfo_missing':
-                    return {
-                        key: 'auth.sso_err_userinfo_missing',
-                        fallback: 'User information was not received from the SSO provider.',
-                        text: tAuth('auth.sso_err_userinfo_missing', 'User information was not received from the SSO provider.')
-                    };
-                case 'subject_missing':
-                    return {
-                        key: 'auth.sso_err_subject_missing',
-                        fallback: 'User subject identifier (sub) was missing from SSO provider response.',
-                        text: tAuth('auth.sso_err_subject_missing', 'User subject identifier (sub) was missing from SSO provider response.')
-                    };
-                case 'subject_mismatch':
-                    return {
-                        key: 'auth.sso_err_subject_mismatch',
-                        fallback: 'User identity verification failed with the SSO provider. Please try again or contact your administrator.',
-                        text: tAuth('auth.sso_err_subject_mismatch', 'User identity verification failed with the SSO provider. Please try again or contact your administrator.')
-                    };
-                case 'account_inactive':
-                    return {
-                        key: 'auth.sso_err_account_inactive',
-                        fallback: 'Your account is inactive. Please contact your administrator.',
-                        text: tAuth('auth.sso_err_account_inactive', 'Your account is inactive. Please contact your administrator.')
-                    };
-                case 'email_missing_for_new_user':
-                    return {
-                        key: 'auth.sso_err_email_missing',
-                        fallback: 'Email address was not provided by SSO provider, which is required for new user registration.',
-                        text: tAuth('auth.sso_err_email_missing', 'Email address was not provided by SSO provider, which is required for new user registration.')
-                    };
-                case 'email_conflict_local_account':
-                    return {
-                        key: 'auth.sso_err_email_conflict',
-                        fallback: 'The email address from your SSO provider is already associated with an existing local account. Please log in with your local credentials or contact support.',
-                        text: tAuth('auth.sso_err_email_conflict', 'The email address from your SSO provider is already associated with an existing local account. Please log in with your local credentials or contact support.')
-                    };
-                case 'registration_disabled':
-                    return {
-                        key: 'auth.sso_err_registration_disabled',
-                        fallback: 'New user registration via SSO is currently disabled. Only existing users can log in with SSO. Please contact your administrator if you need an account.',
-                        text: tAuth('auth.sso_err_registration_disabled', 'New user registration via SSO is currently disabled. Only existing users can log in with SSO. Please contact your administrator if you need an account.')
-                    };
-                case 'user_processing_failed':
-                    return {
-                        key: 'auth.sso_err_user_processing',
-                        fallback: 'Failed to process user information after SSO login.',
-                        text: tAuth('auth.sso_err_user_processing', 'Failed to process user information after SSO login.')
-                    };
-                case 'db_error':
-                    return {
-                        key: 'auth.sso_err_db',
-                        fallback: 'A database error occurred during SSO login. Please try again later.',
-                        text: tAuth('auth.sso_err_db', 'A database error occurred during SSO login. Please try again later.')
-                    };
-                case 'internal_error':
-                    return {
-                        key: 'auth.sso_err_internal',
-                        fallback: 'An internal server error occurred during SSO login. Please try again later.',
-                        text: tAuth('auth.sso_err_internal', 'An internal server error occurred during SSO login. Please try again later.')
-                    };
-                default:
-                    return {
-                        key: 'auth.sso_err_unknown',
-                        fallback: 'An unknown error occurred during SSO login.',
-                        text: tAuth('auth.sso_err_unknown', 'An unknown error occurred during SSO login.')
-                    };
+                case 'oidc_disabled': return makeErr('auth.sso_err_oidc_disabled', 'SSO login is currently disabled.');
+                case 'oidc_misconfigured': return makeErr('auth.sso_err_oidc_misconfigured', 'SSO is not properly configured. Please contact your administrator.');
+                case 'token_exchange_failed': return makeErr('auth.sso_err_token_exchange', 'Failed to exchange authorization code for tokens with the SSO provider.');
+                case 'token_missing': return makeErr('auth.sso_err_token_missing', 'Access token was not received from the SSO provider.');
+                case 'userinfo_fetch_failed': return makeErr('auth.sso_err_userinfo_fetch', 'Failed to fetch user information from the SSO provider.');
+                case 'userinfo_missing': return makeErr('auth.sso_err_userinfo_missing', 'User information was not received from the SSO provider.');
+                case 'subject_missing': return makeErr('auth.sso_err_subject_missing', 'User subject identifier (sub) was missing from SSO provider response.');
+                case 'subject_mismatch': return makeErr('auth.sso_err_subject_mismatch', 'User identity verification failed with the SSO provider. Please try again or contact your administrator.');
+                case 'account_inactive': return makeErr('auth.sso_err_account_inactive', 'Your account is inactive. Please contact your administrator.');
+                case 'email_missing_for_new_user': return makeErr('auth.sso_err_email_missing', 'Email address was not provided by SSO provider, which is required for new user registration.');
+                case 'email_conflict_local_account': return makeErr('auth.sso_err_email_conflict', 'The email address from your SSO provider is already associated with an existing local account. Please log in with your local credentials or contact support.');
+                case 'registration_disabled': return makeErr('auth.sso_err_registration_disabled', 'New user registration via SSO is currently disabled. Only existing users can log in with SSO. Please contact your administrator if you need an account.');
+                case 'user_processing_failed': return makeErr('auth.sso_err_user_processing', 'Failed to process user information after SSO login.');
+                case 'db_error': return makeErr('auth.sso_err_db', 'A database error occurred during SSO login. Please try again later.');
+                case 'internal_error': return makeErr('auth.sso_err_internal', 'An internal server error occurred during SSO login. Please try again later.');
+                default: return makeErr('auth.sso_err_unknown', 'An unknown error occurred during SSO login.');
             }
         }
 
         function showErrorState(errorKey, errorFallback) {
-            const statusMessage = document.getElementById('statusMessage');
-            const errorMessageEl = document.getElementById('errorMessage');
-            const loginLink = document.getElementById('loginLink');
-
             currentErrorDescriptor = { key: errorKey, fallback: errorFallback };
             setCardState('error');
-            updateStatus(statusMessage, 'auth.sso_login_failed', 'SSO Login Failed');
+            updateStatus(document.getElementById('statusMessage'), 'auth.sso_login_failed', 'SSO Login Failed');
             updateDocumentTitle(true);
-
-            if (errorMessageEl) {
-                errorMessageEl.textContent = tAuth(errorKey, errorFallback);
-                errorMessageEl.style.display = 'block';
-            }
-            if (loginLink) {
-                loginLink.style.display = 'inline-flex';
-            }
+            const errorEl = document.getElementById('errorMessage');
+            if (errorEl) { errorEl.textContent = tAuth(errorKey, errorFallback); errorEl.style.display = 'block'; }
+            const loginLink = document.getElementById('loginLink');
+            if (loginLink) loginLink.style.display = 'inline-flex';
         }
 
         function refreshDynamicTranslations() {
             if (currentStatusDescriptor) {
-                setStatusMessage(
-                    currentStatusDescriptor.el,
-                    tAuth(currentStatusDescriptor.key, currentStatusDescriptor.fallback)
-                );
+                setStatusMessage(currentStatusDescriptor.el, tAuth(currentStatusDescriptor.key, currentStatusDescriptor.fallback));
             }
             if (currentErrorDescriptor) {
-                const errorMessageEl = document.getElementById('errorMessage');
-                if (errorMessageEl) {
-                    errorMessageEl.textContent = tAuth(
-                        currentErrorDescriptor.key,
-                        currentErrorDescriptor.fallback
-                    );
-                }
+                const errorEl = document.getElementById('errorMessage');
+                if (errorEl) errorEl.textContent = tAuth(currentErrorDescriptor.key, currentErrorDescriptor.fallback);
                 updateDocumentTitle(true);
             } else {
                 updateDocumentTitle(false);
             }
         }
-
         window.addEventListener('i18nReady', refreshDynamicTranslations);
         window.addEventListener('languageChanged', refreshDynamicTranslations);
 
         async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
-            if (typeof AbortController === 'undefined') {
-                return fetch(url, options);
-            }
+            if (typeof AbortController === 'undefined') return fetch(url, options);
             const controller = new AbortController();
             const timerId = setTimeout(() => controller.abort(), timeoutMs);
-            try {
-                return await fetch(url, { ...options, signal: controller.signal });
-            } finally {
-                clearTimeout(timerId);
-            }
+            try { return await fetch(url, { ...options, signal: controller.signal }); }
+            finally { clearTimeout(timerId); }
         }
 
         async function fetchUserInfoAndRedirect(token, isNewUser) {
             const statusMessage = document.getElementById('statusMessage');
-
             try {
                 setCardState('loading', 72);
                 updateStatus(statusMessage, 'auth.fetching_user_info', 'Fetching user information...');
-
-                // Fetch user info using the token
-                const response = await fetchWithTimeout('/api/auth/validate-token', {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-
-                if (response.ok) {
-                    const data = await response.json();
-                    if (data.valid && data.user && data.user.id) {
-                        // Store user info in localStorage
-                        localStorage.setItem('user_info', JSON.stringify(data.user));
-                        try {
-                            sessionStorage.removeItem('oidcSkipAttempt');
-                        } catch (_) {}
-
-                        setCardState('success', 100);
-
-                        // Update status message
-                        if (isNewUser) {
-                            updateStatus(statusMessage, 'auth.account_created_redirecting', 'Account created successfully! Redirecting...');
-                        } else {
-                            updateStatus(statusMessage, 'auth.login_success_redirecting', 'Login successful! Redirecting...');
-                        }
-
-                        // Redirect to the main application page without leaving auth-redirect in Back history
-                        setTimeout(() => {
-                            window.location.replace('index.html');
-                        }, 1000);
-                    } else {
-                        throw new Error('Invalid user data received');
-                    }
-                } else {
-                    throw new Error(`Failed to validate token: ${response.status}`);
-                }
+                const response = await fetchWithTimeout('/api/auth/validate-token', { headers: { Authorization: `Bearer ${token}` } });
+                if (!response.ok) throw new Error(`Failed to validate token: ${response.status}`);
+                const data = await response.json();
+                if (!data.valid || !data.user?.id) throw new Error('Invalid user data received');
+                localStorage.setItem('user_info', JSON.stringify(data.user));
+                try { sessionStorage.removeItem('oidcSkipAttempt'); } catch (_) {}
+                setCardState('success', 100);
+                updateStatus(
+                    statusMessage,
+                    isNewUser ? 'auth.account_created_redirecting' : 'auth.login_success_redirecting',
+                    isNewUser ? 'Account created successfully! Redirecting...' : 'Login successful! Redirecting...'
+                );
+                setTimeout(() => window.location.replace('index.html'), 1000);
             } catch (error) {
                 console.error('Error fetching user info:', error);
-
-                // Clear potentially invalid token
                 localStorage.removeItem('auth_token');
                 localStorage.removeItem('user_info');
-
-                showErrorState(
-                    'auth.sso_fetch_user_failed',
-                    'Failed to fetch user information. Please try logging in again.'
-                );
+                showErrorState('auth.sso_fetch_user_failed', 'Failed to fetch user information. Please try logging in again.');
             }
         }
 
         document.addEventListener('DOMContentLoaded', async function() {
             const statusMessage = document.getElementById('statusMessage');
-
             const params = new URLSearchParams(window.location.search);
             const code = params.get('code');
             const oidcError = params.get('oidc_error');
@@ -761,55 +296,30 @@
                 const err = getOidcErrorDescriptor(oidcError);
                 showErrorState(err.key, err.fallback);
             } else if (code) {
-                // Scrub the single-use code from the address bar so a reload cannot resubmit it
-                try {
-                    window.history.replaceState({}, document.title, window.location.pathname);
-                } catch (_) {}
-
-                // AUTH-03: exchange the single-use code for the JWT over
-                // POST. The token never appears in the URL, so it cannot
-                // persist in browser history.
+                try { window.history.replaceState({}, document.title, window.location.pathname); } catch (_) {}
                 setCardState('loading', 38);
                 updateStatus(statusMessage, 'auth.exchanging_login_code', 'Exchanging login code...');
                 try {
                     const exchange = await fetchWithTimeout('/api/auth/oidc-exchange', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ code: code })
+                        body: JSON.stringify({ code })
                     });
-                    if (!exchange.ok) {
-                        throw new Error('Login code exchange failed');
-                    }
+                    if (!exchange.ok) throw new Error('Login code exchange failed');
                     const exchangeData = await exchange.json();
-                    const token = exchangeData.token;
-                    if (!token) {
-                        throw new Error('No token returned');
-                    }
-                    localStorage.setItem('auth_token', token);
-
-                    // Fetch user info immediately after storing token to ensure it's available
-                    // when the main app loads, preventing preference key mismatches
-                    const isNew = Boolean(exchangeData.new_user) || newUser === 'true';
-                    await fetchUserInfoAndRedirect(token, isNew);
+                    if (!exchangeData.token) throw new Error('No token returned');
+                    localStorage.setItem('auth_token', exchangeData.token);
+                    await fetchUserInfoAndRedirect(exchangeData.token, Boolean(exchangeData.new_user) || newUser === 'true');
                 } catch (error) {
                     console.error('Error exchanging login code:', error);
-                    showErrorState(
-                        'auth.sso_code_expired',
-                        'The login code expired or was already used. Please try logging in again.'
-                    );
+                    showErrorState('auth.sso_code_expired', 'The login code expired or was already used. Please try logging in again.');
                 }
             } else {
-                // No code and no error, unexpected state, redirect to login
                 setCardState('loading', 65);
                 updateStatus(statusMessage, 'auth.redirecting_to_login', 'Redirecting to login...');
-                setTimeout(() => {
-                    window.location.replace('login.html');
-                }, 1000);
+                setTimeout(() => window.location.replace('login.html'), 1000);
             }
         });
     </script>
-
-    <!-- Footer Content Manager -->
-    <script src="footer-content.js?v=20250119001"></script>
 </body>
 </html>

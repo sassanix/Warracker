@@ -1,132 +1,87 @@
 import { deleteWarranty as apiDeleteWarranty, request } from '../services/apiService.js';
-import { showToast, showLoadingSpinner, hideLoadingSpinner } from './ui.js';
+import { showToast, showLoadingSpinner, hideLoadingSpinner, tr } from './ui.js';
 import { loadWarranties } from '../controllers/warrantyListController.js';
 import { getCurrentWarrantyId, setCurrentWarrantyId } from '../store.js';
 
-async function toggleArchiveStatus(warrantyId, shouldArchive) {
-	if (!warrantyId) {
-		showToast((window.i18next && window.i18next.t('messages.no_warranty_selected') || 'No warranty selected'), 'error');
-		return;
-	}
+async function toggleStatus(warrantyId, path, payload, onMsg, offMsg, errMsg, flag) {
+	if (!warrantyId) return showToast(tr('messages.no_warranty_selected', 'No warranty selected'), 'error');
 	try {
 		showLoadingSpinner();
-		await request(`/api/warranties/${warrantyId}/archive`, {
+		await request(`/api/warranties/${warrantyId}/${path}`, {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ archived: !!shouldArchive }),
+			body: JSON.stringify(payload),
 		});
 		hideLoadingSpinner();
-		showToast(
-			shouldArchive
-				? (window.i18next && window.i18next.t('messages.archived_success') || 'Warranty archived')
-				: (window.i18next && window.i18next.t('messages.unarchived_success') || 'Warranty unarchived'),
-			'success',
-		);
+		showToast(flag ? onMsg : offMsg, 'success');
 		await loadWarranties(true);
 	} catch (error) {
 		hideLoadingSpinner();
-		console.error('[warrantyActions] Failed to toggle archive', error);
-		showToast(
-			(window.i18next && window.i18next.t('messages.error_updating_archive_status') || 'Failed to update archive status'),
-			'error',
-		);
+		console.error(`[warrantyActions] Failed to toggle ${path}`, error);
+		showToast(errMsg, 'error');
 	}
 }
 
-async function toggleVoidStatus(warrantyId, shouldVoid) {
-	if (!warrantyId) {
-		showToast((window.i18next && window.i18next.t('messages.no_warranty_selected') || 'No warranty selected'), 'error');
-		return;
-	}
-	try {
-		showLoadingSpinner();
-		await request(`/api/warranties/${warrantyId}/void`, {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ voided: !!shouldVoid }),
-		});
-		hideLoadingSpinner();
-		showToast(
-			shouldVoid
-				? (window.i18next && window.i18next.t('messages.voided_success') || 'Warranty voided')
-				: (window.i18next && window.i18next.t('messages.unvoided_success') || 'Warranty restored from void'),
-			'success',
-		);
-		await loadWarranties(true);
-	} catch (error) {
-		hideLoadingSpinner();
-		console.error('[warrantyActions] Failed to toggle void', error);
-		showToast(
-			(window.i18next && window.i18next.t('messages.error_updating_void_status') || 'Failed to update void status'),
-			'error',
-		);
-	}
-}
+export const toggleArchiveStatus = (id, shouldArchive) => toggleStatus(
+	id, 'archive', { archived: !!shouldArchive },
+	tr('messages.archived_success', 'Warranty archived'),
+	tr('messages.unarchived_success', 'Warranty unarchived'),
+	tr('messages.error_updating_archive_status', 'Failed to update archive status'),
+	shouldArchive,
+);
 
-async function deleteWarranty() {
-	let warrantyId = getCurrentWarrantyId();
-	// Fallback to global variable (script.js compatibility)
-	if (!warrantyId && typeof window !== 'undefined' && window.currentWarrantyId) {
-		warrantyId = window.currentWarrantyId;
-	}
-	if (!warrantyId) {
-		showToast((window.i18next && window.i18next.t('messages.no_warranty_selected_for_deletion') || 'No warranty selected'), 'error');
-		return;
-	}
+export const toggleVoidStatus = (id, shouldVoid) => toggleStatus(
+	id, 'void', { voided: !!shouldVoid },
+	tr('messages.voided_success', 'Warranty voided'),
+	tr('messages.unvoided_success', 'Warranty restored from void'),
+	tr('messages.error_updating_void_status', 'Failed to update void status'),
+	shouldVoid,
+);
+
+export const closeModals = () => document.querySelectorAll('.modal-backdrop').forEach((m) => m.classList.remove('active'));
+
+export async function deleteWarranty() {
+	const warrantyId = getCurrentWarrantyId() || window.currentWarrantyId;
+	if (!warrantyId) return showToast(tr('messages.no_warranty_selected_for_deletion', 'No warranty selected'), 'error');
 	try {
 		showLoadingSpinner();
 		await apiDeleteWarranty(warrantyId);
 		hideLoadingSpinner();
-		showToast((window.i18next && window.i18next.t('messages.deleted_successfully') || 'Warranty deleted'), 'success');
+		showToast(tr('messages.deleted_successfully', 'Warranty deleted'), 'success');
 		closeModals();
 		setCurrentWarrantyId(null);
-		// Also clear global variable for script.js compatibility
-		if (typeof window !== 'undefined') {
-			window.currentWarrantyId = null;
-		}
+		window.currentWarrantyId = null;
 		await loadWarranties(true);
 	} catch (error) {
 		hideLoadingSpinner();
 		console.error('[warrantyActions] Failed to delete warranty', error);
-		showToast((window.i18next && window.i18next.t('messages.failed_to_delete_warranty') || 'Failed to delete warranty'), 'error');
+		showToast(tr('messages.failed_to_delete_warranty', 'Failed to delete warranty'), 'error');
 	}
 }
 
-async function confirmArchive() {
-	let warrantyId = getCurrentWarrantyId();
-	// Fallback to global variable (script.js compatibility)
-	if (!warrantyId && typeof window !== 'undefined' && window.currentWarrantyId) {
-		warrantyId = window.currentWarrantyId;
-	}
-	if (!warrantyId) {
-		showToast((window.i18next && window.i18next.t('messages.no_warranty_selected_for_update') || 'No warranty selected'), 'error');
-		return;
-	}
+export function openConfirmModal(modalId, nameElId, warrantyId, productName) {
+	setCurrentWarrantyId(warrantyId);
+	if (typeof window !== 'undefined') window.currentWarrantyId = warrantyId;
+	const nameEl = document.getElementById(nameElId);
+	if (nameEl) nameEl.textContent = productName || '';
+	document.getElementById(modalId)?.classList.add('active');
+}
+
+export const openDeleteModal = (id, name) => openConfirmModal('deleteModal', 'deleteProductName', id, name);
+export const openArchiveModal = (id, name) => openConfirmModal('archiveModal', 'archiveProductName', id, name);
+
+export async function confirmArchive() {
+	const warrantyId = getCurrentWarrantyId() || window.currentWarrantyId;
+	if (!warrantyId) return showToast(tr('messages.no_warranty_selected_for_update', 'No warranty selected'), 'error');
 	await toggleArchiveStatus(warrantyId, true);
 	closeModals();
 	setCurrentWarrantyId(null);
-	// Also clear global variable for script.js compatibility
-	if (typeof window !== 'undefined') {
-		window.currentWarrantyId = null;
-	}
+	window.currentWarrantyId = null;
 }
-
-function closeModals() {
-	document.querySelectorAll('.modal-backdrop').forEach((modal) => modal.classList.remove('active'));
-}
-
-export { toggleArchiveStatus, toggleVoidStatus, deleteWarranty, confirmArchive, closeModals };
 
 if (typeof window !== 'undefined') {
-	window.toggleArchiveStatus = toggleArchiveStatus;
-	window.toggleVoidStatus = toggleVoidStatus;
-	window.deleteWarranty = deleteWarranty;
-	window.confirmArchive = confirmArchive;
-	window.closeModals = closeModals;
+	Object.assign(window, {
+		toggleArchiveStatus, toggleVoidStatus, deleteWarranty, confirmArchive, closeModals,
+		openDeleteModal, openArchiveModal,
+	});
 }
-
-
-
-
-
-

@@ -1,48 +1,22 @@
-// theme-loader.js
-(function() {
-    try {
-        // Function to apply the theme directly to the root element
-        function applyTheme(isDark) {
-            const theme = isDark ? 'dark' : 'light';
-            document.documentElement.setAttribute('data-theme', theme);
-            // No need for console log in production loader script
-            // console.log(`Theme applied on load: ${theme}`);
-        }
-
-        function getCookie(name) {
-            const value = `; ${document.cookie}`;
-            const parts = value.split(`; ${name}=`);
-            if (parts.length === 2) return parts.pop().split(';').shift();
-            return null;
-        }
-
-        // Default to light theme initially
-        let isDarkMode = false;
-
-        // Priority: cookie 'theme' -> localStorage 'darkMode' -> system preference
-        const themeCookie = getCookie('theme');
-        const savedTheme = localStorage.getItem('darkMode');
-
-        if (themeCookie === 'dark' || themeCookie === 'light') {
-            isDarkMode = themeCookie === 'dark';
-        } else if (savedTheme !== null) {
-            // Use the saved theme preference
-            isDarkMode = savedTheme === 'true';
-        } else {
-            // Fallback to system preference if no theme saved in localStorage
-            const prefersDarkMode = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-            // console.log(`No saved theme found, falling back to system preference: ${prefersDarkMode ? 'dark' : 'light'}`);
-            isDarkMode = prefersDarkMode;
-            // Optionally, save the detected system preference as the initial setting for future loads
-            // localStorage.setItem('darkMode', isDarkMode); // Consider if this is desired behavior
-        }
-
-        // Apply the determined theme
-        applyTheme(isDarkMode);
-
-    } catch (e) {
-        console.error("Error applying theme from theme-loader.js:", e);
-        // Fallback to light theme in case of error
-        document.documentElement.setAttribute('data-theme', 'light');
-    }
+(function () {
+	try {
+		const m = document.cookie.match(/(?:^|;\s*)theme=(dark|light)/);
+		const saved = localStorage.getItem('darkMode');
+		const isDark = m ? m[1] === 'dark' : saved !== null ? saved === 'true' : Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+		document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+	} catch {
+		document.documentElement.setAttribute('data-theme', 'light');
+	}
+	try {
+		const hasToken = !!localStorage.getItem('auth_token');
+		let style = document.getElementById('auth-ui-style');
+		if (!style) {
+			style = document.createElement('style');
+			style.id = 'auth-ui-style';
+			document.head.appendChild(style);
+		}
+		style.textContent = hasToken
+			? '#authContainer,.auth-buttons,a[href="login.html"],a[href="/login.html"],a[href="register.html"],a[href="/register.html"],.login-btn,.register-btn,.auth-btn.login-btn,.auth-btn.register-btn{display:none!important;visibility:hidden!important}#userMenu,.user-menu{display:block!important;visibility:visible!important}'
+			: '#authContainer,.auth-buttons{display:flex!important;visibility:visible!important}a[href="login.html"],a[href="/login.html"],a[href="register.html"],a[href="/register.html"],.login-btn,.register-btn,.auth-btn.login-btn,.auth-btn.register-btn{display:inline-block!important;visibility:visible!important}#userMenu,.user-menu{display:none!important;visibility:hidden!important}';
+	} catch {}
 })();

@@ -11,7 +11,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 FILES = [
-    REPO / "frontend" / "script.js",
     REPO / "frontend" / "js" / "components" / "paperless.js",
 ]
 
