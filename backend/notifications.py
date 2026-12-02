@@ -21,6 +21,7 @@ from decimal import Decimal
 
 from zoneinfo import ZoneInfo
 from flask import current_app
+from psycopg2.extras import execute_values
 
 try:
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -85,10 +86,7 @@ def get_expiring_warranties(get_db_connection, release_db_connection):
         for attempt in range(max_retries):
             try:
                 conn = get_db_connection()
-                # Test the connection
-                with conn.cursor() as test_cur:
-                    test_cur.execute("SELECT 1")
-                    test_cur.fetchone()
+                conn.autocommit = True
                 break  # Connection is good, exit retry loop
             except Exception as conn_error:
                 logger.warning(f"Database connection attempt {attempt + 1} failed in get_expiring_warranties: {conn_error}")
@@ -107,6 +105,7 @@ def get_expiring_warranties(get_db_connection, release_db_connection):
                     return []
         
         today = date.today()
+        max_window_date = today + timedelta(days=365)
 
         with conn.cursor() as cur:
             cur.execute("""
@@ -127,11 +126,12 @@ def get_expiring_warranties(get_db_connection, release_db_connection):
                 WHERE
                     w.is_lifetime = FALSE
                     AND w.expiration_date >= %s
+                    AND w.expiration_date <= %s
                     AND w.expiration_date <= (%s::date + (COALESCE(up.expiring_soon_days, 30) || ' days')::interval)::date
                     AND w.archived_at IS NULL
                     AND w.voided_at IS NULL
                     AND u.is_active = TRUE;
-            """, (today, today))
+            """, (today, max_window_date, today))
 
             expiring_warranties = []
             for row in cur.fetchall():
@@ -155,7 +155,7 @@ def get_expiring_warranties(get_db_connection, release_db_connection):
         if conn:
             release_db_connection(conn)
 
-def format_expiration_email(user, warranties, get_db_connection, release_db_connection):
+def format_expiration_email(user, warranties, get_db_connection, release_db_connection, email_base_url=None):
     """
     Format an email notification for expiring warranties.
     Returns a MIMEMultipart email object with both text and HTML versions.
@@ -163,14 +163,16 @@ def format_expiration_email(user, warranties, get_db_connection, release_db_conn
     subject = "Warracker: Upcoming Warranty Expirations"
     
     # Get email base URL from settings with correct precedence
-    # Priority: Environment Variable > Database Setting > Hardcoded Default
-    email_base_url = os.environ.get('APP_BASE_URL')
+    # Priority: Explicit arg > Environment Variable > Database Setting > Hardcoded Default
+    if email_base_url is None:
+        email_base_url = os.environ.get('APP_BASE_URL')
     if email_base_url is None:
         # Fall back to database setting if environment variable is not set
         conn = None
         email_base_url = 'http://localhost:8080'  # Default fallback
         try:
             conn = get_db_connection()
+            conn.autocommit = True
             with conn.cursor() as cur:
                 cur.execute("SELECT value FROM site_settings WHERE key = 'email_base_url'")
                 result = cur.fetchone()
@@ -378,6 +380,32 @@ def process_email_notifications(all_warranties, eligible_user_ids, is_manual, ge
         utc_now = datetime.now(UTC)
         timestamp = int(utc_now.timestamp())
         
+        # Resolve email_base_url ONCE before the user loop instead of opening a DB connection per recipient
+        resolved_email_base_url = os.environ.get('APP_BASE_URL')
+        if resolved_email_base_url is None:
+            resolved_email_base_url = 'http://localhost:8080'
+            base_conn = None
+            try:
+                base_conn = get_db_connection()
+                base_conn.autocommit = True
+                with base_conn.cursor() as cur:
+                    cur.execute("SELECT value FROM site_settings WHERE key = 'email_base_url'")
+                    row = cur.fetchone()
+                    if row and row[0]:
+                        resolved_email_base_url = row[0]
+            except Exception as e:
+                logger.error(f"Error fetching email_base_url from settings: {e}. Using default.")
+            finally:
+                if base_conn:
+                    release_db_connection(base_conn)
+
+        # Prune stale entries from last_notification_sent so memory stays bounded
+        if len(last_notification_sent) > 500:
+            cutoff_ts = timestamp - 86400
+            stale_keys = [k for k, v in last_notification_sent.items() if isinstance(v, (int, float)) and v < cutoff_ts]
+            for k in stale_keys:
+                last_notification_sent.pop(k, None)
+
         for email, user_data in users_warranties.items():
             user_id_to_check = user_data.get('user_id')
             
@@ -395,7 +423,8 @@ def process_email_notifications(all_warranties, eligible_user_ids, is_manual, ge
                 {'first_name': user_data['first_name'], 'email': email},
                 user_data['warranties'],
                 get_db_connection,
-                release_db_connection
+                release_db_connection,
+                email_base_url=resolved_email_base_url,
             )
             try:
                 server.sendmail(smtp_username or msg['From'], email, msg.as_string())
@@ -434,44 +463,55 @@ def filter_to_due_thresholds(warranties, thresholds, channel, conn):
     The <= comparison (instead of ==) lets a missed day still notify
     once at the next run instead of skipping the threshold entirely.
     """
-    if not thresholds:
+    if not thresholds or not warranties:
         return []
     thresholds = sorted(set(int(t) for t in thresholds))
-    due = []
+    candidates = []
+    candidate_wids = []
+    for w in warranties:
+        warranty_id = w.get('warranty_id')
+        if not warranty_id:
+            continue
+        days_left = days_until_expiry(w.get('expiration_date'))
+        if days_left is None or days_left < 0:
+            continue
+        hit = next((t for t in thresholds if days_left <= t), None)
+        if hit is None:
+            continue
+        candidates.append((w, warranty_id, hit))
+        candidate_wids.append(warranty_id)
+
+    if not candidates:
+        return []
+
     try:
         with conn.cursor() as cur:
-            for w in warranties:
-                warranty_id = w.get('warranty_id')
-                if not warranty_id:
-                    continue
-                days_left = days_until_expiry(w.get('expiration_date'))
-                if days_left is None or days_left < 0:
-                    continue
-                hit = next((t for t in thresholds if days_left <= t), None)
-                if hit is None:
-                    continue
-                cur.execute(
-                    "SELECT 1 FROM notification_log WHERE warranty_id = %s AND days_before = %s AND channel = %s",
-                    (warranty_id, hit, channel),
-                )
-                if cur.fetchone():
-                    continue  # already notified for this threshold
-                due.append((w, hit))
+            cur.execute(
+                "SELECT warranty_id, days_before FROM notification_log "
+                "WHERE channel = %s AND warranty_id = ANY(%s)",
+                (channel, list(set(candidate_wids))),
+            )
+            already_sent = set(cur.fetchall())
     except Exception as e:
         logger.error(f"Error filtering threshold notifications: {e}")
         return []
-    return due
+
+    return [(w, hit) for w, wid, hit in candidates if (wid, hit) not in already_sent]
 
 def mark_thresholds_sent(due_pairs, channel, conn):
     """Record sent threshold notifications so they are not repeated."""
+    if not due_pairs:
+        return
     try:
+        rows = [(w.get('warranty_id'), threshold, channel) for w, threshold in due_pairs]
         with conn.cursor() as cur:
-            for w, threshold in due_pairs:
-                cur.execute(
-                    """INSERT INTO notification_log (warranty_id, days_before, channel)
-                       VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""",
-                    (w.get('warranty_id'), threshold, channel),
-                )
+            execute_values(
+                cur,
+                "INSERT INTO notification_log (warranty_id, days_before, channel) "
+                "VALUES %s ON CONFLICT DO NOTHING",
+                rows,
+                page_size=500,
+            )
         conn.commit()
     except Exception as e:
         logger.error(f"Error recording sent notifications: {e}")
@@ -493,19 +533,30 @@ def claim_thresholds(due_pairs, channel, conn):
     send fails, so a failed send stays due and retries on the next
     tick instead of being lost.
     """
-    claimed = []
+    if not due_pairs:
+        return []
     try:
+        rows = [(w.get('warranty_id'), threshold, channel) for w, threshold in due_pairs]
         with conn.cursor() as cur:
-            for w, threshold in due_pairs:
-                cur.execute(
-                    """INSERT INTO notification_log (warranty_id, days_before, channel)
-                       VALUES (%s, %s, %s) ON CONFLICT DO NOTHING
-                       RETURNING warranty_id, days_before""",
-                    (w.get('warranty_id'), threshold, channel),
-                )
-                if cur.fetchone():
-                    claimed.append((w, threshold))
+            inserted = execute_values(
+                cur,
+                "INSERT INTO notification_log (warranty_id, days_before, channel) "
+                "VALUES %s ON CONFLICT DO NOTHING "
+                "RETURNING warranty_id, days_before",
+                rows,
+                page_size=500,
+                fetch=True,
+            )
         conn.commit()
+        inserted_set = set(inserted)
+        claimed = []
+        seen = set()
+        for w, threshold in due_pairs:
+            key = (w.get('warranty_id'), threshold)
+            if key in inserted_set and key not in seen:
+                seen.add(key)
+                claimed.append((w, threshold))
+        return claimed
     except Exception as e:
         logger.error(f"Error claiming threshold notifications: {e}")
         try:
@@ -513,7 +564,6 @@ def claim_thresholds(due_pairs, channel, conn):
         except Exception:
             pass
         return []
-    return claimed
 
 
 def unclaim_thresholds(pairs, channel, conn):
@@ -521,13 +571,15 @@ def unclaim_thresholds(pairs, channel, conn):
     if not pairs:
         return
     try:
+        wids = [w.get('warranty_id') for w, _ in pairs]
+        days = [threshold for _, threshold in pairs]
         with conn.cursor() as cur:
-            for w, threshold in pairs:
-                cur.execute(
-                    "DELETE FROM notification_log WHERE warranty_id = %s "
-                    "AND days_before = %s AND channel = %s",
-                    (w.get('warranty_id'), threshold, channel),
-                )
+            cur.execute(
+                "DELETE FROM notification_log nl "
+                "USING UNNEST(%s::int[], %s::int[]) AS v(wid, db) "
+                "WHERE nl.warranty_id = v.wid AND nl.days_before = v.db AND nl.channel = %s",
+                (wids, days, channel),
+            )
         conn.commit()
     except Exception as e:
         logger.error(f"Error releasing claimed threshold notifications: {e}")
@@ -663,19 +715,9 @@ def process_apprise_notifications(all_warranties, eligible_user_ids, is_manual, 
         logger.info(f"{len(warranties_for_apprise)} warranties due for a threshold notification")
 
         def _record_sent(pairs):
-            rc = None
-            try:
-                rc = get_db_connection()
-                mark_thresholds_sent(pairs, 'apprise', rc)
-                recorded_pairs.extend(pairs)
-            except Exception as e:
-                logger.error(f"Error recording sent notifications: {e}")
-            finally:
-                if rc:
-                    try:
-                        release_db_connection(rc)
-                    except Exception:
-                        pass
+            # Rows were already inserted and committed by claim_thresholds();
+            # just record them as confirmed sent so an error later won't unclaim them.
+            recorded_pairs.extend(pairs)
 
         def _unclaim(pairs):
             rc = None

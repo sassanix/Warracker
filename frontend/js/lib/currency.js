@@ -27,54 +27,83 @@ export function getCurrencySymbol() {
 	return symbol;
 }
 
+// Precomputed currency maps and cached Intl.NumberFormat (symbol->code map kept for test_currency_symbol_maps.py)
+const map = {
+	'$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY',
+	'₹': 'INR', '₩': 'KRW', 'CHF': 'CHF', 'C$': 'CAD',
+	'A$': 'AUD', 'kr': 'SEK', 'zł': 'PLN', 'Kč': 'CZK',
+	'Ft': 'HUF', '₽': 'RUB', 'R$': 'BRL', '₪': 'ILS',
+	'₺': 'TRY', 'NZ$': 'NZD', 'лв': 'BGN', 'lei': 'RON',
+	'kn': 'HRK', 'S/': 'PEN', 'Bs': 'VES', 'R': 'ZAR',
+	'₦': 'NGN', 'KSh': 'KES', '₵': 'GHS', 'DH': 'MAD',
+	'DT': 'TND', 'AED': 'AED', 'SR': 'SAR', 'QR': 'QAR',
+	'KD': 'KWD', 'BD': 'BHD', 'OR': 'OMR', 'JD': 'JOD',
+	'LL': 'LBP', '﷼': 'IRR', '₨': 'PKR', '৳': 'BDT',
+	'Nu': 'BTN', '฿': 'THB', '₫': 'VND', '₭': 'LAK',
+	'៛': 'KHR', 'RM': 'MYR', 'S$': 'SGD', 'Rp': 'IDR',
+	'₱': 'PHP', 'NT$': 'TWD', 'HK$': 'HKD', 'MOP': 'MOP',
+	'₮': 'MNT', '₸': 'KZT', 'soʻm': 'UZS', 'SM': 'TJS',
+	'с': 'KGS', 'T': 'TMT', '؋': 'AFN', '֏': 'AMD',
+	'₼': 'AZN', '₾': 'GEL', '₴': 'UAH', 'Br': 'BYN',
+	'дин': 'RSD', 'ден': 'MKD', 'KM': 'BAM', 'FJ$': 'FJD',
+	'SI$': 'SBD', 'T$': 'TOP', 'VT': 'VUV', 'WS$': 'WST',
+	'₣': 'XPF'
+};
+
+const CODE_TO_SYMBOL = {
+	USD: '$', EUR: '€', GBP: '£', JPY: '¥', CNY: '¥', INR: '₹', KRW: '₩',
+	CHF: 'CHF', CAD: 'C$', AUD: 'A$', SEK: 'kr', NOK: 'kr', DKK: 'kr',
+	PLN: 'zł', CZK: 'Kč', HUF: 'Ft', BGN: 'лв', RON: 'lei', HRK: 'kn',
+	RUB: '₽', BRL: 'R$', MXN: '$', ARS: '$', CLP: '$', COP: '$',
+	PEN: 'S/', VES: 'Bs', ZAR: 'R', EGP: '£', NGN: '₦', KES: 'KSh',
+	GHS: '₵', MAD: 'DH', TND: 'DT', AED: 'AED', SAR: 'SR', QAR: 'QR',
+	KWD: 'KD', BHD: 'BD', OMR: 'OR', JOD: 'JD', LBP: 'LL', ILS: '₪',
+	TRY: '₺', IRR: '﷼', PKR: '₨', BDT: '৳', LKR: 'Rs', NPR: 'Rs',
+	BTN: 'Nu', MMK: 'K', THB: '฿', VND: '₫', LAK: '₭', KHR: '៛',
+	MYR: 'RM', SGD: 'S$', IDR: 'Rp', PHP: '₱', TWD: 'NT$', HKD: 'HK$',
+	MOP: 'MOP', KPW: '₩', MNT: '₮', KZT: '₸', UZS: 'soʻm', TJS: 'SM',
+	KGS: 'с', TMT: 'T', AFN: '؋', AMD: '֏', AZN: '₼', GEL: '₾',
+	MDL: 'L', UAH: '₴', BYN: 'Br', RSD: 'дин', MKD: 'ден', ALL: 'L',
+	BAM: 'KM', ISK: 'kr', FJD: 'FJ$', PGK: 'K', SBD: 'SI$', TOP: 'T$',
+	VUV: 'VT', WST: 'WS$', XPF: '₣', NZD: 'NZ$',
+};
+
+const CURRENCY_NUMBER_FORMAT = new Intl.NumberFormat(undefined, {
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+});
+
+const HTML_ESCAPE_MAP = {
+	'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+};
+
+let measureCanvasCtx = null;
+function measureTextWidthFast(text, font) {
+	if (typeof document !== 'undefined') {
+		if (!measureCanvasCtx) {
+			const canvas = document.createElement('canvas');
+			if (canvas && typeof canvas.getContext === 'function') {
+				measureCanvasCtx = canvas.getContext('2d');
+			}
+		}
+		if (measureCanvasCtx) {
+			measureCanvasCtx.font = font;
+			return measureCanvasCtx.measureText(text).width;
+		}
+	}
+	return text.length * 8;
+}
+
 export function getCurrencyCode() {
 	const prefix = resolvePreferencePrefix();
 	const explicit = localStorage.getItem(`${prefix}currencyCode`);
 	if (explicit) return explicit;
 	const symbol = getCurrencySymbol();
-	const map = {
-		'$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY',
-		'₹': 'INR', '₩': 'KRW', 'CHF': 'CHF', 'C$': 'CAD',
-		'A$': 'AUD', 'kr': 'SEK', 'zł': 'PLN', 'Kč': 'CZK',
-		'Ft': 'HUF', '₽': 'RUB', 'R$': 'BRL', '₪': 'ILS',
-		'₺': 'TRY', 'NZ$': 'NZD', 'лв': 'BGN', 'lei': 'RON',
-		'kn': 'HRK', 'S/': 'PEN', 'Bs': 'VES', 'R': 'ZAR',
-		'₦': 'NGN', 'KSh': 'KES', '₵': 'GHS', 'DH': 'MAD',
-		'DT': 'TND', 'AED': 'AED', 'SR': 'SAR', 'QR': 'QAR',
-		'KD': 'KWD', 'BD': 'BHD', 'OR': 'OMR', 'JD': 'JOD',
-		'LL': 'LBP', '﷼': 'IRR', '₨': 'PKR', '৳': 'BDT',
-		'Nu': 'BTN', '฿': 'THB', '₫': 'VND', '₭': 'LAK',
-		'៛': 'KHR', 'RM': 'MYR', 'S$': 'SGD', 'Rp': 'IDR',
-		'₱': 'PHP', 'NT$': 'TWD', 'HK$': 'HKD', 'MOP': 'MOP',
-		'₮': 'MNT', '₸': 'KZT', 'soʻm': 'UZS', 'SM': 'TJS',
-		'с': 'KGS', 'T': 'TMT', '؋': 'AFN', '֏': 'AMD',
-		'₼': 'AZN', '₾': 'GEL', '₴': 'UAH', 'Br': 'BYN',
-		'дин': 'RSD', 'ден': 'MKD', 'KM': 'BAM', 'FJ$': 'FJD',
-		'SI$': 'SBD', 'T$': 'TOP', 'VT': 'VUV', 'WS$': 'WST',
-		'₣': 'XPF'
-	};
 	return map[symbol] || 'USD';
 }
 
 export function getCurrencySymbolByCode(code) {
-	const map = {
-		USD: '$', EUR: '€', GBP: '£', JPY: '¥', CNY: '¥', INR: '₹', KRW: '₩',
-		CHF: 'CHF', CAD: 'C$', AUD: 'A$', SEK: 'kr', NOK: 'kr', DKK: 'kr',
-		PLN: 'zł', CZK: 'Kč', HUF: 'Ft', BGN: 'лв', RON: 'lei', HRK: 'kn',
-		RUB: '₽', BRL: 'R$', MXN: '$', ARS: '$', CLP: '$', COP: '$',
-		PEN: 'S/', VES: 'Bs', ZAR: 'R', EGP: '£', NGN: '₦', KES: 'KSh',
-		GHS: '₵', MAD: 'DH', TND: 'DT', AED: 'AED', SAR: 'SR', QAR: 'QR',
-		KWD: 'KD', BHD: 'BD', OMR: 'OR', JOD: 'JD', LBP: 'LL', ILS: '₪',
-		TRY: '₺', IRR: '﷼', PKR: '₨', BDT: '৳', LKR: 'Rs', NPR: 'Rs',
-		BTN: 'Nu', MMK: 'K', THB: '฿', VND: '₫', LAK: '₭', KHR: '៛',
-		MYR: 'RM', SGD: 'S$', IDR: 'Rp', PHP: '₱', TWD: 'NT$', HKD: 'HK$',
-		MOP: 'MOP', KPW: '₩', MNT: '₮', KZT: '₸', UZS: 'soʻm', TJS: 'SM',
-		KGS: 'с', TMT: 'T', AFN: '؋', AMD: '֏', AZN: '₼', GEL: '₾',
-		MDL: 'L', UAH: '₴', BYN: 'Br', RSD: 'дин', MKD: 'ден', ALL: 'L',
-		BAM: 'KM', ISK: 'kr', FJD: 'FJ$', PGK: 'K', SBD: 'SI$', TOP: 'T$',
-		VUV: 'VT', WST: 'WS$', XPF: '₣', NZD: 'NZ$',
-	};
-	return map[code] || code;
+	return CODE_TO_SYMBOL[code] || code;
 }
 
 export function getCurrencyPosition() {
@@ -83,13 +112,9 @@ export function getCurrencyPosition() {
 }
 
 export function formatCurrencyHTML(amount, symbol, position) {
-	const formatted = Number.parseFloat(amount || 0).toLocaleString(undefined, {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	});
-	const safeSymbol = String(symbol ?? '').replace(/[&<>"']/g, (ch) => ({
-		'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-	}[ch]));
+	const num = Number.parseFloat(amount || 0);
+	const formatted = CURRENCY_NUMBER_FORMAT.format(Number.isFinite(num) ? num : 0);
+	const safeSymbol = String(symbol ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
 	if (position === 'right') {
 		return `<span>${formatted}</span><span class="currency-symbol currency-right">${safeSymbol}</span>`;
 	}
@@ -102,36 +127,40 @@ export function setupDynamicCurrencyPosition(input, currencySymbol) {
 		const wrapper = input.closest('.price-input-wrapper');
 		if (!wrapper || !wrapper.classList.contains('currency-right')) return;
 
-		if (wrapper.offsetWidth === 0) {
-			setTimeout(updatePosition, 50);
+		const wrapperWidth = wrapper.offsetWidth;
+		if (wrapperWidth === 0) {
+			// Modal is hidden: do NOT poll with setTimeout; ResizeObserver/focus
+			// will run updatePosition automatically as soon as it becomes visible.
 			return;
 		}
 
+		const style = window.getComputedStyle(input);
 		const text = input.value || input.placeholder || '0.00';
-		const tempSpan = document.createElement('span');
-		tempSpan.style.visibility = 'hidden';
-		tempSpan.style.position = 'absolute';
-		tempSpan.style.font = window.getComputedStyle(input).font;
-		tempSpan.textContent = text;
-		document.body.appendChild(tempSpan);
-		const textWidth = tempSpan.offsetWidth;
-		document.body.removeChild(tempSpan);
-
-		const paddingLeft = Number.parseInt(window.getComputedStyle(input).paddingLeft, 10) || 12;
+		const textWidth = measureTextWidthFast(text, style.font);
+		const paddingLeft = Number.parseInt(style.paddingLeft, 10) || 12;
 		const gap = 4;
-		const wrapperWidth = wrapper.offsetWidth;
 		const right = Math.max(8, wrapperWidth - paddingLeft - textWidth - gap - 20);
 		currencySymbol.style.right = `${right}px`;
 	};
 
-	input.addEventListener('input', updatePosition);
-	input.addEventListener('focus', updatePosition);
-	input.addEventListener('blur', updatePosition);
-	requestAnimationFrame(() => {
-		updatePosition();
-		setTimeout(updatePosition, 100);
-		setTimeout(updatePosition, 300);
-	});
+	input._updateDynamicCurrencyPosition = updatePosition;
+	if (!input._dynamicCurrencyBound) {
+		input.addEventListener('input', () => input._updateDynamicCurrencyPosition?.());
+		input.addEventListener('focus', () => input._updateDynamicCurrencyPosition?.());
+		input.addEventListener('blur', () => input._updateDynamicCurrencyPosition?.());
+		const wrapper = input.closest('.price-input-wrapper');
+		if (wrapper && typeof ResizeObserver !== 'undefined' && !wrapper._currencyResizeObserver) {
+			const ro = new ResizeObserver((entries) => {
+				if (entries[0] && entries[0].contentRect.width > 0) {
+					input._updateDynamicCurrencyPosition?.();
+				}
+			});
+			ro.observe(wrapper);
+			wrapper._currencyResizeObserver = ro;
+		}
+		input._dynamicCurrencyBound = true;
+	}
+	requestAnimationFrame(updatePosition);
 }
 
 export function updateFormCurrencyPosition(symbol, position) {
@@ -179,13 +208,16 @@ export async function loadCurrencies() {
 
 			const applyOptions = (select) => {
 				if (!select) return;
-				select.innerHTML = '';
-				currencies.forEach((currency) => {
+				const frag = document.createDocumentFragment();
+				for (let i = 0; i < currencies.length; i += 1) {
+					const currency = currencies[i];
 					const option = document.createElement('option');
 					option.value = currency.code;
 					option.textContent = `${currency.code} - ${currency.name} (${currency.symbol})`;
-					select.appendChild(option);
-				});
+					frag.appendChild(option);
+				}
+				select.innerHTML = '';
+				select.appendChild(frag);
 			};
 
 			const addSelect = document.getElementById('currency');

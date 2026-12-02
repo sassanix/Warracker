@@ -110,6 +110,43 @@ def _close_stale_pool_if_forked(current_pid: int) -> None:
         _pool_slots = None
         _checked_out.clear()
 
+class _RetainingThreadedConnectionPool(pool.ThreadedConnectionPool):
+    """ThreadedConnectionPool that retains warm idle connections up to maxconn.
+
+    psycopg2's stock AbstractConnectionPool._putconn closes any returned
+    connection whenever len(self._pool) >= self.minconn. With DB_POOL_MIN=1,
+    every concurrent burst (>1 in-flight request) repeatedly creates,
+    authenticates, and destroys PostgreSQL backend processes. Retaining up to
+    maxconn keeps lazy startup (only minconn opened at boot) while avoiding
+    reconnect storms under concurrent page loads.
+    """
+
+    def _putconn(self, conn, key=None, close=False):
+        if self.closed:
+            raise pool.PoolError("connection pool is closed")
+        if key is None:
+            key = self._rused.get(id(conn))
+            if key is None:
+                raise pool.PoolError("trying to put unkeyed connection")
+
+        if len(self._pool) < self.maxconn and not close:
+            if not conn.closed:
+                status = conn.info.transaction_status
+                if status == extensions.TRANSACTION_STATUS_UNKNOWN:
+                    conn.close()
+                elif status != extensions.TRANSACTION_STATUS_IDLE:
+                    conn.rollback()
+                    self._pool.append(conn)
+                else:
+                    self._pool.append(conn)
+        else:
+            conn.close()
+
+        if not self.closed or key in self._used:
+            del self._used[key]
+            del self._rused[id(conn)]
+
+
 def init_db_pool(max_retries=5, retry_delay=5):
     global connection_pool, pool_pid, _pool_slots # Ensure we're modifying the global variable in this module
     attempt = 0
@@ -128,9 +165,9 @@ def init_db_pool(max_retries=5, retry_delay=5):
     while attempt < max_retries:
         try:
             logger.info(f"[DB_HANDLER] Attempting to initialize database pool (attempt {attempt+1}/{max_retries})")
-            # ThreadedConnectionPool locks around getconn/putconn, which keeps
-            # concurrent greenlets from opening more than DB_POOL_MAX connections.
-            connection_pool = pool.ThreadedConnectionPool(
+            # Retaining pool opens DB_POOL_MIN at boot and keeps up to
+            # DB_POOL_MAX connections warm across concurrent bursts.
+            connection_pool = _RetainingThreadedConnectionPool(
                 DB_POOL_MIN, DB_POOL_MAX,
                 **_connection_kwargs(),
                 # Memory optimization settings
@@ -225,7 +262,10 @@ def release_db_connection(conn):
     the_pool, slots = owner
     try:
         broken = conn.closed or conn.info.transaction_status == extensions.TRANSACTION_STATUS_UNKNOWN
-        if not broken and conn.info.transaction_status != extensions.TRANSACTION_STATUS_IDLE:
+        if not broken and (
+            conn.info.transaction_status != extensions.TRANSACTION_STATUS_IDLE
+            or conn.status != extensions.STATUS_READY
+        ):
             try:
                 conn.rollback()
             except Exception as e:
@@ -254,36 +294,103 @@ def release_db_connection(conn):
         except ValueError:
             pass
 
-def get_site_setting(setting_name: str, default_value: str = '') -> str:
-    """Get a site setting value from the database"""
+# Short-TTL in-process cache for site_settings reads.
+# Automatically bypassed when Flask app.config['TESTING'] is True so tests that
+# mutate site_settings directly via SQL see changes immediately.
+_SITE_SETTINGS_CACHE_TTL = 5.0
+_site_settings_cache: Dict[str, Tuple[Optional[str], float]] = {}
+_site_settings_cache_lock = threading.Lock()
+
+
+def _site_settings_cache_enabled() -> bool:
+    try:
+        from flask import current_app, has_app_context
+        if has_app_context() and current_app.config.get('TESTING'):
+            return False
+    except Exception:
+        pass
+    return True
+
+
+def invalidate_site_settings_cache(keys: Optional[List[str]] = None) -> None:
+    """Clear cached site_settings entries (all keys or a subset)."""
+    with _site_settings_cache_lock:
+        if keys is None:
+            _site_settings_cache.clear()
+        else:
+            for k in keys:
+                _site_settings_cache.pop(k, None)
+
+
+def get_site_settings(setting_names: List[str], defaults: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """Fetch multiple site_settings keys in a single query with optional short-TTL caching."""
+    defaults = defaults or {}
+    result: Dict[str, str] = {}
+    if not setting_names:
+        return result
+
+    use_cache = _site_settings_cache_enabled()
+    now = time.monotonic()
+    missing: List[str] = []
+
+    if use_cache:
+        with _site_settings_cache_lock:
+            for key in setting_names:
+                entry = _site_settings_cache.get(key)
+                if entry is not None and (now - entry[1]) < _SITE_SETTINGS_CACHE_TTL:
+                    val = entry[0]
+                    result[key] = val if val is not None else defaults.get(key, '')
+                else:
+                    missing.append(key)
+    else:
+        missing = list(setting_names)
+
+    if not missing:
+        return result
+
     conn = None
     try:
         conn = get_db_connection()
-        cursor = conn.cursor()
-        
-        cursor.execute(
-            "SELECT value FROM site_settings WHERE key = %s",
-            (setting_name,)
-        )
-        result = cursor.fetchone()
-        cursor.close()
-        
-        if result:
-            return result[0] if result[0] is not None else default_value
-        return default_value
-        
+        conn.autocommit = True
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT key, value FROM site_settings WHERE key = ANY(%s)",
+                (missing,),
+            )
+            fetched = dict(cursor.fetchall())
+
+        ts = time.monotonic()
+        if use_cache:
+            with _site_settings_cache_lock:
+                for key in missing:
+                    val = fetched.get(key)
+                    _site_settings_cache[key] = (val, ts)
+                    result[key] = val if val is not None else defaults.get(key, '')
+        else:
+            for key in missing:
+                val = fetched.get(key)
+                result[key] = val if val is not None else defaults.get(key, '')
+        return result
     except Exception as e:
-        logger.error(f"Error getting site setting {setting_name}: {e}")
-        return default_value
+        logger.error(f"Error getting site settings {missing}: {e}")
+        for key in missing:
+            result[key] = defaults.get(key, '')
+        return result
     finally:
         if conn:
             release_db_connection(conn)
+
+
+def get_site_setting(setting_name: str, default_value: str = '') -> str:
+    """Get a site setting value from the database"""
+    return get_site_settings([setting_name], {setting_name: default_value}).get(setting_name, default_value)
 
 def get_expiring_warranties(days: int) -> List[Dict]:
     """Get warranties expiring within the specified number of days"""
     conn = None
     try:
         conn = get_db_connection()
+        conn.autocommit = True
         cursor = conn.cursor()
         
         # Calculate the date range
@@ -334,6 +441,7 @@ def get_all_expiring_warranties(max_days: int = 30) -> Dict[int, List[Dict]]:
     conn = None
     try:
         conn = get_db_connection()
+        conn.autocommit = True
         cursor = conn.cursor()
         
         today = datetime.now().date()
@@ -399,6 +507,7 @@ def update_site_setting(setting_name: str, setting_value: str) -> bool:
         
         conn.commit()
         cursor.close()
+        invalidate_site_settings_cache([setting_name])
         return True
         
     except Exception as e:
@@ -408,4 +517,4 @@ def update_site_setting(setting_name: str, setting_value: str) -> bool:
         return False
     finally:
         if conn:
-            release_db_connection(conn) 
+            release_db_connection(conn)

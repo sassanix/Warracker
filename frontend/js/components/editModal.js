@@ -748,7 +748,6 @@ export async function saveWarranty() {
     // Reload warranties to pick up processed assets/paths
     try {
       await loadWarranties(true);
-      applyFilters();
       setTimeout(() => loadSecureImages(), 200);
       const notesModal = document.getElementById('notesModal');
       if (notesModal && notesModal.style.display === 'block') notesModal.style.display = 'none';

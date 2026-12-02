@@ -501,7 +501,6 @@ export async function autoLinkRecentDocuments(warrantyId, documentTypes = ['invo
 			hidePaperlessUploadLoading();
 			showToast(window.t ? window.t('paperless.documents_linked') : 'Documents linked successfully', 'success');
 			await loadWarranties(true);
-			applyFilters();
 			setTimeout(() => loadSecureImages(), 200);
 		} catch (error) {
 			console.error('[paperless] autoLink failed', error);
@@ -758,12 +757,16 @@ export function togglePaperlessBrowseSections() {
 	});
 }
 
-// Image preload cache - stores blob URLs by secure path
+// Image preload cache - bounded LRU storing blob URLs by secure path
 const imageCache = new Map();
+const cachedBlobUrls = new Set();
+const MAX_CACHED_IMAGES = 250;
 const inFlightImageLoads = new Map();
 const MAX_CONCURRENT_IMAGE_FETCHES = 4;
 let activeImageFetches = 0;
-const imageFetchQueue = [];
+let imageFetchQueue = [];
+let imageFetchQueueHead = 0;
+let secureImageObserver = null;
 
 function runWithImageConcurrencyLimit(task) {
 	return new Promise((resolve, reject) => {
@@ -774,8 +777,17 @@ function runWithImageConcurrencyLimit(task) {
 				.then(resolve, reject)
 				.finally(() => {
 					activeImageFetches -= 1;
-					const next = imageFetchQueue.shift();
-					if (next) next();
+					if (imageFetchQueueHead < imageFetchQueue.length) {
+						const next = imageFetchQueue[imageFetchQueueHead++];
+						if (imageFetchQueueHead > 64 && imageFetchQueueHead * 2 >= imageFetchQueue.length) {
+							imageFetchQueue = imageFetchQueue.slice(imageFetchQueueHead);
+							imageFetchQueueHead = 0;
+						}
+						if (next) next();
+					} else if (imageFetchQueue.length > 0) {
+						imageFetchQueue = [];
+						imageFetchQueueHead = 0;
+					}
 				});
 		};
 		if (activeImageFetches < MAX_CONCURRENT_IMAGE_FETCHES) {
@@ -786,9 +798,34 @@ function runWithImageConcurrencyLimit(task) {
 	});
 }
 
+function cacheImageBlobUrl(secureUrl, blobUrl) {
+	if (imageCache.has(secureUrl)) {
+		imageCache.delete(secureUrl);
+	}
+	imageCache.set(secureUrl, blobUrl);
+	cachedBlobUrls.add(blobUrl);
+	while (imageCache.size > MAX_CACHED_IMAGES) {
+		const oldestKey = imageCache.keys().next().value;
+		const oldestUrl = imageCache.get(oldestKey);
+		imageCache.delete(oldestKey);
+		if (oldestUrl) {
+			cachedBlobUrls.delete(oldestUrl);
+			try {
+				URL.revokeObjectURL(oldestUrl);
+			} catch (_) {
+				// Ignore revoke errors
+			}
+		}
+	}
+}
+
 function fetchSecureImageBlobUrl(secureUrl, token) {
 	if (imageCache.has(secureUrl)) {
-		return Promise.resolve(imageCache.get(secureUrl));
+		const existing = imageCache.get(secureUrl);
+		// Touch LRU order
+		imageCache.delete(secureUrl);
+		imageCache.set(secureUrl, existing);
+		return Promise.resolve(existing);
 	}
 	if (inFlightImageLoads.has(secureUrl)) {
 		return inFlightImageLoads.get(secureUrl);
@@ -800,7 +837,7 @@ function fetchSecureImageBlobUrl(secureUrl, token) {
 		if (!response.ok) return null;
 		const blob = await response.blob();
 		const blobUrl = URL.createObjectURL(blob);
-		imageCache.set(secureUrl, blobUrl);
+		cacheImageBlobUrl(secureUrl, blobUrl);
 		return blobUrl;
 	})
 		.catch(() => null)
@@ -811,73 +848,122 @@ function fetchSecureImageBlobUrl(secureUrl, token) {
 	return promise;
 }
 
-// Preload images from warranties data before rendering
+// Preload images from warranties data before rendering (capped to visible batch)
 export async function preloadWarrantyImages(warranties) {
 	const token = getAuthToken();
 	if (!token || !Array.isArray(warranties)) return;
 
-	const uniquePaths = Array.from(
-		new Set(
-			warranties
-				.filter(w => w.product_photo_path && w.product_photo_path !== 'null')
-				.map(w => `/api/secure-file/${w.product_photo_path.replace('uploads/', '')}`)
-				.filter(path => !imageCache.has(path)),
-		),
-	);
+	const uniquePaths = [];
+	const seen = new Set();
+	for (let i = 0; i < warranties.length && uniquePaths.length < 24; i += 1) {
+		const w = warranties[i];
+		if (!w || !w.product_photo_path || w.product_photo_path === 'null') continue;
+		const path = `/api/secure-file/${w.product_photo_path.replace('uploads/', '')}`;
+		if (!seen.has(path) && !imageCache.has(path)) {
+			seen.add(path);
+			uniquePaths.push(path);
+		}
+	}
 
 	if (uniquePaths.length === 0) return;
 	await Promise.all(uniquePaths.map((secureUrl) => fetchSecureImageBlobUrl(secureUrl, token)));
 }
 
-export async function loadSecureImages() {
+async function applySecureImage(img, token) {
+	try {
+		const secureUrl = img.getAttribute('data-secure-src');
+		if (!secureUrl) return;
+
+		const existingBlobUrl = img.getAttribute('data-blob-url');
+		// Skip if already loaded and has valid blob URL
+		if (img.classList.contains('loaded') && existingBlobUrl && img.src.startsWith('blob:')) {
+			return;
+		}
+		// Only revoke a detached blob URL if it is not still referenced by imageCache
+		if (existingBlobUrl) {
+			if (!cachedBlobUrls.has(existingBlobUrl)) {
+				URL.revokeObjectURL(existingBlobUrl);
+			}
+			img.removeAttribute('data-blob-url');
+			img.classList.remove('loaded');
+		}
+
+		// Reuse cache or deduplicated in-flight fetch (with bounded concurrency)
+		const blobUrl = await fetchSecureImageBlobUrl(secureUrl, token);
+		if (!blobUrl) {
+			img.style.display = 'none';
+			return;
+		}
+		img.src = blobUrl;
+		img.setAttribute('data-blob-url', blobUrl);
+		img.classList.add('loaded');
+	} catch (error) {
+		console.error('[paperless] loadSecureImages failed for', img.getAttribute('data-secure-src'), error);
+		img.style.display = 'none';
+	}
+}
+
+function getSecureImageObserver() {
+	if (typeof IntersectionObserver === 'undefined') return null;
+	if (!secureImageObserver) {
+		secureImageObserver = new IntersectionObserver(
+			(entries) => {
+				const token = getAuthToken();
+				if (!token) return;
+				for (let i = 0; i < entries.length; i += 1) {
+					const entry = entries[i];
+					if (!entry.isIntersecting) continue;
+					const img = entry.target;
+					secureImageObserver.unobserve(img);
+					applySecureImage(img, token);
+				}
+			},
+			{ rootMargin: '400px 0px' },
+		);
+	}
+	return secureImageObserver;
+}
+
+export async function loadSecureImages(root = null) {
 	const token = getAuthToken();
 	if (!token) return;
-	const secureImages = document.querySelectorAll('img.secure-image[data-secure-src]');
+	const scope = root && typeof root.querySelectorAll === 'function' ? root : document;
+	const secureImages = scope.querySelectorAll('img.secure-image[data-secure-src]');
 	if (!secureImages.length) return;
 
-	const loadPromises = Array.from(secureImages).map(async (img) => {
-		try {
-			const secureUrl = img.getAttribute('data-secure-src');
-			if (!secureUrl) return;
+	const observer = getSecureImageObserver();
+	const immediatePromises = [];
 
-			const existingBlobUrl = img.getAttribute('data-blob-url');
-			// Skip if already loaded and has valid blob URL
-			if (img.classList.contains('loaded') && existingBlobUrl && img.src.startsWith('blob:')) {
-				return;
-			}
-			// Only revoke a detached blob URL if it is not still referenced by imageCache
-			if (existingBlobUrl) {
-				const isCached = Array.from(imageCache.values()).includes(existingBlobUrl);
-				if (!isCached) {
-					URL.revokeObjectURL(existingBlobUrl);
-				}
-				img.removeAttribute('data-blob-url');
-				img.classList.remove('loaded');
-			}
-
-			// Reuse cache or deduplicated in-flight fetch (with bounded concurrency)
-			const blobUrl = await fetchSecureImageBlobUrl(secureUrl, token);
-			if (!blobUrl) {
-				img.style.display = 'none';
-				return;
-			}
-			img.src = blobUrl;
-			img.setAttribute('data-blob-url', blobUrl);
-			img.classList.add('loaded');
-		} catch (error) {
-			console.error('[paperless] loadSecureImages failed for', img.getAttribute('data-secure-src'), error);
-			img.style.display = 'none';
+	for (let i = 0; i < secureImages.length; i += 1) {
+		const img = secureImages[i];
+		const secureUrl = img.getAttribute('data-secure-src');
+		if (!secureUrl) continue;
+		const existingBlobUrl = img.getAttribute('data-blob-url');
+		if (img.classList.contains('loaded') && existingBlobUrl && img.src.startsWith('blob:')) {
+			continue;
 		}
-	});
+		// Apply immediately if cached or when IntersectionObserver is unavailable (e.g. unit tests)
+		if (!observer || imageCache.has(secureUrl)) {
+			immediatePromises.push(applySecureImage(img, token));
+		} else {
+			observer.observe(img);
+		}
+	}
 
-	await Promise.all(loadPromises);
+	if (immediatePromises.length) {
+		await Promise.all(immediatePromises);
+	}
 }
 
 // Clear cache (call when user logs out or warranties change significantly)
 export function clearImageCache() {
 	imageCache.forEach((blobUrl) => URL.revokeObjectURL(blobUrl));
 	imageCache.clear();
+	cachedBlobUrls.clear();
 	inFlightImageLoads.clear();
+	if (secureImageObserver) {
+		secureImageObserver.disconnect();
+	}
 }
 
 if (typeof window !== 'undefined') {

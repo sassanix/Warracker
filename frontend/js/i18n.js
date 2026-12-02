@@ -11,6 +11,10 @@ const SUPPORTED_LANGUAGES = ['en', 'fr', 'es', 'de', 'it', 'cs', 'nl', 'hi', 'fa
 const DEFAULT_LANGUAGE = 'en';
 const RTL_LANGUAGES = ['ar', 'fa', 'he']; // Arabic, Persian, and Hebrew are RTL languages
 
+const TRANSLATION_CACHE_VERSION = '20261201001';
+const _translationMemoryCache = Object.create(null);
+let _isInitialI18nTranslate = false;
+
 /**
  * Initialize i18next with configuration
  */
@@ -85,7 +89,12 @@ async function initializeI18n() {
         window.i18n.getSupportedLanguages = () => SUPPORTED_LANGUAGES;
         
         // Initialize page translations
-        translatePage();
+        _isInitialI18nTranslate = true;
+        try {
+            translatePage();
+        } finally {
+            _isInitialI18nTranslate = false;
+        }
         
         // Set initial page direction
         updatePageDirection(i18next.language);
@@ -127,53 +136,45 @@ async function initializeI18n() {
     }
 }
 
+async function _fetchSingleLocale(lang) {
+    if (_translationMemoryCache[lang]) {
+        return _translationMemoryCache[lang];
+    }
+    const url = `/locales/${lang}/translation.json?v=${TRANSLATION_CACHE_VERSION}`;
+    const response = await fetch(url);
+    if (!response.ok) {
+        console.warn(`Failed to load translations for ${lang}, status: ${response.status}`);
+        return null;
+    }
+    const data = await response.json();
+    _translationMemoryCache[lang] = data;
+    return data;
+}
+
 /**
  * Load translations for a specific language
  */
 async function loadTranslations(language) {
-    console.log(`loadTranslations called for language: ${language}`);
     const translations = {};
-    
-    try {
-        // Load primary language
-        const url = `/locales/${language}/translation.json?v=${Date.now()}`;
-        console.log(`Fetching translations from: ${url}`);
-        const response = await fetch(url);
-        console.log(`Fetch response status: ${response.status} for language: ${language}`);
-        
-        if (response.ok) {
-            const data = await response.json();
-            translations[language] = { translation: data };
-            const keyCount = Object.keys(data).length;
-            console.log(`Successfully loaded ${keyCount} translation keys for ${language}:`, Object.keys(data).slice(0, 5));
-        } else {
-            console.warn(`Failed to load translations for ${language}, status: ${response.status}`);
-            console.warn(`Response text:`, await response.text().catch(() => 'Could not read response text'));
-        }
-    } catch (error) {
-        console.error(`Error loading translations for ${language}:`, error);
-    }
-    
-    // Always load fallback language if different
-    if (language !== DEFAULT_LANGUAGE) {
-        try {
-            const fallbackUrl = `/locales/${DEFAULT_LANGUAGE}/translation.json?v=${Date.now()}`;
-            console.log(`Loading fallback language from: ${fallbackUrl}`);
-            const fallbackResponse = await fetch(fallbackUrl);
-            console.log(`Fallback fetch response status: ${fallbackResponse.status}`);
-            
-            if (fallbackResponse.ok) {
-                const fallbackData = await fallbackResponse.json();
-                translations[DEFAULT_LANGUAGE] = { translation: fallbackData };
-                const fallbackKeyCount = Object.keys(fallbackData).length;
-                console.log(`Loaded ${fallbackKeyCount} fallback translation keys for ${DEFAULT_LANGUAGE}`);
+    const languagesToLoad = language !== DEFAULT_LANGUAGE ? [language, DEFAULT_LANGUAGE] : [language];
+
+    const results = await Promise.all(
+        languagesToLoad.map(async (lang) => {
+            try {
+                return [lang, await _fetchSingleLocale(lang)];
+            } catch (error) {
+                console.error(`Error loading translations for ${lang}:`, error);
+                return [lang, null];
             }
-        } catch (error) {
-            console.error(`Error loading fallback translations:`, error);
+        })
+    );
+
+    for (const [lang, data] of results) {
+        if (data) {
+            translations[lang] = { translation: data };
         }
     }
-    
-    console.log(`loadTranslations completed. Languages loaded: ${Object.keys(translations)}`);
+
     return translations;
 }
 
@@ -375,7 +376,8 @@ function translatePage() {
     console.log(`Page translation completed. Translated ${translatedCount} elements.`);
     
     // Re-process warranties to update status text and labels if warranties exist
-    if (typeof warranties !== 'undefined' && warranties && warranties.length > 0) {
+    const skipInitialReprocess = _isInitialI18nTranslate && (typeof i18next === 'undefined' || i18next.language === DEFAULT_LANGUAGE);
+    if (!skipInitialReprocess && typeof warranties !== 'undefined' && warranties && warranties.length > 0) {
         console.log(`[i18n.js] Re-processing ${warranties.length} warranties after language change`);
         // Re-process each warranty to update status text with new language
         warranties = warranties.map(warranty => {
@@ -406,7 +408,8 @@ function updateDynamicTitles() {
     }
     
     // Re-process warranty cards if they exist (for dynamic status text)
-    if (typeof processAllWarranties === 'function') {
+    const skipInitialReprocess = _isInitialI18nTranslate && (typeof i18next === 'undefined' || i18next.language === DEFAULT_LANGUAGE);
+    if (!skipInitialReprocess && typeof processAllWarranties === 'function') {
         processAllWarranties();
     }
 }

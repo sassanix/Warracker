@@ -1,13 +1,26 @@
 # backend/warranties_routes.py
 from flask import Blueprint, request, jsonify, current_app, send_from_directory
 from werkzeug.utils import secure_filename
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from decimal import Decimal
+import calendar
 import os
 import json
 import csv
 import io
 from dateutil.relativedelta import relativedelta
+
+
+def _add_warranty_duration(purchase_date, years=0, months=0, days=0):
+    """Fast calendar addition matching dateutil.relativedelta(years, months, days)."""
+    total_months = (purchase_date.month - 1) + years * 12 + months
+    target_year = purchase_date.year + total_months // 12
+    target_month = (total_months % 12) + 1
+    max_day = calendar.monthrange(target_year, target_month)[1]
+    result = date(target_year, target_month, min(purchase_date.day, max_day))
+    if days:
+        result = result + timedelta(days=days)
+    return result
 
 # CSV-04: explicit allow-list of unambiguous date formats. The CSV
 # importer and the claim endpoints used to accept anything dateutil
@@ -45,6 +58,12 @@ def parse_unambiguous_date(value):
             "Use YYYY-MM-DD or a named month, such as 15 Mar 2024 or "
             "March 15, 2024.")
     text = value.strip()
+    # Fast path for standard ISO YYYY-MM-DD (avoids strptime overhead on bulk CSV imports)
+    if len(text) == 10 and text[4] == '-' and text[7] == '-':
+        try:
+            return date.fromisoformat(text)
+        except ValueError:
+            pass
     for fmt in CSV_DATE_FORMATS:
         try:
             return datetime.strptime(text, fmt).date()
@@ -62,20 +81,21 @@ import time
 import ipaddress
 import urllib.parse
 import requests
+from psycopg2.extras import execute_values
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from zoneinfo import available_timezones
 
 # Use relative imports for project modules
 try:
-    from .db_handler import get_db_connection, release_db_connection
+    from .db_handler import get_db_connection, release_db_connection, get_site_settings
     from .auth_utils import token_required, admin_required
     from .paperless_handler import get_paperless_handler
     from .paperless_access import user_can_link_paperless_document, record_paperless_document_owner
     from .utils import allowed_file
 except ImportError:
     # Fallback for development environment
-    from db_handler import get_db_connection, release_db_connection
+    from db_handler import get_db_connection, release_db_connection, get_site_settings
     from auth_utils import token_required, admin_required
     from paperless_handler import get_paperless_handler
     from paperless_access import user_can_link_paperless_document, record_paperless_document_owner
@@ -85,6 +105,46 @@ import logging
 logger = logging.getLogger(__name__)
 
 warranties_bp = Blueprint('warranties_bp', __name__)
+
+# Precomputed currency lookup maps (avoid rebuilding on every CSV row / warranty write)
+symbol_to_currency_map = {
+    '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY',
+    '₹': 'INR', '₩': 'KRW', 'CHF': 'CHF', 'C$': 'CAD',
+    'A$': 'AUD', 'kr': 'SEK', 'zł': 'PLN', 'Kč': 'CZK',
+    'Ft': 'HUF', '₽': 'RUB', 'R$': 'BRL', '₦': 'NGN',
+    '₪': 'ILS', '₺': 'TRY', '₨': 'PKR', '৳': 'BDT',
+    '฿': 'THB', '₫': 'VND', 'RM': 'MYR', 'S$': 'SGD',
+    'Rp': 'IDR', '₱': 'PHP', 'NT$': 'TWD', 'HK$': 'HKD',
+    '₮': 'MNT', '₸': 'KZT', '₼': 'AZN', '₾': 'GEL',
+    '₴': 'UAH', 'NZ$': 'NZD', 'лв': 'BGN', 'lei': 'RON',
+    'kn': 'HRK', 'S/': 'PEN', 'Bs': 'VES', 'R': 'ZAR',
+    'KSh': 'KES', '₵': 'GHS', 'DH': 'MAD', 'DT': 'TND',
+    'AED': 'AED', 'SR': 'SAR', 'QR': 'QAR', 'KD': 'KWD',
+    'BD': 'BHD', 'OR': 'OMR', 'JD': 'JOD', 'LL': 'LBP',
+    '﷼': 'IRR', 'Nu': 'BTN', '₭': 'LAK', '៛': 'KHR',
+    'MOP': 'MOP', 'soʻm': 'UZS', 'SM': 'TJS', 'с': 'KGS',
+    'T': 'TMT', '؋': 'AFN', '֏': 'AMD', 'Br': 'BYN',
+    'дин': 'RSD', 'ден': 'MKD', 'KM': 'BAM', 'FJ$': 'FJD',
+    'SI$': 'SBD', 'T$': 'TOP', 'VT': 'VUV', 'WS$': 'WST',
+    '₣': 'XPF',
+}
+
+_VALID_CURRENCIES = frozenset((
+    'USD','EUR','GBP','JPY','CNY','INR','KRW','CHF','CAD','AUD',
+    'SEK','NOK','DKK','PLN','CZK','HUF','BGN','RON','HRK','RUB',
+    'BRL','MXN','ARS','CLP','COP','PEN','VES','ZAR','EGP','NGN',
+    'KES','GHS','MAD','TND','AED','SAR','QAR','KWD','BHD','OMR',
+    'JOD','LBP','ILS','TRY','IRR','PKR','BDT','LKR','NPR','BTN',
+    'MMK','THB','VND','LAK','KHR','MYR','SGD','IDR','PHP','TWD',
+    'HKD','MOP','KPW','MNT','KZT','UZS','KGS','TMT','AFN','AMD',
+    'AZN','GEL','MDL','UAH','BYN','RSD','MKD','ALL','BAM','ISK',
+    'FJD','PGK','SBD','TOP','VUV','WST','XPF','NZD',
+))
+
+# Cached static JSON responses (populated lazily on first request)
+_TIMEZONES_JSON_CACHE = None
+_CURRENCIES_JSON_CACHE = None
+_LOCALES_JSON_CACHE = None
 
 # Columns that can reference a locally stored file, for the FILE-06
 # shared-path check. Every stored value is a relative 'uploads/<name>'
@@ -129,20 +189,21 @@ def _delete_stored_file(cur, stored_path, exclude=None):
         logger.warning(f"Not deleting unresolvable stored file path: {stored_path!r}")
         return
     try:
+        # Consolidate all 5 reference column checks into a single short-circuiting EXISTS query
+        exists_clauses = []
+        params = []
         for table, column in _FILE_REFERENCE_COLUMNS:
             if exclude and (table, column) == (exclude[0], exclude[1]):
-                cur.execute(
-                    f"SELECT 1 FROM {table} WHERE {column} = %s AND id != %s LIMIT 1",
-                    (stored_path, exclude[2]),
-                )
+                exists_clauses.append(f"EXISTS (SELECT 1 FROM {table} WHERE {column} = %s AND id != %s)")
+                params.extend((stored_path, exclude[2]))
             else:
-                cur.execute(
-                    f"SELECT 1 FROM {table} WHERE {column} = %s LIMIT 1",
-                    (stored_path,),
-                )
-            if cur.fetchone():
-                logger.info(f"Keeping shared stored file: {stored_path} (still referenced)")
-                return
+                exists_clauses.append(f"EXISTS (SELECT 1 FROM {table} WHERE {column} = %s)")
+                params.append(stored_path)
+        cur.execute("SELECT " + " OR ".join(exists_clauses), params)
+        row = cur.fetchone()
+        if row and row[0]:
+            logger.info(f"Keeping shared stored file: {stored_path} (still referenced)")
+            return
     except Exception as e:
         logger.error(f"Reference check failed for stored file {stored_path}: {e}")
         return
@@ -152,6 +213,51 @@ def _delete_stored_file(cur, stored_path, exclude=None):
             logger.info(f"Deleted stored file: {disk_path}")
     except OSError as e:
         logger.error(f"Error deleting stored file {disk_path}: {e}")
+
+
+def _delete_stored_files(cur, stored_paths):
+    """Batch-delete multiple stored files after checking references in 1 single query.
+
+    Used when deleting warranties, claims, or user accounts so N files execute
+    1 UNION query across indexed columns instead of 5*N separate queries.
+    """
+    if not stored_paths:
+        return
+    candidates = {}
+    for stored_path in stored_paths:
+        if not stored_path or stored_path in candidates:
+            continue
+        disk_path = _stored_file_disk_path(stored_path)
+        if disk_path is None:
+            logger.warning(f"Not deleting unresolvable stored file path: {stored_path!r}")
+            continue
+        candidates[stored_path] = disk_path
+
+    if not candidates:
+        return
+
+    path_list = list(candidates.keys())
+    try:
+        union_sql = " UNION ".join(
+            f"SELECT {column} FROM {table} WHERE {column} = ANY(%s)"
+            for table, column in _FILE_REFERENCE_COLUMNS
+        )
+        cur.execute(union_sql, [path_list] * len(_FILE_REFERENCE_COLUMNS))
+        still_referenced = {row[0] for row in cur.fetchall()}
+    except Exception as e:
+        logger.error(f"Batched reference check failed for {len(path_list)} stored files: {e}")
+        return
+
+    for stored_path, disk_path in candidates.items():
+        if stored_path in still_referenced:
+            logger.info(f"Keeping shared stored file: {stored_path} (still referenced)")
+            continue
+        try:
+            if os.path.exists(disk_path):
+                os.remove(disk_path)
+                logger.info(f"Deleted stored file: {disk_path}")
+        except OSError as e:
+            logger.error(f"Error deleting stored file {disk_path}: {e}")
 
 
 def unique_upload_filename(original_name, infix=""):
@@ -535,15 +641,23 @@ def _hydrate_warranty_rows(
     if not rows:
         return []
 
+    # Only inspect columns that can actually hold date/datetime/Decimal values
+    # instead of scanning all 30+ keys per row with isinstance().
+    convertible_keys = tuple(
+        k for k in columns
+        if 'date' in k or k.endswith('_at') or 'price' in k
+    )
     warranties_list = []
     warranty_ids = []
     for row in rows:
         warranty_dict = dict(zip(columns, row))
-        for key, value in warranty_dict.items():
-            if isinstance(value, (datetime, date)):
-                warranty_dict[key] = value.isoformat()
-            elif isinstance(value, Decimal):
-                warranty_dict[key] = float(value)
+        for key in convertible_keys:
+            value = warranty_dict[key]
+            if value is not None:
+                if isinstance(value, (datetime, date)):
+                    warranty_dict[key] = value.isoformat()
+                elif isinstance(value, Decimal):
+                    warranty_dict[key] = float(value)
         warranties_list.append(warranty_dict)
         warranty_ids.append(warranty_dict['id'])
 
@@ -579,20 +693,21 @@ def _hydrate_warranty_rows(
         WHERE warranty_id = ANY(%s)
         GROUP BY warranty_id
     ''', (warranty_ids,))
-    claims_by_wid = {wid: status for wid, status in cur.fetchall()}
+    claims_by_wid = dict(cur.fetchall())
 
     cur.execute(
         'SELECT warranty_id, COUNT(*) FROM warranty_expiry_history WHERE warranty_id = ANY(%s) GROUP BY warranty_id',
         (warranty_ids,),
     )
-    expiry_counts_by_wid = {wid: count for wid, count in cur.fetchall()}
+    expiry_counts_by_wid = dict(cur.fetchall())
 
     cur.execute(
         'SELECT warranty_id, COUNT(*) FROM warranty_note_entries WHERE warranty_id = ANY(%s) GROUP BY warranty_id',
         (warranty_ids,),
     )
-    note_counts_by_wid = {wid: count for wid, count in cur.fetchall()}
+    note_counts_by_wid = dict(cur.fetchall())
 
+    should_redact = redact_non_owner_private and not viewer_is_admin
     for warranty_dict in warranties_list:
         wid = warranty_dict['id']
         warranty_dict['serial_numbers'] = serials_by_wid.get(wid, [])
@@ -602,9 +717,9 @@ def _hydrate_warranty_rows(
         warranty_dict['note_entry_count'] = note_counts_by_wid.get(wid, 0)
 
         if include_user_display_name:
-            first_name = warranty_dict.get('first_name', '').strip() if warranty_dict.get('first_name') else ''
-            last_name = warranty_dict.get('last_name', '').strip() if warranty_dict.get('last_name') else ''
-            username = warranty_dict.get('username', '').strip() if warranty_dict.get('username') else ''
+            first_name = (warranty_dict.get('first_name') or '').strip()
+            last_name = (warranty_dict.get('last_name') or '').strip()
+            username = (warranty_dict.get('username') or '').strip()
 
             if first_name and last_name:
                 warranty_dict['user_display_name'] = f"{first_name} {last_name}"
@@ -615,7 +730,7 @@ def _hydrate_warranty_rows(
             else:
                 warranty_dict['user_display_name'] = 'Unknown User'
 
-        if redact_non_owner_private and not viewer_is_admin and warranty_dict.get('user_id') != viewer_user_id:
+        if should_redact and warranty_dict.get('user_id') != viewer_user_id:
             warranty_dict.pop('email', None)
             warranty_dict['other_document_path'] = None
             warranty_dict['other_document_url'] = None
@@ -633,6 +748,7 @@ def get_warranties():
         include_archived = request.args.get('include_archived', '').lower() == 'true'
 
         conn = get_db_connection()
+        conn.autocommit = True
         with conn.cursor() as cur:
             # Always fetch warranties belonging to the logged-in user
             if include_archived:
@@ -646,7 +762,7 @@ def get_warranties():
                         (w.archived_at IS NOT NULL) AS is_archived
                     FROM warranties w
                     WHERE w.user_id = %s
-                    ORDER BY CASE WHEN w.archived_at IS NOT NULL THEN 1 ELSE 0 END, CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
+                    ORDER BY (w.archived_at IS NOT NULL) ASC, w.is_lifetime ASC, w.expiration_date NULLS LAST, w.product_name
                 ''', (user_id,))
             else:
                 cur.execute('''
@@ -658,7 +774,7 @@ def get_warranties():
                         w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at
                     FROM warranties w
                     WHERE w.user_id = %s AND w.archived_at IS NULL
-                    ORDER BY CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
+                    ORDER BY w.is_lifetime ASC, w.expiration_date NULLS LAST, w.product_name
                 ''', (user_id,))
 
             warranties = cur.fetchall()
@@ -681,6 +797,7 @@ def get_archived_warranties():
         user_id = request.user['id']
 
         conn = get_db_connection()
+        conn.autocommit = True
         with conn.cursor() as cur:
             cur.execute('''
                 SELECT
@@ -1186,25 +1303,26 @@ def delete_warranty(warranty_id):
         
         conn = get_db_connection()
         with conn.cursor() as cur:
-            # Check if warranty exists and belongs to the user
+            # Verify ownership and collect file paths in a single query
             if is_admin:
-                cur.execute('SELECT id FROM warranties WHERE id = %s', (warranty_id,))
+                cur.execute(
+                    'SELECT invoice_path, manual_path, other_document_path, product_photo_path '
+                    'FROM warranties WHERE id = %s',
+                    (warranty_id,),
+                )
             else:
-                cur.execute('SELECT id FROM warranties WHERE id = %s AND user_id = %s', (warranty_id, user_id))
+                cur.execute(
+                    'SELECT invoice_path, manual_path, other_document_path, product_photo_path '
+                    'FROM warranties WHERE id = %s AND user_id = %s',
+                    (warranty_id, user_id),
+                )
                 
-            warranty = cur.fetchone()
-            
-            if not warranty:
-                return jsonify({"error": "Warranty not found or you don't have permission to delete it"}), 404
-            
-            # First get the file paths to delete the files
-            cur.execute('SELECT invoice_path, manual_path, other_document_path, product_photo_path FROM warranties WHERE id = %s', (warranty_id,))
             result = cur.fetchone()
             
-            invoice_path = result[0]
-            manual_path = result[1]
-            other_document_path = result[2]
-            product_photo_path = result[3]
+            if not result:
+                return jsonify({"error": "Warranty not found or you don't have permission to delete it"}), 404
+            
+            file_paths = [p for p in result if p]
 
             # Claim document files (issue #148) — the rows cascade on delete,
             # so collect their paths first
@@ -1213,32 +1331,14 @@ def delete_warranty(warranty_id):
                 JOIN warranty_claims c ON d.claim_id = c.id
                 WHERE c.warranty_id = %s AND d.file_path IS NOT NULL
             ''', (warranty_id,))
-            claim_document_paths = [row[0] for row in cur.fetchall()]
+            file_paths.extend(row[0] for row in cur.fetchall())
 
             # Delete the warranty from database
             cur.execute('DELETE FROM warranties WHERE id = %s', (warranty_id,))
-            deleted_rows = cur.rowcount
             conn.commit()
             
-            # Delete the invoice file if it exists
-            if invoice_path:
-                _delete_stored_file(cur, invoice_path)
-            
-            # Delete the manual file if it exists
-            if manual_path:
-                _delete_stored_file(cur, manual_path)
-            
-            # Delete the other_document file if it exists
-            if other_document_path:
-                _delete_stored_file(cur, other_document_path)
-            
-            # Delete the product photo file if it exists
-            if product_photo_path:
-                _delete_stored_file(cur, product_photo_path)
-
-            # Delete claim document files (rows already cascaded)
-            for claim_doc_path in claim_document_paths:
-                _delete_stored_file(cur, claim_doc_path)
+            if file_paths:
+                _delete_stored_files(cur, file_paths)
 
             return jsonify({"message": "Warranty deleted successfully"}), 200
             
@@ -1854,12 +1954,13 @@ def import_warranties():
         raw = (raw or '').strip()
         if not raw:
             return []
-        try:
-            parsed = json.loads(raw)
-            if isinstance(parsed, list):
-                return [str(x).strip() for x in parsed if str(x).strip()]
-        except (ValueError, TypeError):
-            pass
+        if raw[0] == '[':
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(x).strip() for x in parsed if str(x).strip()]
+            except (ValueError, TypeError):
+                pass
         return [x.strip() for x in raw.split(',') if x.strip()]
 
     try:
@@ -1895,14 +1996,37 @@ def import_warranties():
         conn.autocommit = False # Start transaction
 
         with conn.cursor() as cur:
-            # CSV-03: next suffix to try per (base name, purchase date).
-            # The duplicate search used to restart at (1) for every row,
-            # so a same-name import re-checked every earlier suffix for
-            # each row: O(n^2) database checks. Resuming where the last
-            # row left off makes it O(n); the loop still verifies each
-            # candidate against the database, so the renaming result is
-            # unchanged.
+            # Pre-fetch user currency preference ONCE instead of per CSV row
+            user_currency_code = 'USD'
+            try:
+                cur.execute(
+                    "SELECT currency_symbol FROM user_preferences WHERE user_id = %s",
+                    (user_id,),
+                )
+                currency_result = cur.fetchone()
+                if currency_result and currency_result[0]:
+                    user_symbol = currency_result[0]
+                    if user_symbol in symbol_to_currency_map:
+                        user_currency_code = symbol_to_currency_map[user_symbol]
+            except Exception as currency_err:
+                logger.error(f"[Import] Error getting user currency preference: {currency_err}, defaulting to USD")
+
+            # Pre-fetch all existing tags for this user ONCE (O(1) dict lookup per tag)
+            cur.execute("SELECT id, LOWER(name) FROM tags WHERE user_id = %s", (user_id,))
+            existing_tags = {name_lower: tag_id for tag_id, name_lower in cur.fetchall()}
+
+            # Pre-fetch all existing (product_name, purchase_date) pairs for this user ONCE
+            # Eliminates O(N) DB queries during duplicate detection / auto-suffixing.
+            cur.execute(
+                "SELECT product_name, purchase_date FROM warranties WHERE user_id = %s",
+                (user_id,),
+            )
+            taken_name_date_pairs = set(cur.fetchall())
+
+            # CSV-03: next suffix to try per (base name, purchase date)
             next_suffix = {}
+            new_tags_to_create = {}  # name_lower -> original_name (for valid rows only)
+            valid_rows = []  # List of dicts ready for batched DB insertion
 
             MAX_CSV_IMPORT_ROWS = 10000
             for row in csv_reader:
@@ -1913,43 +2037,38 @@ def import_warranties():
                         "error": f"CSV import exceeds maximum of {MAX_CSV_IMPORT_ROWS} rows."
                     }), 400
                 errors = []
-                processed_row = {}
 
                 try:
-                    # CSV-01: one savepoint per row. A database error in
-                    # a row (for example an over-long serial aborting the
-                    # transaction) used to poison the whole import: the
-                    # commit at the end rolled everything back while the
-                    # API still reported the rows imported before the
-                    # failure. Rolling back to the savepoint confines the
-                    # failure to its row, so success_count is accurate.
-                    cur.execute('SAVEPOINT csv_row')
-
                     # --- Data Extraction and Basic Validation ---
                     product_name = (row.get('ProductName') or '').strip()
                     purchase_date_str = (row.get('PurchaseDate') or '').strip()
                     is_lifetime_str = (row.get('IsLifetime') or 'false').strip().lower()
-                    
-                    # New duration fields
+
                     warranty_duration_years_str = (row.get('WarrantyDurationYears') or '0').strip()
                     warranty_duration_months_str = (row.get('WarrantyDurationMonths') or '0').strip()
                     warranty_duration_days_str = (row.get('WarrantyDurationDays') or '0').strip()
-                    
+
                     purchase_price_str = (row.get('PurchasePrice') or '').strip()
                     serial_numbers_str = (row.get('SerialNumber') or '').strip()
                     product_url = (row.get('ProductURL') or '').strip()
-                    tags_str = (row.get('Tags') or '').strip() # Get Tags string
-                    vendor = (row.get('Vendor') or '').strip() # Extract Vendor
-                    warranty_type = (row.get('WarrantyType') or '').strip() # Extract Warranty Type
+                    tags_str = (row.get('Tags') or '').strip()
+                    vendor = (row.get('Vendor') or '').strip()
+                    warranty_type = (row.get('WarrantyType') or '').strip()
                     expiration_date_str = (row.get('ExpirationDate') or '').strip()
-                    notes = (row.get('Notes') or '').strip() or None # Extract Notes
-                    model_number = (row.get('ModelNumber') or '').strip() or None # Extract Model Number
-                    currency_str = (row.get('Currency') or '').strip().upper() # Extract Currency
+                    notes = (row.get('Notes') or '').strip() or None
+                    model_number = (row.get('ModelNumber') or '').strip() or None
+                    currency_str = (row.get('Currency') or '').strip().upper()
 
                     if not product_name:
                         errors.append("ProductName is required.")
                     if len(product_name) > 255:
                         errors.append("ProductName must be 255 characters or less.")
+                    if len(vendor) > 255:
+                        errors.append("Vendor must be 255 characters or less.")
+                    if len(warranty_type) > 255:
+                        errors.append("WarrantyType must be 255 characters or less.")
+                    if model_number and len(model_number) > 255:
+                        errors.append("ModelNumber must be 255 characters or less.")
                     if not purchase_date_str:
                         errors.append("PurchaseDate is required.")
                     if product_url:
@@ -1958,12 +2077,12 @@ def import_warranties():
                         except ValueError as url_err:
                             errors.append(str(url_err))
 
-                    # --- Type/Format Validation --- 
+                    # --- Type/Format Validation ---
                     try:
                         purchase_date = parse_unambiguous_date(purchase_date_str)
                     except ValueError as e:
                         errors.append(f"Invalid PurchaseDate format. {e}")
-                        purchase_date = None # Set to None to prevent further errors
+                        purchase_date = None
 
                     is_lifetime = is_lifetime_str == 'true'
                     expiration_date = None
@@ -1990,7 +2109,7 @@ def import_warranties():
                                 errors.append("WarrantyDurationYears must be 999 or less.")
                         except ValueError:
                             errors.append("WarrantyDurationYears, WarrantyDurationMonths, WarrantyDurationDays must be valid numbers.")
-                    
+
                     purchase_price = None
                     if purchase_price_str:
                         try:
@@ -2002,8 +2121,6 @@ def import_warranties():
 
                     # Calculate expiration date if valid
                     if not errors and not is_lifetime and purchase_date:
-                        expiration_date_str = (row.get('ExpirationDate') or '').strip()
-                        # Check if duration is zero and an exact expiration date is provided
                         if (
                             warranty_duration_years == 0 and
                             warranty_duration_months == 0 and
@@ -2016,232 +2133,229 @@ def import_warranties():
                                     errors.append("ExpirationDate cannot be before PurchaseDate.")
                             except ValueError as e:
                                 errors.append(f"Invalid ExpirationDate format. {e}")
-                        # Existing duration calculation logic
                         elif (
                             warranty_duration_years > 0 or
                             warranty_duration_months > 0 or
                             warranty_duration_days > 0
                         ):
                             try:
-                                expiration_date = purchase_date + relativedelta(
-                                    years=warranty_duration_years,
-                                    months=warranty_duration_months,
-                                    days=warranty_duration_days
+                                expiration_date = _add_warranty_duration(
+                                    purchase_date,
+                                    warranty_duration_years,
+                                    warranty_duration_months,
+                                    warranty_duration_days,
                                 )
                             except Exception as calc_err:
                                 logger.error(f"[Import] Error calculating expiration date for row {row_number}: {calc_err}")
                                 errors.append("Failed to calculate expiration date from duration components.")
                                 expiration_date = None
-                        # If no duration and no exact date is provided for a non-lifetime warranty
                         else:
                             errors.append("Either duration (Years, Months, Days) or an ExpirationDate is required unless IsLifetime is TRUE.")
 
-                    # Split serial numbers (JSON list from new exports, comma-separated legacy)
+                    # Split & validate serial numbers
                     serial_numbers = _parse_list_field(serial_numbers_str)
+                    if serial_numbers:
+                        for sn in serial_numbers:
+                            if len(sn) > 255:
+                                errors.append("SerialNumber entries must be 255 characters or less.")
+                                break
 
-                    # --- Process Tags --- 
-                    tag_ids_to_link = []
+                    # Parse & validate tags (without DB roundtrips)
+                    row_tag_lowers = []
                     if tags_str:
                         tag_names = _parse_list_field(tags_str)
-                        if tag_names:
-                            # Find existing tag IDs (case-insensitive) for THIS USER
-                            placeholders = ', '.join(['%s'] * len(tag_names))
-                            # Include user_id in the lookup
-                            sql = f"SELECT id, LOWER(name) FROM tags WHERE LOWER(name) IN ({placeholders}) AND user_id = %s"
-                            cur.execute(sql, [name.lower() for name in tag_names] + [user_id]) # Add user_id
-                            existing_tags = {name_lower: tag_id for tag_id, name_lower in cur.fetchall()}
-                            
-                            processed_tag_ids = []
-                            tags_to_create = []
-                            
-                            for name in tag_names:
-                                name_lower = name.lower()
-                                if name_lower in existing_tags:
-                                    processed_tag_ids.append(existing_tags[name_lower])
-                                else:
-                                    # Avoid queuing the same new tag multiple times within the same row
-                                    if name_lower not in [t['name_lower'] for t in tags_to_create]:
-                                        tags_to_create.append({'name': name, 'name_lower': name_lower})
-                            
-                            # Create tags that don't exist for this user
-                            if tags_to_create:
-                                default_color = '#808080' # Default color for new tags
-                                for tag_data in tags_to_create:
-                                    cur.execute('SAVEPOINT csv_tag_insert')
-                                    try:
-                                        # Insert new tag with default color, preserving original case for name, AND user_id
-                                        cur.execute(
-                                            "INSERT INTO tags (name, color, user_id) VALUES (%s, %s, %s) RETURNING id",
-                                            (tag_data['name'], default_color, user_id) # Add user_id
-                                        )
-                                        new_tag_id = cur.fetchone()[0]
-                                        cur.execute('RELEASE SAVEPOINT csv_tag_insert')
-                                        processed_tag_ids.append(new_tag_id)
-                                        logger.info(f"Created new tag '{(tag_data['name'])}' with ID {new_tag_id} for user {user_id} during CSV import.")
-                                    except Exception as tag_insert_err:
-                                        # Roll back the failed sub-statement so the transaction
-                                        # stays usable before the fallback SELECT.
-                                        cur.execute('ROLLBACK TO SAVEPOINT csv_tag_insert')
-                                        cur.execute('RELEASE SAVEPOINT csv_tag_insert')
-                                        logger.error(f"Error creating tag '{(tag_data['name'])}' for user {user_id} during import: {tag_insert_err}")
-                                        # Attempt to fetch the ID again in case it was created by another process
-                                        cur.execute("SELECT id FROM tags WHERE LOWER(name) = %s AND user_id = %s", (tag_data['name_lower'], user_id))
-                                        existing_id_result = cur.fetchone()
-                                        if existing_id_result:
-                                            processed_tag_ids.append(existing_id_result[0])
-                                        else:
-                                             # Add error to the row if tag creation failed and wasn't found
-                                            errors.append(f"Failed to create or find tag: {(tag_data['name'])}")
-                                            
-                            # Consolidate tag IDs to link
-                            if processed_tag_ids:
-                                tag_ids_to_link = list(set(processed_tag_ids)) # Ensure unique IDs
+                        seen_row_tags = set()
+                        for name in tag_names:
+                            name_lower = name.lower()
+                            if name_lower in seen_row_tags:
+                                continue
+                            seen_row_tags.add(name_lower)
+                            if name_lower not in existing_tags and len(name) > 50:
+                                errors.append(f"Failed to create or find tag: {name}")
+                            else:
+                                row_tag_lowers.append((name_lower, name))
 
-                    # --- Check for Duplicates and auto-append suffix --- 
-                    if not errors and product_name and purchase_date:
-                        def is_name_taken(name_candidate):
-                            cur.execute(
-                                "SELECT 1 FROM warranties WHERE user_id = %s AND product_name = %s AND purchase_date = %s LIMIT 1",
-                                (user_id, name_candidate, purchase_date)
-                            )
-                            return cur.fetchone() is not None or (name_candidate, purchase_date) in used_name_date_pairs
-
-                        if is_name_taken(product_name):
-                            base_name = product_name
-                            suffix_index = next_suffix.get(
-                                (base_name, purchase_date), 1)
-                            while True:
-                                candidate_name = f"{base_name} ({suffix_index})"
-                                if not is_name_taken(candidate_name):
-                                    logger.info(f"[Import] Duplicate detected for row {row_number}. Renaming '{base_name}' to '{candidate_name}' for purchase date {purchase_date}.")
-                                    product_name = candidate_name
-                                    next_suffix[(base_name, purchase_date)] = (
-                                        suffix_index + 1)
-                                    break
-                                suffix_index += 1
-                    
-                    # --- If errors, roll back any row-scoped work (e.g. tags) and skip row ---
                     if errors:
-                        cur.execute('ROLLBACK TO SAVEPOINT csv_row')
-                        cur.execute('RELEASE SAVEPOINT csv_row')
                         failed_rows.append({"row": row_number, "errors": errors})
                         continue
 
-                    # --- Get user's preferred currency code ---
-                    user_currency_code = 'USD'  # Default fallback
-                    try:
-                        # Get user's preferred currency symbol from their preferences
-                        cur.execute("""
-                            SELECT currency_symbol FROM user_preferences 
-                            WHERE user_id = %s
-                        """, (user_id,))
-                        currency_result = cur.fetchone()
-                        
-                        if currency_result and currency_result[0]:
-                            user_symbol = currency_result[0]
-                            # Map common currency symbols to currency codes (same as frontend logic)
-                            symbol_to_currency_map = {
-                                '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY',
-                                '₹': 'INR', '₩': 'KRW', 'CHF': 'CHF', 'C$': 'CAD',
-                                'A$': 'AUD', 'kr': 'SEK', 'zł': 'PLN', 'Kč': 'CZK',
-                                'Ft': 'HUF', '₽': 'RUB', 'R$': 'BRL', '₦': 'NGN',
-                                '₪': 'ILS', '₺': 'TRY', '₨': 'PKR', '৳': 'BDT',
-                                '฿': 'THB', '₫': 'VND', 'RM': 'MYR', 'S$': 'SGD',
-                                'Rp': 'IDR', '₱': 'PHP', 'NT$': 'TWD', 'HK$': 'HKD',
-                                '₮': 'MNT', '₸': 'KZT', '₼': 'AZN', '₾': 'GEL',
-                                '₴': 'UAH', 'NZ$': 'NZD', 'лв': 'BGN', 'lei': 'RON',
-                                'kn': 'HRK', 'S/': 'PEN', 'Bs': 'VES', 'R': 'ZAR',
-                                'KSh': 'KES', '₵': 'GHS', 'DH': 'MAD', 'DT': 'TND',
-                                'AED': 'AED', 'SR': 'SAR', 'QR': 'QAR', 'KD': 'KWD',
-                                'BD': 'BHD', 'OR': 'OMR', 'JD': 'JOD', 'LL': 'LBP',
-                                '﷼': 'IRR', 'Nu': 'BTN', '₭': 'LAK', '៛': 'KHR',
-                                'MOP': 'MOP', 'soʻm': 'UZS', 'SM': 'TJS', 'с': 'KGS',
-                                'T': 'TMT', '؋': 'AFN', '֏': 'AMD', 'Br': 'BYN',
-                                'дин': 'RSD', 'ден': 'MKD', 'KM': 'BAM', 'FJ$': 'FJD',
-                                'SI$': 'SBD', 'T$': 'TOP', 'VT': 'VUV', 'WS$': 'WST',
-                                '₣': 'XPF'
-                            }
-                            
-                            if user_symbol in symbol_to_currency_map:
-                                user_currency_code = symbol_to_currency_map[user_symbol]
-                                logger.info(f"[Import] Using user's preferred currency: {user_symbol} -> {user_currency_code} for user {user_id}")
-                            else:
-                                logger.info(f"[Import] Unknown currency symbol '{user_symbol}' for user {user_id}, defaulting to USD")
-                        else:
-                            logger.info(f"[Import] No currency preference found for user {user_id}, defaulting to USD")
-                    except Exception as currency_err:
-                        logger.error(f"[Import] Error getting user currency preference: {currency_err}, defaulting to USD")
+                    # --- Check for Duplicates and auto-append suffix in O(1) memory ---
+                    if (product_name, purchase_date) in taken_name_date_pairs:
+                        base_name = product_name
+                        suffix_index = next_suffix.get((base_name, purchase_date), 1)
+                        while True:
+                            candidate_name = f"{base_name} ({suffix_index})"
+                            if (candidate_name, purchase_date) not in taken_name_date_pairs:
+                                product_name = candidate_name
+                                next_suffix[(base_name, purchase_date)] = suffix_index + 1
+                                break
+                            suffix_index += 1
 
-                    # --- Resolve row currency: explicit Currency column wins when valid ---
+                    if len(product_name) > 255:
+                        failed_rows.append({"row": row_number, "errors": ["ProductName must be 255 characters or less."]})
+                        continue
+
+                    taken_name_date_pairs.add((product_name, purchase_date))
+
+                    # Queue any missing tags for bulk creation
+                    tag_keys_for_row = []
+                    for name_lower, orig_name in row_tag_lowers:
+                        tag_keys_for_row.append(name_lower)
+                        if name_lower not in existing_tags and name_lower not in new_tags_to_create:
+                            new_tags_to_create[name_lower] = orig_name
+
+                    # Resolve row currency
                     row_currency = user_currency_code
                     if currency_str:
-                        # Validate against the CHECK constraint's code list
-                        if currency_str in (
-                            'USD','EUR','GBP','JPY','CNY','INR','KRW','CHF','CAD','AUD',
-                            'SEK','NOK','DKK','PLN','CZK','HUF','BGN','RON','HRK','RUB',
-                            'BRL','MXN','ARS','CLP','COP','PEN','VES','ZAR','EGP','NGN',
-                            'KES','GHS','MAD','TND','AED','SAR','QAR','KWD','BHD','OMR',
-                            'JOD','LBP','ILS','TRY','IRR','PKR','BDT','LKR','NPR','BTN',
-                            'MMK','THB','VND','LAK','KHR','MYR','SGD','IDR','PHP','TWD',
-                            'HKD','MOP','KPW','MNT','KZT','UZS','KGS','TMT','AFN','AMD',
-                            'AZN','GEL','MDL','UAH','BYN','RSD','MKD','ALL','BAM','ISK',
-                            'FJD','PGK','SBD','TOP','VUV','WST','XPF','NZD'
-                        ):
+                        if currency_str in _VALID_CURRENCIES:
                             row_currency = currency_str
                         else:
                             logger.warning(f"[Import] Row {row_number}: unknown currency '{currency_str}', using {user_currency_code}")
 
-                    # --- Insert into Database --- 
-                    cur.execute("""
-                        INSERT INTO warranties (
-                            product_name, purchase_date, expiration_date, 
+                    valid_rows.append({
+                        "row_number": row_number,
+                        "warranty_tuple": (
+                            product_name, purchase_date, expiration_date,
                             product_url, purchase_price, user_id, is_lifetime, vendor, warranty_type,
-                            warranty_duration_years, warranty_duration_months, warranty_duration_days, currency,
-                            notes, model_number
-                        )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        RETURNING id
-                    """, (
-                        product_name, purchase_date, expiration_date,
-                        product_url, purchase_price, user_id, is_lifetime, vendor, warranty_type,
-                        warranty_duration_years, warranty_duration_months, warranty_duration_days, row_currency,
-                        notes, model_number
-                    ))
-                    warranty_id = cur.fetchone()[0]
-
-                    # Insert serial numbers
-                    if serial_numbers:
-                        for serial_number in serial_numbers:
-                            cur.execute("""
-                                INSERT INTO serial_numbers (warranty_id, serial_number)
-                                VALUES (%s, %s)
-                            """, (warranty_id, serial_number))
-                    
-                    # Link tags
-                    if tag_ids_to_link:
-                        for tag_id in tag_ids_to_link:
-                             cur.execute("""
-                                INSERT INTO warranty_tags (warranty_id, tag_id)
-                                VALUES (%s, %s)
-                                ON CONFLICT (warranty_id, tag_id) DO NOTHING -- Avoid errors if somehow duplicated
-                            """, (warranty_id, tag_id))
-
-                    # Track the used name+date pair to avoid collisions within the same CSV import
-                    used_name_date_pairs.add((product_name, purchase_date))
-
-                    imported_count += 1
-                    cur.execute('RELEASE SAVEPOINT csv_row')
-
+                            warranty_duration_years, warranty_duration_months, warranty_duration_days, row_currency,
+                            notes, model_number,
+                        ),
+                        "serial_numbers": serial_numbers,
+                        "tag_keys": tag_keys_for_row,
+                    })
                 except Exception as e:
                     logger.error(f"Error processing CSV row {row_number}: {e}")
                     failed_rows.append({"row": row_number, "errors": ["Internal processing error while importing row"]})
-                    # Roll the failed row back to its savepoint so the
-                    # transaction stays usable for the remaining rows.
-                    try:
-                        cur.execute('ROLLBACK TO SAVEPOINT csv_row')
-                        cur.execute('RELEASE SAVEPOINT csv_row')
-                    except Exception as savepoint_err:
-                        logger.error(f"Error rolling back CSV row {row_number} to savepoint: {savepoint_err}")
+
+            # --- Bulk-create missing tags in 1 query (with safe fallback) ---
+            if new_tags_to_create:
+                default_color = '#808080'
+                tag_tuples = [(orig_name, default_color, user_id) for orig_name in new_tags_to_create.values()]
+                cur.execute('SAVEPOINT csv_bulk_tags')
+                try:
+                    created = execute_values(
+                        cur,
+                        "INSERT INTO tags (name, color, user_id) VALUES %s RETURNING id, LOWER(name)",
+                        tag_tuples,
+                        fetch=True,
+                    )
+                    for new_tag_id, name_lower in created:
+                        existing_tags[name_lower] = new_tag_id
+                    cur.execute('RELEASE SAVEPOINT csv_bulk_tags')
+                except Exception:
+                    cur.execute('ROLLBACK TO SAVEPOINT csv_bulk_tags')
+                    cur.execute('RELEASE SAVEPOINT csv_bulk_tags')
+                    for name_lower, orig_name in new_tags_to_create.items():
+                        cur.execute('SAVEPOINT csv_tag_insert')
+                        try:
+                            cur.execute(
+                                "INSERT INTO tags (name, color, user_id) VALUES (%s, %s, %s) RETURNING id",
+                                (orig_name, default_color, user_id),
+                            )
+                            existing_tags[name_lower] = cur.fetchone()[0]
+                            cur.execute('RELEASE SAVEPOINT csv_tag_insert')
+                        except Exception as tag_err:
+                            cur.execute('ROLLBACK TO SAVEPOINT csv_tag_insert')
+                            cur.execute('RELEASE SAVEPOINT csv_tag_insert')
+                            logger.error(f"Error creating tag '{orig_name}' for user {user_id} during import: {tag_err}")
+                            cur.execute("SELECT id FROM tags WHERE LOWER(name) = %s AND user_id = %s", (name_lower, user_id))
+                            existing_id_result = cur.fetchone()
+                            if existing_id_result:
+                                existing_tags[name_lower] = existing_id_result[0]
+
+            # --- Bulk-insert valid warranties, serial numbers, and tag links in chunks ---
+            INSERT_WARRANTY_BULK_SQL = """
+                INSERT INTO warranties (
+                    product_name, purchase_date, expiration_date,
+                    product_url, purchase_price, user_id, is_lifetime, vendor, warranty_type,
+                    warranty_duration_years, warranty_duration_months, warranty_duration_days, currency,
+                    notes, model_number
+                )
+                VALUES %s
+                RETURNING id
+            """
+            INSERT_WARRANTY_SINGLE_SQL = """
+                INSERT INTO warranties (
+                    product_name, purchase_date, expiration_date,
+                    product_url, purchase_price, user_id, is_lifetime, vendor, warranty_type,
+                    warranty_duration_years, warranty_duration_months, warranty_duration_days, currency,
+                    notes, model_number
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+            """
+            CHUNK_SIZE = 1000
+            for start in range(0, len(valid_rows), CHUNK_SIZE):
+                chunk = valid_rows[start:start + CHUNK_SIZE]
+                cur.execute('SAVEPOINT csv_chunk')
+                try:
+                    returned_ids = execute_values(
+                        cur,
+                        INSERT_WARRANTY_BULK_SQL,
+                        [item["warranty_tuple"] for item in chunk],
+                        page_size=CHUNK_SIZE,
+                        fetch=True,
+                    )
+                    serial_tuples = []
+                    tag_link_tuples = []
+                    for item, (wid,) in zip(chunk, returned_ids):
+                        for sn in item["serial_numbers"]:
+                            serial_tuples.append((wid, sn))
+                        for tkey in item["tag_keys"]:
+                            tid = existing_tags.get(tkey)
+                            if tid is not None:
+                                tag_link_tuples.append((wid, tid))
+
+                    if serial_tuples:
+                        execute_values(
+                            cur,
+                            "INSERT INTO serial_numbers (warranty_id, serial_number) VALUES %s",
+                            serial_tuples,
+                            page_size=1000,
+                        )
+                    if tag_link_tuples:
+                        execute_values(
+                            cur,
+                            "INSERT INTO warranty_tags (warranty_id, tag_id) VALUES %s ON CONFLICT (warranty_id, tag_id) DO NOTHING",
+                            tag_link_tuples,
+                            page_size=1000,
+                        )
+                    cur.execute('RELEASE SAVEPOINT csv_chunk')
+                    imported_count += len(chunk)
+                except Exception as chunk_err:
+                    # Fallback to row-level savepoints for this chunk so any unexpected
+                    # DB constraint error stays isolated to the offending row (CSV-01).
+                    logger.warning(f"[Import] Chunk bulk insert failed ({chunk_err}); falling back to row-level savepoints")
+                    cur.execute('ROLLBACK TO SAVEPOINT csv_chunk')
+                    cur.execute('RELEASE SAVEPOINT csv_chunk')
+                    for item in chunk:
+                        cur.execute('SAVEPOINT csv_row')
+                        try:
+                            cur.execute(INSERT_WARRANTY_SINGLE_SQL, item["warranty_tuple"])
+                            wid = cur.fetchone()[0]
+                            if item["serial_numbers"]:
+                                execute_values(
+                                    cur,
+                                    "INSERT INTO serial_numbers (warranty_id, serial_number) VALUES %s",
+                                    [(wid, sn) for sn in item["serial_numbers"]],
+                                )
+                            tids = [existing_tags[k] for k in item["tag_keys"] if k in existing_tags]
+                            if tids:
+                                execute_values(
+                                    cur,
+                                    "INSERT INTO warranty_tags (warranty_id, tag_id) VALUES %s ON CONFLICT (warranty_id, tag_id) DO NOTHING",
+                                    [(wid, tid) for tid in tids],
+                                )
+                            cur.execute('RELEASE SAVEPOINT csv_row')
+                            imported_count += 1
+                        except Exception as row_err:
+                            logger.error(f"Error processing CSV row {item['row_number']}: {row_err}")
+                            failed_rows.append({"row": item["row_number"], "errors": ["Internal processing error while importing row"]})
+                            try:
+                                cur.execute('ROLLBACK TO SAVEPOINT csv_row')
+                                cur.execute('RELEASE SAVEPOINT csv_row')
+                            except Exception as savepoint_err:
+                                logger.error(f"Error rolling back CSV row {item['row_number']} to savepoint: {savepoint_err}")
 
             # --- Transaction Commit/Rollback --- 
             if imported_count > 0 and failed_rows:
@@ -2301,6 +2415,7 @@ def get_all_warranties():
     conn = None
     try:
         conn = get_db_connection()
+        conn.autocommit = True
         with conn.cursor() as cur:
             # Get all warranties from all users with user information (exclude archived by default)
             cur.execute('''
@@ -2314,7 +2429,7 @@ def get_all_warranties():
                 FROM warranties w
                 JOIN users u ON w.user_id = u.id
                 WHERE w.archived_at IS NULL
-                ORDER BY u.username, CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
+                ORDER BY u.username, w.is_lifetime ASC, w.expiration_date NULLS LAST, w.product_name
             ''')
 
             warranties = cur.fetchall()
@@ -2345,22 +2460,18 @@ def get_global_warranties():
         user_is_admin = request.user.get('is_admin', False)
         include_archived = request.args.get('include_archived', '').lower() == 'true'
 
+        settings = get_site_settings(
+            ['global_view_enabled', 'global_view_admin_only'],
+            {'global_view_enabled': 'true', 'global_view_admin_only': 'false'},
+        )
+        if settings.get('global_view_enabled', 'true').lower() != 'true':
+            return jsonify({"error": "Global view is disabled by administrator"}), 403
+        if settings.get('global_view_admin_only', 'false').lower() == 'true' and not user_is_admin:
+            return jsonify({"error": "Global view is restricted to administrators only"}), 403
+
         conn = get_db_connection()
+        conn.autocommit = True
         with conn.cursor() as cur:
-            # Get both global view settings
-            cur.execute("SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')")
-            settings = {row[0]: row[1] for row in cur.fetchall()}
-
-            # Check if global view is enabled at all
-            global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
-            if not global_view_enabled:
-                return jsonify({"error": "Global view is disabled by administrator"}), 403
-
-            # Check if global view is restricted to admins only
-            admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
-            if admin_only and not user_is_admin:
-                return jsonify({"error": "Global view is restricted to administrators only"}), 403
-
             if include_archived:
                 cur.execute('''
                     SELECT
@@ -2373,7 +2484,7 @@ def get_global_warranties():
                         u.username, u.email, u.first_name, u.last_name
                     FROM warranties w
                     JOIN users u ON w.user_id = u.id
-                    ORDER BY CASE WHEN w.archived_at IS NOT NULL THEN 1 ELSE 0 END, u.username, CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
+                    ORDER BY (w.archived_at IS NOT NULL) ASC, u.username, w.is_lifetime ASC, w.expiration_date NULLS LAST, w.product_name
                 ''')
             else:
                 cur.execute('''
@@ -2387,7 +2498,7 @@ def get_global_warranties():
                     FROM warranties w
                     JOIN users u ON w.user_id = u.id
                     WHERE w.archived_at IS NULL
-                    ORDER BY u.username, CASE WHEN w.is_lifetime THEN 1 ELSE 0 END, w.expiration_date NULLS LAST, w.product_name
+                    ORDER BY u.username, w.is_lifetime ASC, w.expiration_date NULLS LAST, w.product_name
                 ''')
 
             warranties = cur.fetchall()
@@ -2421,22 +2532,18 @@ def get_global_warranties_archived():
         user_id = request.user['id']
         user_is_admin = request.user.get('is_admin', False)
 
+        settings = get_site_settings(
+            ['global_view_enabled', 'global_view_admin_only'],
+            {'global_view_enabled': 'true', 'global_view_admin_only': 'false'},
+        )
+        if settings.get('global_view_enabled', 'true').lower() != 'true':
+            return jsonify({"error": "Global view is disabled by administrator"}), 403
+        if settings.get('global_view_admin_only', 'false').lower() == 'true' and not user_is_admin:
+            return jsonify({"error": "Global view is restricted to administrators only"}), 403
+
         conn = get_db_connection()
+        conn.autocommit = True
         with conn.cursor() as cur:
-            # Get both global view settings
-            cur.execute("SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')")
-            settings = {row[0]: row[1] for row in cur.fetchall()}
-
-            # Check if global view is enabled at all
-            global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
-            if not global_view_enabled:
-                return jsonify({"error": "Global view is disabled by administrator"}), 403
-
-            # Check if global view is restricted to admins only
-            admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
-            if admin_only and not user_is_admin:
-                return jsonify({"error": "Global view is restricted to administrators only"}), 403
-
             cur.execute('''
                 SELECT
                     w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path,
@@ -2476,7 +2583,13 @@ def get_global_warranties_archived():
 @token_required
 def get_currencies():
     """Get list of available currencies with their symbols"""
+    global _CURRENCIES_JSON_CACHE
     try:
+        if _CURRENCIES_JSON_CACHE is not None:
+            resp = Response(_CURRENCIES_JSON_CACHE, mimetype='application/json')
+            resp.headers['Cache-Control'] = 'private, max-age=3600'
+            return resp
+
         currencies = [
             {'code': 'USD', 'name': 'US Dollar', 'symbol': '$'},
             {'code': 'EUR', 'name': 'Euro', 'symbol': '€'},
@@ -2568,8 +2681,10 @@ def get_currencies():
             {'code': 'XPF', 'name': 'CFP Franc', 'symbol': '₣'},
             {'code': 'NZD', 'name': 'New Zealand Dollar', 'symbol': 'NZ$'}
         ]
-        
-        return jsonify(currencies)
+        _CURRENCIES_JSON_CACHE = json.dumps(currencies, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        resp = Response(_CURRENCIES_JSON_CACHE, mimetype='application/json')
+        resp.headers['Cache-Control'] = 'private, max-age=3600'
+        return resp
         
     except Exception as e:
         logger.error(f"Error getting currencies: {e}")
@@ -2785,7 +2900,13 @@ def get_warranty_expiry_history(warranty_id):
 @token_required
 def get_timezones():
     """Get list of available timezones grouped by region"""
+    global _TIMEZONES_JSON_CACHE
     try:
+        if _TIMEZONES_JSON_CACHE is not None:
+            resp = Response(_TIMEZONES_JSON_CACHE, mimetype='application/json')
+            resp.headers['Cache-Control'] = 'private, max-age=3600'
+            return resp, 200
+
         # Get all timezones and group them by region
         all_timezones = available_timezones()
         grouped_timezones = {}
@@ -2825,8 +2946,11 @@ def get_timezones():
                 'region': region,
                 'timezones': timezones
             })
-        
-        return jsonify(timezone_groups_array), 200
+
+        _TIMEZONES_JSON_CACHE = json.dumps(timezone_groups_array, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        resp = Response(_TIMEZONES_JSON_CACHE, mimetype='application/json')
+        resp.headers['Cache-Control'] = 'private, max-age=3600'
+        return resp, 200
         
     except Exception as e:
         logger.error(f"Error getting timezones: {e}")
@@ -2860,7 +2984,13 @@ def get_timezones():
 @warranties_bp.route('/locales', methods=['GET'])
 def get_locales():
     """Get list of supported locales/languages"""
+    global _LOCALES_JSON_CACHE
     try:
+        if _LOCALES_JSON_CACHE is not None:
+            resp = Response(_LOCALES_JSON_CACHE, mimetype='application/json')
+            resp.headers['Cache-Control'] = 'public, max-age=3600'
+            return resp, 200
+
         # Import the supported languages from localization
         try:
             from .localization import SUPPORTED_LANGUAGES
@@ -2898,8 +3028,11 @@ def get_locales():
                 'name': language_names.get(lang_code, lang_code),
                 'native_name': language_names.get(lang_code, lang_code)
             })
-        
-        return jsonify(locales), 200
+
+        _LOCALES_JSON_CACHE = json.dumps(locales, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        resp = Response(_LOCALES_JSON_CACHE, mimetype='application/json')
+        resp.headers['Cache-Control'] = 'public, max-age=3600'
+        return resp, 200
         
     except ImportError:
         # Fallback if localization module is not available
@@ -3482,8 +3615,8 @@ def delete_claim(warranty_id, claim_id):
 
         conn.commit()
 
-        for doc_file in document_files:
-            _delete_stored_file(cur, doc_file)
+        if document_files:
+            _delete_stored_files(cur, document_files)
         
         logger.info(f"Deleted claim {claim_id} for warranty {warranty_id} by user {user_id}")
         return jsonify({'message': 'Claim deleted successfully'}), 200

@@ -637,7 +637,37 @@
         }
     }
     
+    let warrantyById = new Map();
+    const statusNameCollator = typeof Intl !== 'undefined' && Intl.Collator
+        ? new Intl.Collator(undefined, { sensitivity: 'base' })
+        : null;
+    const STATUS_ROW_CHUNK_SIZE = 80;
+    let statusRenderSessionId = 0;
+    let statusSentinelObserver = null;
+
+    function _parseStatusDateMidnightMs(dateStr) {
+        if (!dateStr) return NaN;
+        const d = new Date(dateStr);
+        if (isNaN(d.getTime())) return NaN;
+        d.setHours(0, 0, 0, 0);
+        return d.getTime();
+    }
+
+    function _parseStatusDateRawMs(dateStr) {
+        if (!dateStr) return 0;
+        const t = Date.parse(dateStr);
+        return Number.isNaN(t) ? 0 : t;
+    }
+
+    function _formatStatusDateCached(dateStr) {
+        if (!dateStr) return null;
+        const d = new Date(dateStr);
+        if (isNaN(d.getTime())) return null;
+        return formatDateYYYYMMDD(d);
+    }
+
     function updateRecentExpirations(recentWarrantiesData) {
+        warrantyById = new Map();
         if (!Array.isArray(recentWarrantiesData)) {
             console.error('Recent warranties data is not an array (status.js IIFE):', recentWarrantiesData);
             allWarranties = [];
@@ -671,36 +701,62 @@
                 user_display_name: warranty.user_display_name,
                 username: warranty.username,
                 first_name: warranty.first_name,
-                last_name: warranty.last_name
+                last_name: warranty.last_name,
+                // Precomputed search/sort/render helpers
+                _productLower: String(warranty.product_name || warranty.name || 'Unknown Product').toLowerCase(),
+                _modelLower: String(warranty.model_number || '').toLowerCase(),
+                _purchaseTs: _parseStatusDateRawMs(warranty.purchase_date),
+                _expTs: _parseStatusDateRawMs(warranty.expiration_date),
+                _expMidnightTs: _parseStatusDateMidnightMs(warranty.expiration_date),
+                _purchaseDateFmt: _formatStatusDateCached(warranty.purchase_date),
+                _expDateFmt: _formatStatusDateCached(warranty.expiration_date)
             }));
+            for (let i = 0; i < allWarranties.length; i++) {
+                warrantyById.set(String(allWarranties[i].id), allWarranties[i]);
+            }
         }
         filterAndSortWarranties(); // This will render the table
     }
 
-    function getWarrantyStatusInfo(warranty) {
-        const todayForStatus = new Date(); todayForStatus.setHours(0,0,0,0);
+    function getWarrantyStatusInfo(warranty, todayMs = null, labels = null) {
+        let todayTime = todayMs;
+        if (todayTime === null) {
+            const todayForStatus = new Date();
+            todayForStatus.setHours(0, 0, 0, 0);
+            todayTime = todayForStatus.getTime();
+        }
         // Archived takes precedence: show as Archived regardless of expiration
         if (warranty.is_archived) {
-            return { text: i18next.t('warranties.archived', 'Archived'), className: 'status-archived' };
+            return { text: labels ? labels.archived : i18next.t('warranties.archived', 'Archived'), className: 'status-archived' };
         }
         // Void (issue #250) takes precedence over the date-derived status
         if (warranty.is_voided) {
-            return { text: i18next.t('warranties.void', 'Void'), className: 'status-void' };
+            return { text: labels ? labels.void : i18next.t('warranties.void', 'Void'), className: 'status-void' };
         }
         if (warranty.is_lifetime) {
-            return { text: i18next.t('warranties.lifetime'), className: 'status-lifetime' };
+            return { text: labels ? labels.lifetime : i18next.t('warranties.lifetime'), className: 'status-lifetime' };
         }
-        const expirationDate = new Date(warranty.expiration_date);
-        expirationDate.setHours(0,0,0,0);
-        if (expirationDate < todayForStatus) {
-            return { text: i18next.t('warranties.expired'), className: 'status-expired' };
+        const expTime = typeof warranty._expMidnightTs === 'number'
+            ? warranty._expMidnightTs
+            : _parseStatusDateMidnightMs(warranty.expiration_date);
+        if (expTime < todayTime) {
+            return { text: labels ? labels.expired : i18next.t('warranties.expired'), className: 'status-expired' };
         }
-        const timeDiff = expirationDate - todayForStatus;
-        const daysDiff = Math.ceil(timeDiff / (1000 * 60 * 60 * 24));
+        const daysDiff = Math.ceil((expTime - todayTime) / 86400000);
         if (daysDiff <= EXPIRING_SOON_DAYS) {
-            return { text: i18next.t('warranties.expiring_soon'), className: 'status-expiring' };
+            return { text: labels ? labels.expiringSoon : i18next.t('warranties.expiring_soon'), className: 'status-expiring' };
         }
-        return { text: i18next.t('warranties.active'), className: 'status-active' };
+        return { text: labels ? labels.active : i18next.t('warranties.active'), className: 'status-active' };
+    }
+
+    function _getFastStatusPriority(w, todayTime) {
+        if (w.is_archived) return -1;
+        if (w.is_lifetime) return 0;
+        const expTime = typeof w._expMidnightTs === 'number' ? w._expMidnightTs : _parseStatusDateMidnightMs(w.expiration_date);
+        if (Number.isNaN(expTime)) return 4;
+        if (expTime < todayTime) return 3;
+        const daysDiff = Math.ceil((expTime - todayTime) / 86400000);
+        return daysDiff <= EXPIRING_SOON_DAYS ? 2 : 1;
     }
 
     // Returns the filtered + sorted warranty list currently shown in the table (no DOM writes)
@@ -711,90 +767,177 @@
         if (!allWarranties || allWarranties.length === 0) return [];
 
         const today = new Date();
-        today.setHours(0,0,0,0); // Normalize today to start of day for consistent comparisons
+        today.setHours(0, 0, 0, 0); // Normalize today to start of day for consistent comparisons
+        const todayTime = today.getTime();
 
-        let displayWarranties = allWarranties.filter(w => {
-            const productName = (w.product_name || '').toLowerCase();
-            const modelNumber = (w.model_number || '').toLowerCase();
-            if (currentSearchTerm && !(productName.includes(currentSearchTerm) || modelNumber.includes(currentSearchTerm))) return false;
-            
+        const displayWarranties = [];
+        for (let i = 0; i < allWarranties.length; i++) {
+            const w = allWarranties[i];
+            if (currentSearchTerm) {
+                const prod = w._productLower !== undefined ? w._productLower : String(w.product_name || '').toLowerCase();
+                const model = w._modelLower !== undefined ? w._modelLower : String(w.model_number || '').toLowerCase();
+                if (!prod.includes(currentSearchTerm) && !model.includes(currentSearchTerm)) continue;
+            }
+
             // Explicit archived filter
             if (currentStatusValue === 'archived') {
-                return !!w.is_archived;
+                if (w.is_archived) displayWarranties.push(w);
+                continue;
             }
 
             // Exclude archived from other filters
             if (w.is_archived) {
-                return currentStatusValue === 'all';
+                if (currentStatusValue === 'all') displayWarranties.push(w);
+                continue;
             }
 
             // Explicit void filter (issue #250)
             if (currentStatusValue === 'void') {
-                return !!w.is_voided;
+                if (w.is_voided) displayWarranties.push(w);
+                continue;
             }
 
             // Exclude voided from the other specific filters
             if (w.is_voided) {
-                return currentStatusValue === 'all';
+                if (currentStatusValue === 'all') displayWarranties.push(w);
+                continue;
             }
 
             if (w.is_lifetime) {
-                if (currentStatusValue === 'expired' || currentStatusValue === 'expiring') return false;
-                return true; // Included in 'all' and 'active'
+                if (currentStatusValue !== 'expired' && currentStatusValue !== 'expiring') {
+                    displayWarranties.push(w);
+                }
+                continue;
             }
 
-            if (!w.expiration_date) return false; // Non-lifetime must have an expiration date
-            const expirationDate = new Date(w.expiration_date);
-            expirationDate.setHours(0,0,0,0); // Normalize for comparison
+            if (!w.expiration_date) continue; // Non-lifetime must have an expiration date
+            const expTime = typeof w._expMidnightTs === 'number' ? w._expMidnightTs : _parseStatusDateMidnightMs(w.expiration_date);
 
-            if (currentStatusValue === 'all') return true;
-            if (currentStatusValue === 'expired') return expirationDate < today;
-            
-            const timeDiff = expirationDate - today;
-            const daysDiff = Math.ceil(timeDiff / (1000 * 60 * 60 * 24));
-
-            if (currentStatusValue === 'expiring') return expirationDate >= today && daysDiff <= EXPIRING_SOON_DAYS;
-            if (currentStatusValue === 'active') return expirationDate >= today && daysDiff > EXPIRING_SOON_DAYS;
-            
-            return true; // Should ideally not be reached if statusValue is one of the handled ones
-        });
-
-        displayWarranties.sort((a, b) => { 
-            let valA, valB;
-            const aIsLifetime = a.is_lifetime;
-            const bIsLifetime = b.is_lifetime;
-
-            // Prioritize lifetime sort or handle them based on specific column
-            if (currentSort.column === 'status') {
-                 valA = getStatusPriority(a.expiration_date, today, aIsLifetime, !!a.is_archived);
-                 valB = getStatusPriority(b.expiration_date, today, bIsLifetime, !!b.is_archived);
+            if (currentStatusValue === 'all') {
+                displayWarranties.push(w);
+            } else if (currentStatusValue === 'expired') {
+                if (expTime < todayTime) displayWarranties.push(w);
             } else {
-                if (aIsLifetime && !bIsLifetime) return -1; 
-                if (!aIsLifetime && bIsLifetime) return 1;
-                if (aIsLifetime && bIsLifetime) {
-                     valA = (a.product_name || '').toLowerCase();
-                     valB = (b.product_name || '').toLowerCase();
+                const daysDiff = Math.ceil((expTime - todayTime) / 86400000);
+                if (currentStatusValue === 'expiring') {
+                    if (expTime >= todayTime && daysDiff <= EXPIRING_SOON_DAYS) displayWarranties.push(w);
+                } else if (currentStatusValue === 'active') {
+                    if (expTime >= todayTime && daysDiff > EXPIRING_SOON_DAYS) displayWarranties.push(w);
                 } else {
-                    switch (currentSort.column) {
-                        case 'product': valA = (a.product_name || '').toLowerCase(); valB = (b.product_name || '').toLowerCase(); break;
-                        case 'purchase': valA = new Date(a.purchase_date || 0); valB = new Date(b.purchase_date || 0); break;
-                        default: valA = new Date(a.expiration_date || 0); valB = new Date(b.expiration_date || 0); // Default is expiration
-                    }
+                    displayWarranties.push(w);
                 }
             }
-            if (valA instanceof Date && valB instanceof Date) return currentSort.direction === 'asc' ? valA.getTime() - valB.getTime() : valB.getTime() - valA.getTime();
-            if (typeof valA === 'number' && typeof valB === 'number') return currentSort.direction === 'asc' ? valA - valB : valB - valA;
-            if (typeof valA === 'string' && typeof valB === 'string') return currentSort.direction === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
-            return 0;
+        }
+
+        const sortCol = currentSort.column;
+        const dir = currentSort.direction === 'asc' ? 1 : -1;
+        if (sortCol === 'status') {
+            for (let i = 0; i < displayWarranties.length; i++) {
+                displayWarranties[i]._sortPriority = _getFastStatusPriority(displayWarranties[i], todayTime);
+            }
+        }
+
+        const compareStr = statusNameCollator
+            ? (a, b) => statusNameCollator.compare(a, b)
+            : (a, b) => a.localeCompare(b);
+
+        displayWarranties.sort((a, b) => {
+            if (sortCol === 'status') {
+                return (a._sortPriority - b._sortPriority) * dir;
+            }
+            const aIsLifetime = a.is_lifetime;
+            const bIsLifetime = b.is_lifetime;
+            if (aIsLifetime && !bIsLifetime) return -1;
+            if (!aIsLifetime && bIsLifetime) return 1;
+            if (aIsLifetime && bIsLifetime) {
+                return compareStr(a._productLower || '', b._productLower || '') * dir;
+            }
+            if (sortCol === 'product') {
+                return compareStr(a._productLower || '', b._productLower || '') * dir;
+            }
+            if (sortCol === 'purchase') {
+                return ((a._purchaseTs || 0) - (b._purchaseTs || 0)) * dir;
+            }
+            return ((a._expTs || 0) - (b._expTs || 0)) * dir;
         });
 
         return displayWarranties;
+    }
+
+    function ensureStatusTableDelegation(tableBody) {
+        if (!tableBody || tableBody._statusClickBound) return;
+        tableBody._statusClickBound = true;
+        tableBody.addEventListener('click', (event) => {
+            const badgeBtn = event.target.closest('.expiry-history-badge');
+            if (badgeBtn) {
+                event.stopPropagation();
+                const id = badgeBtn.dataset.id;
+                const warranty = warrantyById.get(String(id)) || allWarranties.find(w => String(w.id) === String(id));
+                if (warranty && typeof window.openExpiryHistoryModal === 'function') {
+                    window.openExpiryHistoryModal(warranty);
+                }
+                return;
+            }
+            const row = event.target.closest('tr[data-warranty-id]');
+            if (row && tableBody.contains(row)) {
+                const rawId = row.getAttribute('data-warranty-id');
+                const warranty = warrantyById.get(String(rawId));
+                toggleWarrantyDetails(warranty ? warranty.id : rawId, row);
+            }
+        });
+    }
+
+    function createStatusRow(warranty, todayTime, labels, showOwner) {
+        const row = document.createElement('tr');
+        row.setAttribute('data-warranty-id', String(warranty.id));
+        row.style.cursor = 'pointer';
+
+        const statusInfo = getWarrantyStatusInfo(warranty, todayTime, labels);
+        row.className = statusInfo.className;
+
+        const expiryCount = Number(warranty.expiry_change_count) || 0;
+        let expiryBadgeHtml = '';
+        if (expiryCount > 0) {
+            const expiryTooltip = escapeHTML(i18next.t('warranties.expiry_history_tooltip', {
+                count: expiryCount,
+                defaultValue: `Expiry changed ${expiryCount} time(s) — click to view history`
+            }));
+            expiryBadgeHtml = ` <button type="button" class="expiry-history-badge" data-id="${warranty.id}" title="${expiryTooltip}" aria-label="${expiryTooltip}"><i class="fas fa-history" aria-hidden="true"></i><span>${expiryCount}</span></button>`;
+        }
+
+        const safeName = escapeHTML(warranty.product_name);
+        const purchaseDisplay = warranty._purchaseDateFmt || (warranty.purchase_date ? formatDateYYYYMMDD(new Date(warranty.purchase_date)) : labels.na);
+        const expDisplay = warranty.is_lifetime
+            ? labels.lifetime
+            : (warranty._expDateFmt || (warranty.expiration_date ? formatDateYYYYMMDD(new Date(warranty.expiration_date)) : labels.na));
+
+        let rowHTML =
+            `<td title="${safeName}">${safeName}</td>` +
+            `<td>${purchaseDisplay}</td>` +
+            `<td>${expDisplay}${expiryBadgeHtml}</td>` +
+            `<td><span class="${statusInfo.className}">${statusInfo.text}</span></td>`;
+
+        if (showOwner) {
+            const safeOwner = escapeHTML(warranty.user_display_name || warranty.username || 'Unknown User');
+            rowHTML += `<td title="${safeOwner}">${safeOwner}</td>`;
+        }
+
+        row.innerHTML = rowHTML;
+        return row;
     }
 
     function filterAndSortWarranties() {
         const tableBody = document.getElementById('recentExpirationsBody');
         if (!tableBody) { console.warn("recentExpirationsBody not found for rendering warranties."); return; }
 
+        statusRenderSessionId += 1;
+        const sessionId = statusRenderSessionId;
+        if (statusSentinelObserver) {
+            try { statusSentinelObserver.disconnect(); } catch {}
+            statusSentinelObserver = null;
+        }
+
+        ensureStatusTableDelegation(tableBody);
         tableBody.innerHTML = '';
 
         if (!allWarranties || allWarranties.length === 0) {
@@ -813,52 +956,77 @@
             return;
         }
 
-        displayWarranties.forEach(warranty => {
-            const row = tableBody.insertRow();
-            row.setAttribute('data-warranty-id', String(warranty.id)); // Ensure ID is string for dataset
-            row.style.cursor = 'pointer';
+        const todayForStatus = new Date();
+        todayForStatus.setHours(0, 0, 0, 0);
+        const todayTime = todayForStatus.getTime();
+        const labels = {
+            archived: i18next.t('warranties.archived', 'Archived'),
+            void: i18next.t('warranties.void', 'Void'),
+            lifetime: i18next.t('warranties.lifetime'),
+            expired: i18next.t('warranties.expired'),
+            expiringSoon: i18next.t('warranties.expiring_soon'),
+            active: i18next.t('warranties.active'),
+            na: i18next.t('warranties.na', 'N/A'),
+        };
+        const showOwner = isGlobalView;
+        const useChunked = typeof IntersectionObserver !== 'undefined' && displayWarranties.length > STATUS_ROW_CHUNK_SIZE;
+        let renderedCount = 0;
 
-            const statusInfo = getWarrantyStatusInfo(warranty);
-            const statusText = statusInfo.text;
-            const statusClass = statusInfo.className;
-            row.className = statusClass;
-
-            // Build row HTML based on current view mode
-            const lifetimeText = i18next.t('warranties.lifetime');
-            const naText = i18next.t('warranties.na', 'N/A');
-            const expiryCount = Number(warranty.expiry_change_count) || 0;
-            const expiryTooltip = i18next.t('warranties.expiry_history_tooltip', {
-                count: expiryCount,
-                defaultValue: `Expiry changed ${expiryCount} time(s) — click to view history`
-            });
-            const expiryBadgeHtml = expiryCount > 0
-                ? ` <button type="button" class="expiry-history-badge" data-id="${warranty.id}" title="${escapeHTML(expiryTooltip)}" aria-label="${escapeHTML(expiryTooltip)}"><i class="fas fa-history" aria-hidden="true"></i><span>${expiryCount}</span></button>`
-                : '';
-            let rowHTML = `
-                <td title="${escapeHTML(warranty.product_name)}">${escapeHTML(warranty.product_name)}</td>
-                <td>${warranty.purchase_date ? formatDateYYYYMMDD(new Date(warranty.purchase_date)) : naText}</td>
-                <td>${warranty.is_lifetime ? lifetimeText : (warranty.expiration_date ? formatDateYYYYMMDD(new Date(warranty.expiration_date)) : naText)}${expiryBadgeHtml}</td>
-                <td><span class="${statusClass}">${statusText}</span></td>
-            `;
-            
-            // Add owner column if in global view
-            if (isGlobalView) {
-                const ownerDisplay = warranty.user_display_name || warranty.username || 'Unknown User';
-                rowHTML += `<td title="${escapeHTML(ownerDisplay)}">${escapeHTML(ownerDisplay)}</td>`;
+        const appendChunk = (count) => {
+            if (sessionId !== statusRenderSessionId) return;
+            const end = Math.min(renderedCount + count, displayWarranties.length);
+            if (end <= renderedCount) return;
+            const fragment = document.createDocumentFragment();
+            for (let i = renderedCount; i < end; i++) {
+                fragment.appendChild(createStatusRow(displayWarranties[i], todayTime, labels, showOwner));
             }
-            
-            row.innerHTML = rowHTML; // Make sure escapeHTML is used on all string data from warranty
-            const badgeBtn = row.querySelector('.expiry-history-badge');
-            if (badgeBtn) {
-                badgeBtn.addEventListener('click', (event) => {
-                    event.stopPropagation();
-                    if (typeof window.openExpiryHistoryModal === 'function') {
-                        window.openExpiryHistoryModal(warranty);
+            renderedCount = end;
+            const sentinel = tableBody.querySelector('tr.status-load-sentinel');
+            if (sentinel) {
+                tableBody.insertBefore(fragment, sentinel);
+                if (renderedCount >= displayWarranties.length) {
+                    if (statusSentinelObserver) {
+                        statusSentinelObserver.disconnect();
+                        statusSentinelObserver = null;
                     }
-                });
+                    sentinel.remove();
+                }
+            } else {
+                tableBody.appendChild(fragment);
             }
-            row.addEventListener('click', () => toggleWarrantyDetails(warranty.id, row));
-        });
+        };
+
+        if (!useChunked) {
+            appendChunk(displayWarranties.length);
+            return;
+        }
+
+        const sentinel = document.createElement('tr');
+        sentinel.className = 'status-load-sentinel';
+        sentinel.setAttribute('aria-hidden', 'true');
+        const td = document.createElement('td');
+        td.colSpan = showOwner ? 5 : 4;
+        td.style.cssText = 'height:1px;padding:0;border:0;';
+        sentinel.appendChild(td);
+        tableBody.appendChild(sentinel);
+
+        appendChunk(STATUS_ROW_CHUNK_SIZE);
+
+        if (renderedCount < displayWarranties.length) {
+            statusSentinelObserver = new IntersectionObserver(
+                (entries) => {
+                    if (sessionId !== statusRenderSessionId) return;
+                    for (const entry of entries) {
+                        if (entry.isIntersecting) {
+                            appendChunk(STATUS_ROW_CHUNK_SIZE);
+                            break;
+                        }
+                    }
+                },
+                { rootMargin: '600px 0px' }
+            );
+            statusSentinelObserver.observe(sentinel);
+        }
     }
     
     // Export the currently displayed (filtered + sorted) warranties as CSV.
@@ -1027,7 +1195,6 @@
             // At this point, warrantyDetails should be the one we want to render.
             // If forceRefetch was true, it's the data just fetched.
             // If forceRefetch was false, it's from cache.
-            console.log('[toggleWarrantyDetails] FINAL warrantyDetails object to be rendered:', JSON.parse(JSON.stringify(warrantyDetails)));
 
             // Normalize paths in warrantyDetails, regardless of source (cache or fetch)
             warrantyDetails.invoice_path = warrantyDetails.invoice_path || null;
@@ -1093,9 +1260,6 @@
             }
             
             dHtml += '</div>';
-
-            // DEBUG: Log serial numbers before rendering them in details view
-            console.log('[toggleWarrantyDetails] Serial numbers in warrantyDetails before rendering HTML:', JSON.parse(JSON.stringify(warrantyDetails.serial_numbers || [])));
 
             if (warrantyDetails.serial_numbers && warrantyDetails.serial_numbers.length > 0) {
                 dHtml += `<div style="flex: 1 1 300px;"><h4>${escapeHTML(tStatus('warranties.serial_numbers', 'Serial Numbers'))}</h4><ul>`;
@@ -1395,16 +1559,14 @@
                 }
 
                 hideLoadingSpinner();
-                console.log(`[DEBUG status.js] Freshly fetched warranty data (from /api/debug/warranty):`, JSON.parse(JSON.stringify(freshlyFetchedWarranty)));
 
                 // Start with freshly fetched data as the base
                 finalWarrantyForModal = { ...freshlyFetchedWarranty };
 
                 // Attempt to get from cache just for potentially more complete local-only properties if needed (e.g. if API is sometimes slow to update derived fields)
                 // This is a cautious approach; ideally, freshlyFetchedWarranty is canonical.
-                let cachedWarranty = allWarranties.find(w => String(w.id) === String(warrantyId));
+                let cachedWarranty = warrantyById.get(String(warrantyId)) || allWarranties.find(w => String(w.id) === String(warrantyId));
                 if (cachedWarranty) {
-                    console.log(`[DEBUG status.js] Also found cached warranty for ID ${warrantyId}:`, JSON.parse(JSON.stringify(cachedWarranty)));
                     // Merge tags: Prioritize tags from cachedWarranty if available and fresh data lacks them or has empty
                     if (Array.isArray(cachedWarranty.tags) && cachedWarranty.tags.length > 0 && 
                         (!finalWarrantyForModal.hasOwnProperty('tags') || (Array.isArray(finalWarrantyForModal.tags) && finalWarrantyForModal.tags.length === 0))) {
@@ -1453,9 +1615,6 @@
                 }
 
                 // --- Date Formatting - CRITICAL: Ensure dates are YYYY-MM-DD strings for the modal --- 
-                console.log(`[DEBUG status.js] Before date formatting - Purchase Date: ${finalWarrantyForModal.purchase_date}, Type: ${typeof finalWarrantyForModal.purchase_date}`);
-                console.log(`[DEBUG status.js] Before date formatting - Expiration Date: ${finalWarrantyForModal.expiration_date}, Type: ${typeof finalWarrantyForModal.expiration_date}`);
-
                 if (finalWarrantyForModal.purchase_date) {
                     try {
                         finalWarrantyForModal.purchase_date = formatDateYYYYMMDD(new Date(finalWarrantyForModal.purchase_date));
@@ -1487,11 +1646,6 @@
                 finalWarrantyForModal.invoice_path = finalWarrantyForModal.invoice_path || null;
                 finalWarrantyForModal.manual_path = finalWarrantyForModal.manual_path || null;
                 finalWarrantyForModal.other_document_path = finalWarrantyForModal.other_document_path || null;
-
-                console.log('[DEBUG status.js] Final warranty object being passed to openEditModal (full object):', JSON.parse(JSON.stringify(finalWarrantyForModal)));
-                console.log(`[DEBUG status.js] Final Tags:`, JSON.stringify(finalWarrantyForModal.tags));
-                console.log(`[DEBUG status.js] Final Serial Numbers:`, JSON.stringify(finalWarrantyForModal.serial_numbers));
-                console.log(`[DEBUG status.js] Final Vendor: '${finalWarrantyForModal.vendor}'`);
 
                 if (typeof window.openEditModal === 'function') {
                     window.currentEditingWarrantyIdStatusPage = warrantyId; // For observer
@@ -1621,7 +1775,16 @@
 
         // Setup event listeners for status page specific controls
         if (refreshDashboardBtn) refreshDashboardBtn.addEventListener('click', refreshDashboard);
-        if (searchWarranties) searchWarranties.addEventListener('input', filterAndSortWarranties);
+        if (searchWarranties) {
+            let statusSearchTimer = null;
+            searchWarranties.addEventListener('input', () => {
+                if (statusSearchTimer) clearTimeout(statusSearchTimer);
+                statusSearchTimer = setTimeout(() => {
+                    statusSearchTimer = null;
+                    filterAndSortWarranties();
+                }, 150);
+            });
+        }
         // Total Value card: click toggles the "how it's calculated" popover
         const totalValueCard = document.getElementById('totalValueCard');
         const totalValuePopover = document.getElementById('totalValuePopover');

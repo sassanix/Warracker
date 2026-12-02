@@ -8,15 +8,58 @@ import {
 } from '../store.js';
 import { calculateDurationFromDates } from './dates.js';
 
-export function processWarrantyData(warranty) {
+function buildSearchAndSortFields(processed) {
+  processed._purchaseTs = processed.purchaseDate ? processed.purchaseDate.getTime() : 0;
+  processed._expTs = processed.is_lifetime
+    ? Number.POSITIVE_INFINITY
+    : (processed.expirationDate ? processed.expirationDate.getTime() : 0);
+  processed._productNameLower = (processed.product_name || '').toLowerCase();
+  processed._vendorLower = (processed.vendor || '').trim().toLowerCase();
+  processed._warrantyTypeLower = (processed.warranty_type || '').trim().toLowerCase();
+
+  let tagNames = '';
+  if (Array.isArray(processed.tags) && processed.tags.length) {
+    const idSet = new Set();
+    const names = [];
+    for (let i = 0; i < processed.tags.length; i += 1) {
+      const tag = processed.tags[i];
+      if (!tag) continue;
+      if (tag.id !== undefined && tag.id !== null) idSet.add(Number(tag.id));
+      if (tag.name) names.push(String(tag.name));
+    }
+    processed._tagIdSet = idSet;
+    tagNames = names.join(' ');
+  } else {
+    processed._tagIdSet = null;
+  }
+
+  let serialText = '';
+  if (Array.isArray(processed.serial_numbers) && processed.serial_numbers.length) {
+    serialText = processed.serial_numbers.filter(Boolean).join(' ');
+  }
+
+  processed._searchText = [
+    processed.product_name || '',
+    tagNames,
+    processed.notes || '',
+    processed.vendor || '',
+    processed.model_number || '',
+    serialText,
+  ].join('\n').toLowerCase();
+}
+
+export function processWarrantyData(warranty, sharedToday = null) {
   if (!warranty || typeof warranty !== 'object') return warranty;
   const processed = { ...warranty };
   processed.is_archived = Boolean(warranty.__isArchived || warranty.is_archived);
   processed.is_voided = Boolean(warranty.is_voided || warranty.voided_at);
   processed.product_name = processed.product_name || 'Unnamed Product';
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = sharedToday || (() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  })();
 
   processed.purchaseDate = parseDate(processed.purchase_date);
   processed.expirationDate = parseDate(processed.expiration_date);
@@ -36,11 +79,12 @@ export function processWarrantyData(warranty) {
       processed.status = 'void';
       processed.statusText = translate('warranties.void', 'Void');
     }
+    buildSearchAndSortFields(processed);
     return processed;
   }
 
   if (processed.expirationDate && !Number.isNaN(processed.expirationDate.getTime())) {
-    const expirationOnly = new Date(processed.expirationDate);
+    const expirationOnly = new Date(processed.expirationDate.getTime());
     expirationOnly.setHours(0, 0, 0, 0);
     const timeDiff = expirationOnly.getTime() - today.getTime();
     const daysRemaining = Math.ceil(timeDiff / (1000 * 60 * 60 * 24));
@@ -72,10 +116,13 @@ export function processWarrantyData(warranty) {
     processed.original_input_method = usedExactDate ? 'exact_date' : 'duration';
 
     if (usedExactDate && processed.purchaseDate) {
-      const calculated = calculateDurationFromDates(
-        processed.purchaseDate.toISOString().split('T')[0],
-        processed.expirationDate.toISOString().split('T')[0],
-      );
+      const pStr = typeof processed.purchase_date === 'string' && processed.purchase_date.length >= 10
+        ? processed.purchase_date.slice(0, 10)
+        : processed.purchaseDate.toISOString().split('T')[0];
+      const eStr = typeof processed.expiration_date === 'string' && processed.expiration_date.length >= 10
+        ? processed.expiration_date.slice(0, 10)
+        : processed.expirationDate.toISOString().split('T')[0];
+      const calculated = calculateDurationFromDates(pStr, eStr);
       if (calculated) {
         processed.display_duration_years = calculated.years;
         processed.display_duration_months = calculated.months;
@@ -101,13 +148,16 @@ export function processWarrantyData(warranty) {
     processed.statusText = translate('warranties.void', 'Void');
   }
 
+  buildSearchAndSortFields(processed);
   return processed;
 }
 
 export function processAllWarranties() {
   const warranties = getWarranties();
   if (!Array.isArray(warranties) || !warranties.length) return;
-  const processed = warranties.map((warranty) => processWarrantyData(warranty));
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const processed = warranties.map((warranty) => processWarrantyData(warranty, today));
   setWarranties(processed, {
     warrantiesLoaded: areWarrantiesLoaded(),
     lastLoadedArchived: wasLastLoadedArchived(),
@@ -117,11 +167,11 @@ export function processAllWarranties() {
 
 function parseDate(value) {
   if (!value) return null;
-  const parts = String(value).split('-');
-  if (parts.length === 3) {
-    const year = Number.parseInt(parts[0], 10);
-    const month = Number.parseInt(parts[1], 10) - 1;
-    const day = Number.parseInt(parts[2], 10);
+  const str = String(value);
+  if (str.length >= 10 && str[4] === '-' && str[7] === '-') {
+    const year = Number.parseInt(str.slice(0, 4), 10);
+    const month = Number.parseInt(str.slice(5, 7), 10) - 1;
+    const day = Number.parseInt(str.slice(8, 10), 10);
     const parsed = new Date(Date.UTC(year, month, day));
     if (!Number.isNaN(parsed.getTime())) return parsed;
   }

@@ -4,6 +4,8 @@ import os
 import re
 import logging
 import urllib.parse
+import psycopg2.errors
+from psycopg2.extras import execute_values
 
 # Use try-except pattern for imports to handle both Docker and development environments
 try:
@@ -11,16 +13,16 @@ try:
     from . import notifications
     from .auth_utils import admin_required
     from .apprise_handler import apprise_handler, APPRISE_AVAILABLE
-    from .db_handler import get_db_connection, release_db_connection
-    from .audit_logger import create_audit_log
+    from .db_handler import get_db_connection, release_db_connection, invalidate_site_settings_cache
+    from .audit_logger import create_audit_log, create_audit_logs_batch
     from .oidc_handler import oidc_env_overrides, oidc_env_values
 except ImportError:
     import db_handler
     import notifications
     from auth_utils import admin_required
     from apprise_handler import apprise_handler, APPRISE_AVAILABLE
-    from db_handler import get_db_connection, release_db_connection
-    from audit_logger import create_audit_log
+    from db_handler import get_db_connection, release_db_connection, invalidate_site_settings_cache
+    from audit_logger import create_audit_log, create_audit_logs_batch
     from oidc_handler import oidc_env_overrides, oidc_env_values
 
 # Create the admin blueprint
@@ -309,16 +311,16 @@ def delete_user(user_id):
             # Remove unreferenced local files on disk after commit succeeds.
             if user_file_paths:
                 try:
-                    from .warranties_routes import _delete_stored_file
+                    from .warranties_routes import _delete_stored_files
                 except ImportError:
-                    from warranties_routes import _delete_stored_file
-                for stored_path in set(user_file_paths):
-                    _delete_stored_file(cur, stored_path)
+                    from warranties_routes import _delete_stored_files
+                _delete_stored_files(cur, user_file_paths)
                 conn.rollback()
 
             # Audit log for user deletion
             try:
-                create_audit_log('DELETE_USER', target_type='User', target_id=user_id, details=f"Deleted user {user[1]} (ID: {user_id})")
+                create_audit_log('DELETE_USER', target_type='User', target_id=user_id, details=f"Deleted user {user[1]} (ID: {user_id})", cur=cur)
+                conn.commit()
             except Exception as audit_err:
                 logger.warning(f"Failed to write audit log for user delete {user_id}: {audit_err}")
 
@@ -600,29 +602,12 @@ def update_site_settings():
         
         conn = get_db_connection()
         with conn.cursor() as cur:
-            # Check if settings table exists
-            cur.execute("""
-                SELECT EXISTS (
-                    SELECT FROM information_schema.tables 
-                    WHERE table_name = 'site_settings'
-                )
-            """)
-            table_exists = cur.fetchone()[0]
-            
-            # Create settings table if it doesn't exist
-            if not table_exists:
-                cur.execute("""
-                    CREATE TABLE site_settings (
-                        key VARCHAR(255) PRIMARY KEY,
-                        value TEXT,
-                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                    )
-                """)
-            
-            # Update settings
+            # Prepare validated settings to upsert
+            rows_to_upsert = []
             updated_keys = []
             ignored_keys = []
             requires_restart = False
+            oidc_updates = {}
             # OIDC keys the environment overrides are not saved either:
             # the environment wins at runtime, so a stored value would
             # never apply (#314).
@@ -644,68 +629,132 @@ def update_site_settings():
                     continue
 
                 # Sanitize boolean-like string values
-                if key in ['registration_enabled', 'oidc_enabled', 'oidc_only_mode', 'oidc_skip_login_screen', 'global_view_enabled', 'global_view_admin_only', 'paperless_enabled']:
+                if key in ('registration_enabled', 'oidc_enabled', 'oidc_only_mode', 'oidc_skip_login_screen', 'global_view_enabled', 'global_view_admin_only', 'paperless_enabled'):
                     value = 'true' if str(value).lower() == 'true' else 'false'
                 
-                # Check if it's an OIDC related key that requires restart
                 if key.startswith('oidc_'):
                     requires_restart = True
                 
                 # For sensitive secrets, only update if a non-empty value is provided
-                # An empty string could mean "clear" or "no change" - admin UI should clarify
-                # For now, if key is a secret and value is empty, we skip update to avoid accidental clearing.
-                # The admin UI should send a specific placeholder if they intend to clear it, or not send the key.
-                if key in ['oidc_client_secret', 'paperless_api_token'] and not value: # If an empty secret is passed, don't update
+                if key in ('oidc_client_secret', 'paperless_api_token') and not value:
                     logger.info(f"Skipping update for {key} as value is empty.")
                     continue
 
-
-                cur.execute("""
-                    INSERT INTO site_settings (key, value, updated_at) 
-                    VALUES (%s, %s, CURRENT_TIMESTAMP)
-                    ON CONFLICT (key) 
-                    DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP
-                """, (key, str(value))) # Ensure value is string
+                str_val = str(value)
+                rows_to_upsert.append((key, str_val))
                 updated_keys.append(key)
-            
-            conn.commit()
-            
-            response_message = "Settings updated successfully."
-            oidc_settings_changed = any(k.startswith('oidc_') for k in updated_keys)
+                if key.startswith('oidc_'):
+                    oidc_updates[key] = str_val
 
-            if oidc_settings_changed:
+            # Check existing OIDC values before upsert so we only re-initialize
+            # the OIDC client when an OIDC setting actually changed or was enabled.
+            oidc_values_changed = False
+            if oidc_updates:
+                try:
+                    cur.execute(
+                        "SELECT key, value FROM site_settings WHERE key = ANY(%s)",
+                        (list(oidc_updates.keys()),),
+                    )
+                    prev_oidc = dict(cur.fetchall())
+                    oidc_values_changed = any(
+                        prev_oidc.get(k) != v for k, v in oidc_updates.items()
+                    )
+                except psycopg2.errors.UndefinedTable:
+                    conn.rollback()
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS site_settings (
+                            key VARCHAR(255) PRIMARY KEY,
+                            value TEXT,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        )
+                    """)
+                    oidc_values_changed = True
+
+            if rows_to_upsert:
+                try:
+                    execute_values(
+                        cur,
+                        """
+                        INSERT INTO site_settings (key, value, updated_at)
+                        VALUES %s
+                        ON CONFLICT (key)
+                        DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP
+                        """,
+                        rows_to_upsert,
+                        template="(%s, %s, CURRENT_TIMESTAMP)",
+                    )
+                except psycopg2.errors.UndefinedTable:
+                    conn.rollback()
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS site_settings (
+                            key VARCHAR(255) PRIMARY KEY,
+                            value TEXT,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        )
+                    """)
+                    execute_values(
+                        cur,
+                        """
+                        INSERT INTO site_settings (key, value, updated_at)
+                        VALUES %s
+                        ON CONFLICT (key)
+                        DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP
+                        """,
+                        rows_to_upsert,
+                        template="(%s, %s, CURRENT_TIMESTAMP)",
+                    )
+
+            # Audit log for updated settings (mask sensitive values) in 1 batched INSERT
+            # on the same transaction instead of N nested connections & N commits.
+            if updated_keys:
+                try:
+                    audit_entries = [
+                        (
+                            'UPDATE_SETTING',
+                            'SiteSetting',
+                            key,
+                            f'Set {key} to {_setting_value_for_audit(key, data[key])}',
+                        )
+                        for key in updated_keys
+                    ]
+                    create_audit_logs_batch(audit_entries, cur=cur)
+                except Exception as audit_err:
+                    logger.warning(f"Failed to write audit logs for settings update: {audit_err}")
+
+            conn.commit()
+            invalidate_site_settings_cache(updated_keys)
+        # Release pooled DB connection before any outbound OIDC discovery I/O
+        release_db_connection(conn)
+        conn = None
+            
+        response_message = "Settings updated successfully."
+        oidc_settings_changed = bool(oidc_updates)
+
+        if oidc_settings_changed:
+            if oidc_values_changed:
                 logger.info("OIDC related settings changed, re-initializing OIDC client...")
                 try:
-                    # Import init_oidc_client function
                     try:
                         from .oidc_handler import init_oidc_client
                     except ImportError:
                         from oidc_handler import init_oidc_client
                     
-                    with current_app.app_context(): # Ensure app context for init_oidc_client
+                    with current_app.app_context():
                         init_oidc_client(current_app, get_db_connection, release_db_connection)
                     logger.info("OIDC client re-initialized successfully after settings update.")
                     response_message = "Settings updated successfully. OIDC configuration has been re-applied."
                 except Exception as oidc_reinit_err:
                     logger.error(f"Error re-initializing OIDC client after settings update: {oidc_reinit_err}")
                     response_message = "Settings updated, but OIDC re-configuration failed. A manual restart might be needed for OIDC changes to take effect."
-            elif requires_restart: # This case might be redundant if all oidc_ keys trigger the above
-                response_message += " An application restart is required for some settings to take full effect."
-            
-            # Audit log for updated settings (mask sensitive values).
-            # Only persisted keys are audited; ignored keys get no
-            # entry, since nothing was stored for them.
-            try:
-                for key in updated_keys:
-                    masked_val = _setting_value_for_audit(key, data[key])
-                    create_audit_log('UPDATE_SETTING', target_type='SiteSetting', target_id=key, details=f'Set {key} to {masked_val}')
-            except Exception as audit_err:
-                logger.warning(f"Failed to write audit logs for settings update: {audit_err}")
+            else:
+                response_message = "Settings updated successfully. OIDC configuration has been re-applied."
+        elif requires_restart:
+            response_message += " An application restart is required for some settings to take full effect."
 
-            response_body = {"message": response_message}
-            if ignored_keys:
-                response_body["ignored_keys"] = ignored_keys
-            return jsonify(response_body), 200
+        response_body = {"message": response_message}
+        if ignored_keys:
+            response_body["ignored_keys"] = ignored_keys
+        return jsonify(response_body), 200
     except Exception as e:
         logger.error(f"Error updating site settings: {e}")
         if conn:
@@ -713,7 +762,7 @@ def update_site_settings():
         return jsonify({"message": "Failed to update site settings"}), 500
     finally:
         if conn:
-            release_db_connection(conn) 
+            release_db_connection(conn)
 
 
 # ============================

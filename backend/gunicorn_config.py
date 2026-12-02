@@ -73,7 +73,7 @@ if memory_mode == 'ultra-light':
     workers = 1  # Single worker for minimal memory usage (~40-50MB total)
     worker_class = "sync"  # Sync worker for lowest memory overhead
     worker_connections = 50  # Reduced connections
-    max_requests = 500  # More frequent worker restarts to prevent memory leaks
+    max_requests = 2000  # Periodic worker restarts to bound memory growth without constant churn
     worker_rlimit_as = 67108864  # 64MB per worker limit
     print("Using ULTRA-LIGHT memory mode - minimal RAM usage, lower concurrency")
 elif memory_mode == 'performance':
@@ -81,7 +81,7 @@ elif memory_mode == 'performance':
     workers = 4  # Original worker count for maximum concurrency
     worker_class = "gevent"  # Efficient async I/O handling
     worker_connections = 200  # Higher connection limit per worker
-    max_requests = 2000  # Less frequent restarts for better performance
+    max_requests = 10000  # Less frequent restarts to keep DB connection pools warm
     worker_rlimit_as = 268435456  # 256MB per worker limit
     print("Using PERFORMANCE memory mode - maximum concurrency and performance")
 else:
@@ -89,7 +89,7 @@ else:
     workers = 2  # Reduced from 4 to save ~75MB RAM
     worker_class = "gevent"  # More memory efficient than sync workers
     worker_connections = 100  # Limit concurrent connections per worker
-    max_requests = 1000  # Restart workers after handling requests to prevent memory leaks
+    max_requests = 5000  # Keep workers and DB pools warm across normal bursts
     worker_rlimit_as = 134217728  # 128MB per worker limit
     print("Using OPTIMIZED memory mode - balanced RAM usage and performance")
 
@@ -108,8 +108,8 @@ else:
 
 # Common settings for both modes
 timeout = 120
-keepalive = 5
-max_requests_jitter = 50  # Add randomness to prevent thundering herd
+keepalive = 65  # Slightly above Nginx upstream keepalive_timeout (60s) to avoid reset races
+max_requests_jitter = 250  # Add randomness to prevent thundering herd
 
 # Enhanced settings for file handling to prevent Content-Length mismatches
 limit_request_line = 8190  # Increase request line limit

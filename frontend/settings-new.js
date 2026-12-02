@@ -18,6 +18,151 @@ function setDynamicText(element, text) {
     element.textContent = text;
 }
 
+// Coalesced GET request caches to prevent redundant API storms on settings load
+const _SETTINGS_CACHE_TTL_MS = 2000;
+let _adminSettingsCache = { promise: null, data: null, expiresAt: 0 };
+let _timezonesPromise = null;
+let _userPreferencesCache = { promise: null, data: null, expiresAt: 0 };
+let _appriseStatusCache = { promise: null, data: null, expiresAt: 0 };
+
+function invalidateAdminSettingsCache() {
+    _adminSettingsCache = { promise: null, data: null, expiresAt: 0 };
+}
+
+function invalidateUserPreferencesCache() {
+    _userPreferencesCache = { promise: null, data: null, expiresAt: 0 };
+}
+
+function invalidateAppriseStatusCache() {
+    _appriseStatusCache = { promise: null, data: null, expiresAt: 0 };
+}
+
+function fetchAdminSettingsCached(force = false) {
+    const now = Date.now();
+    if (!force && _adminSettingsCache.data && now < _adminSettingsCache.expiresAt) {
+        return Promise.resolve(_adminSettingsCache.data);
+    }
+    if (!force && _adminSettingsCache.promise) {
+        return _adminSettingsCache.promise;
+    }
+    const token = (window.auth && typeof window.auth.getToken === 'function')
+        ? window.auth.getToken()
+        : localStorage.getItem('auth_token');
+    const promise = fetch('/api/admin/settings', {
+        method: 'GET',
+        headers: {
+            'Authorization': 'Bearer ' + token,
+            'Content-Type': 'application/json'
+        }
+    }).then(async (response) => {
+        let data = null;
+        if (response.ok) {
+            data = await response.json();
+        }
+        const wrapped = { ok: response.ok, status: response.status, statusText: response.statusText, data };
+        if (response.ok || response.status === 403) {
+            _adminSettingsCache = { promise: null, data: wrapped, expiresAt: Date.now() + _SETTINGS_CACHE_TTL_MS };
+        } else {
+            _adminSettingsCache.promise = null;
+        }
+        return wrapped;
+    }).catch((err) => {
+        _adminSettingsCache.promise = null;
+        throw err;
+    });
+    _adminSettingsCache.promise = promise;
+    return promise;
+}
+
+function fetchTimezonesCached() {
+    if (_timezonesPromise) {
+        return _timezonesPromise;
+    }
+    _timezonesPromise = fetch('/api/timezones', {
+        method: 'GET',
+        headers: {
+            'Authorization': 'Bearer ' + localStorage.getItem('auth_token'),
+            'Content-Type': 'application/json'
+        }
+    }).then((response) => {
+        if (!response.ok) {
+            throw new Error('Failed to load timezones');
+        }
+        return response.json();
+    }).catch((err) => {
+        _timezonesPromise = null;
+        throw err;
+    });
+    return _timezonesPromise;
+}
+
+function fetchUserPreferencesCached(force = false) {
+    const now = Date.now();
+    if (!force && _userPreferencesCache.data && now < _userPreferencesCache.expiresAt) {
+        return Promise.resolve(_userPreferencesCache.data);
+    }
+    if (!force && _userPreferencesCache.promise) {
+        return _userPreferencesCache.promise;
+    }
+    const token = (window.auth && typeof window.auth.getToken === 'function')
+        ? window.auth.getToken()
+        : localStorage.getItem('auth_token');
+    const promise = fetch('/api/auth/preferences', {
+        method: 'GET',
+        headers: {
+            'Authorization': 'Bearer ' + token,
+            'Content-Type': 'application/json'
+        }
+    }).then(async (response) => {
+        if (!response.ok) {
+            _userPreferencesCache.promise = null;
+            return null;
+        }
+        const data = await response.json();
+        _userPreferencesCache = { promise: null, data, expiresAt: Date.now() + _SETTINGS_CACHE_TTL_MS };
+        return data;
+    }).catch((err) => {
+        _userPreferencesCache.promise = null;
+        throw err;
+    });
+    _userPreferencesCache.promise = promise;
+    return promise;
+}
+
+function fetchAppriseStatusCached(force = false) {
+    const now = Date.now();
+    if (!force && _appriseStatusCache.data && now < _appriseStatusCache.expiresAt) {
+        return Promise.resolve(_appriseStatusCache.data);
+    }
+    if (!force && _appriseStatusCache.promise) {
+        return _appriseStatusCache.promise;
+    }
+    const promise = fetch('/api/admin/apprise/status', {
+        method: 'GET',
+        headers: {
+            'Authorization': 'Bearer ' + localStorage.getItem('auth_token'),
+            'Content-Type': 'application/json'
+        }
+    }).then(async (response) => {
+        let data = null;
+        if (response.ok) {
+            data = await response.json();
+        }
+        const wrapped = { ok: response.ok, status: response.status, data };
+        if (response.ok || response.status === 403 || response.status === 503) {
+            _appriseStatusCache = { promise: null, data: wrapped, expiresAt: Date.now() + _SETTINGS_CACHE_TTL_MS };
+        } else {
+            _appriseStatusCache.promise = null;
+        }
+        return wrapped;
+    }).catch((err) => {
+        _appriseStatusCache.promise = null;
+        throw err;
+    });
+    _appriseStatusCache.promise = promise;
+    return promise;
+}
+
 // DOM Elements
 const darkModeToggle = document.getElementById('darkModeToggle');
 const darkModeToggleSetting = document.getElementById('darkModeToggleSetting');
@@ -436,14 +581,11 @@ document.addEventListener('DOMContentLoaded', function() {
     // This is a redundant call that should be conditional
     const currentUser = window.auth && window.auth.getCurrentUser ? window.auth.getCurrentUser() : null;
     if (currentUser && currentUser.is_admin) {
-        // Load site settings (for admins) - includes OIDC settings
+        // Load site settings (for admins) - includes OIDC, Apprise, and Paperless settings
+        // All three share a single coalesced GET /api/admin/settings request.
         loadSiteSettings();
-        
-        // Load Apprise settings
         loadAppriseSettings();
-        
-        // Load Apprise site settings (also loads overall Apprise settings)
-        loadAppriseSiteSettings();
+        loadPaperlessSettings();
         
         // Initialize ownership management if user is owner
         if (currentUser.is_owner) {
@@ -782,6 +924,7 @@ async function loadUserData() {
                         if (hasRegistrationToggle || hasOidcToggle) {
                             console.log('Admin settings elements found, loading site settings...');
                             loadSiteSettings();
+                            loadPaperlessSettings();
                         } else {
                             console.warn('Admin settings elements not found - this might be a timing/cache issue');
                         }
@@ -887,13 +1030,8 @@ async function loadPreferences() {
     // FIXED: Load all preferences from API first, then apply to UI
     if (window.auth && window.auth.isAuthenticated && window.auth.isAuthenticated()) {
         try {
-            const response = await fetch('/api/auth/preferences', {
-                headers: {
-                    'Authorization': `Bearer ${window.auth.getToken()}`
-                }
-            });
-            if (response.ok) {
-                apiPrefs = await response.json();
+            apiPrefs = await fetchUserPreferencesCached();
+            if (apiPrefs) {
                 console.log('API preferences loaded:', apiPrefs);
                 
                 // Apply theme from API immediately (highest priority)
@@ -1478,10 +1616,6 @@ function setupEventListeners() {
 
 
     
-    if (userAppriseTimezoneSelect) {
-        loadTimezonesIntoSelect(userAppriseTimezoneSelect);
-    }
-
     if (notificationChannel) {
         notificationChannel.addEventListener('change', (e) => {
             toggleNotificationSettings(e.target.value);
@@ -3546,17 +3680,8 @@ function closeAllModals() {
 /**
  * Load site settings
  */
-async function loadSiteSettings() {
+async function loadSiteSettings(force = false) {
     console.log('Loading site settings...');
-    
-    // Enhanced debugging for element availability
-    console.log('[SiteSettings Debug] DOM readiness check:');
-    console.log('  - document.readyState:', document.readyState);
-    console.log('  - adminSection exists:', !!document.getElementById('adminSection'));
-    console.log('  - registrationEnabled exists:', !!document.getElementById('registrationEnabled'));
-    console.log('  - oidcEnabled exists:', !!document.getElementById('oidcEnabled'));
-    console.log('  - oidcProviderName exists:', !!document.getElementById('oidcProviderName'));
-    console.log('  - oidcClientId exists:', !!document.getElementById('oidcClientId'));
     
     // Query elements locally within this function scope for population
     const registrationToggleElem = document.getElementById('registrationEnabled');
@@ -3576,15 +3701,9 @@ async function loadSiteSettings() {
     try {
         showLoading();
         
-        const response = await fetch('/api/admin/settings', {
-            method: 'GET',
-            headers: {
-                'Authorization': 'Bearer ' + localStorage.getItem('auth_token'),
-                'Content-Type': 'application/json'
-            }
-        });
+        const result = await fetchAdminSettingsCached(force);
         
-        if (response.status === 403) {
+        if (result.status === 403) {
             // User is not admin, hide admin settings sections
             console.log('User is not admin, hiding admin settings sections');
             const adminSection = document.getElementById('adminSection');
@@ -3594,11 +3713,11 @@ async function loadSiteSettings() {
             return;
         }
         
-        if (!response.ok) {
-            throw new Error(`Failed to load site settings: ${response.status} ${response.statusText}`);
+        if (!result.ok) {
+            throw new Error(`Failed to load site settings: ${result.status} ${result.statusText || ''}`);
         }
         
-        const settings = await response.json();
+        const settings = result.data;
         console.log('[SiteSettings] Raw settings received from API:', settings);
         
         if (registrationToggleElem) {
@@ -3760,6 +3879,7 @@ async function saveSiteSettings() {
         
         const result = await response.json();
         if (response.ok) {
+            invalidateAdminSettingsCache();
             showToast(result.message || tSettings('messages.site_settings_saved_successfully', 'Site settings saved successfully'), 'success');
         } else {
             showToast(result.message || window.t('messages.failed_to_save_site_settings'), 'error');
@@ -3904,6 +4024,7 @@ async function saveOidcSettings() {
 
         const result = await response.json();
         if (response.ok) {
+            invalidateAdminSettingsCache();
             showToast(result.message || tSettings('messages.oidc_settings_saved_successfully', 'OIDC settings saved successfully.'), 'success');
             if (result.message && result.message.includes("restart is required")) {
                 if(oidcRestartMessage) oidcRestartMessage.style.display = 'block';
@@ -3913,7 +4034,7 @@ async function saveOidcSettings() {
             // Clear the secret field after attempting to save
             if (oidcClientSecretInput) oidcClientSecretInput.value = '';
             // Reload settings to get the oidc_client_secret_set flag updated
-            loadSiteSettings(); 
+            loadSiteSettings(true); 
         } else {
             showToast(result.message || tSettings('messages.failed_save_oidc_settings', 'Failed to save OIDC settings.'), 'error');
         }
@@ -4310,26 +4431,12 @@ function loadTimezonesIntoSelect(selectElement) {
     if (!selectElement) {
         return Promise.reject('Select element not provided to loadTimezonesIntoSelect');
     }
-    console.log(`Loading timezones into ${selectElement.id}...`);
-    return new Promise((resolve, reject) => {
-        fetch('/api/timezones', {
-            method: 'GET',
-            headers: {
-                'Authorization': 'Bearer ' + localStorage.getItem('auth_token'),
-                'Content-Type': 'application/json'
-            }
-        })
-        .then(response => {
-            if (!response.ok) {
-                throw new Error('Failed to load timezones');
-            }
-            return response.json();
-        })
+    return fetchTimezonesCached()
         .then(timezoneGroups => {
-            // Clear loading option
-            selectElement.innerHTML = '';
-            
-            // Add timezone groups and their options
+            // Build all optgroups/options into a DocumentFragment for a single DOM mutation
+            const fragment = document.createDocumentFragment();
+            const optionValues = new Set();
+
             timezoneGroups.forEach(group => {
                 const optgroup = document.createElement('optgroup');
                 optgroup.label = group.region;
@@ -4339,22 +4446,24 @@ function loadTimezonesIntoSelect(selectElement) {
                     option.value = timezone.value;
                     option.textContent = timezone.label;
                     optgroup.appendChild(option);
+                    optionValues.add(timezone.value);
                 });
                 
-                selectElement.appendChild(optgroup);
+                fragment.appendChild(optgroup);
             });
 
+            selectElement.innerHTML = '';
+            selectElement.appendChild(fragment);
+
             const applyTimezoneValue = (tz) => {
-                const hasOption = (val) => Array.from(selectElement.options).some(opt => opt.value === val);
-                if (tz && hasOption(tz)) {
+                if (tz && optionValues.has(tz)) {
                     selectElement.value = tz;
-                } else if (hasOption('UTC')) {
+                } else if (optionValues.has('UTC')) {
                     selectElement.value = 'UTC';
                 }
             };
             
             // Set the current timezone from preferences
-            // Get the appropriate key prefix based on user type
             const prefix = getPreferenceKeyPrefix();
             const savedPreferences = JSON.parse(localStorage.getItem(`${prefix}preferences`) || '{}');
             const isAppriseSelect = selectElement === userAppriseTimezoneSelect;
@@ -4362,52 +4471,27 @@ function loadTimezonesIntoSelect(selectElement) {
                 ? (savedPreferences.apprise_timezone || savedPreferences.timezone)
                 : savedPreferences.timezone;
             
-            console.log('Loading timezone preference from localStorage', {
-                prefix: prefix,
-                preferenceKey: `${prefix}preferences`,
-                savedTimezone: localTz
-            });
-            
             if (localTz) {
                 applyTimezoneValue(localTz);
-                console.log(`Set ${selectElement.id} to:`, localTz, 'Current value:', selectElement.value);
-                resolve();
-            } else {
-                // If no timezone preference found in localStorage, load from API as backup
-                console.log('No timezone found in localStorage, fetching from API');
-                fetch('/api/auth/preferences', {
-                    method: 'GET',
-                    headers: {
-                        'Authorization': 'Bearer ' + localStorage.getItem('auth_token'),
-                        'Content-Type': 'application/json'
-                    }
-                })
-                .then(response => response.json())
+                return;
+            }
+
+            // If no timezone preference found in localStorage, reuse coalesced /api/auth/preferences fetch
+            return fetchUserPreferencesCached()
                 .then(data => {
-                    // API returns preferences directly, not nested
                     const apiTz = data ? (isAppriseSelect ? (data.apprise_timezone || data.timezone) : data.timezone) : null;
-                    if (apiTz) {
-                        console.log('Received timezone from API:', apiTz);
-                        applyTimezoneValue(apiTz);
-                        console.log(`Set ${selectElement.id} to:`, apiTz, 'Current value:', selectElement.value);
-                    } else {
-                        applyTimezoneValue('UTC');
-                    }
-                    resolve();
+                    applyTimezoneValue(apiTz || 'UTC');
                 })
                 .catch(error => {
                     console.error('Error loading preferences from API:', error);
                     applyTimezoneValue('UTC');
-                    resolve(); // Still resolve to continue the chain
                 });
-            }
         })
         .catch(error => {
             console.error('Error loading timezones:', error);
             selectElement.innerHTML = '<option value="UTC">UTC (Coordinated Universal Time)</option>';
-            reject(error);
+            throw error;
         });
-    });
 }
 
 /**
@@ -4579,18 +4663,12 @@ if (currencySymbolSelect && currencySymbolCustom) {
 /**
  * Load Apprise settings and status
  */
-async function loadAppriseSettings() {
+async function loadAppriseSettings(force = false) {
     try {
         // Get current Apprise status
-        const statusResponse = await fetch('/api/admin/apprise/status', {
-            method: 'GET',
-            headers: {
-                'Authorization': 'Bearer ' + localStorage.getItem('auth_token'),
-                'Content-Type': 'application/json'
-            }
-        });
+        const statusResult = await fetchAppriseStatusCached(force);
 
-        if (statusResponse.status === 403) {
+        if (statusResult.status === 403) {
             // User is not admin, hide Apprise section
             const appriseCard = document.querySelector('.card:has(#appriseStatusBadge)');
             if (appriseCard) {
@@ -4599,7 +4677,7 @@ async function loadAppriseSettings() {
             return;
         }
 
-        if (statusResponse.status === 503) {
+        if (statusResult.status === 503) {
             // Apprise not available
             if (appriseNotAvailable) appriseNotAvailable.style.display = 'block';
             setDynamicText(appriseStatusBadge, 'Not Available');
@@ -4607,7 +4685,7 @@ async function loadAppriseSettings() {
             return;
         }
 
-        const statusData = await statusResponse.json();
+        const statusData = statusResult.data || {};
         
         // Update status badge
         if (appriseStatusBadge) {
@@ -4628,7 +4706,7 @@ async function loadAppriseSettings() {
         if (currentAppriseExpirationDays) currentAppriseExpirationDays.textContent = statusData.expiration_days ? statusData.expiration_days.join(', ') : '-';
 
         // Load settings from site settings
-        await loadAppriseSiteSettings();
+        await loadAppriseSiteSettings(force);
 
     } catch (error) {
         console.error('Error loading Apprise settings:', error);
@@ -4642,25 +4720,15 @@ async function loadAppriseSettings() {
 /**
  * Load Apprise site settings
  */
-async function loadAppriseSiteSettings() {
+async function loadAppriseSiteSettings(force = false) {
     try {
-        console.log('📥 Loading Apprise site settings...');
-        const response = await fetch('/api/admin/settings', {
-            method: 'GET',
-            headers: {
-                'Authorization': 'Bearer ' + localStorage.getItem('auth_token'),
-                'Content-Type': 'application/json'
-            }
-        });
-
-        console.log('📥 Load response status:', response.status);
-
-        if (!response.ok) {
+        const result = await fetchAdminSettingsCached(force);
+        if (!result || !result.ok) {
             console.warn('⚠️ Load response not OK, skipping settings load');
             return;
         }
 
-        const data = await response.json();
+        const data = result.data;
         console.log('📥 Loaded settings data:', data);
         
         // Check if Apprise settings exist in the data
@@ -4796,11 +4864,13 @@ async function saveAppriseSettings() {
 
         console.log('🔄 Reload response status:', reloadResponse.status);
 
+        invalidateAdminSettingsCache();
+        invalidateAppriseStatusCache();
         showToast(tSettings('messages.apprise_settings_saved_successfully', 'Apprise settings saved successfully'), 'success');
         
         // Reload status
         console.log('📱 Reloading Apprise settings...');
-        await loadAppriseSettings();
+        await loadAppriseSettings(true);
 
     } catch (error) {
         console.error('❌ Error saving Apprise settings:', error);
@@ -4976,10 +5046,12 @@ async function saveAppriseEnabledState(enabled) {
             }
         });
 
+        invalidateAdminSettingsCache();
+        invalidateAppriseStatusCache();
         console.log('✅ Apprise enabled state saved:', enabled);
         
         // Update status badge
-        await loadAppriseSettings();
+        await loadAppriseSettings(true);
 
     } catch (error) {
         console.error('❌ Error saving Apprise enabled state:', error);
@@ -5021,7 +5093,10 @@ function updateAppriseScopeDescription(scope) {
 /**
  * Setup Apprise event listeners
  */
+let _appriseListenersBound = false;
 function setupAppriseEventListeners() {
+    if (_appriseListenersBound) return;
+    _appriseListenersBound = true;
     // Enable/disable toggle
     if (appriseEnabledToggle) {
         appriseEnabledToggle.addEventListener('change', async function() {
@@ -5075,24 +5150,6 @@ function setupAppriseEventListeners() {
     }
 }
 
-// Initialize Apprise functionality
-document.addEventListener('DOMContentLoaded', function() {
-    setupAppriseEventListeners();
-    
-    // Load Apprise settings after auth is ready (admin only)
-    setTimeout(() => {
-        if (window.auth && window.auth.isAuthenticated && window.auth.isAuthenticated()) {
-            const currentUser = window.auth.getCurrentUser();
-            if (currentUser && currentUser.is_admin) {
-                loadAppriseSettings();
-                loadPaperlessSettings(); // Also load Paperless-ngx settings for admin
-            } else {
-                console.log('User is not admin, skipping Apprise settings load in deferred initialization');
-            }
-        }
-    }, 1000);
-});
-
 // ============================================================================
 // Paperless-ngx Integration Functions
 // ============================================================================
@@ -5110,23 +5167,15 @@ function togglePaperlessSettings(enabled) {
 /**
  * Load Paperless-ngx settings from the server
  */
-async function loadPaperlessSettings() {
+async function loadPaperlessSettings(force = false) {
     try {
-        const token = window.auth ? window.auth.getToken() : localStorage.getItem('auth_token');
-        
-        const response = await fetch('/api/admin/settings', {
-            method: 'GET',
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json'
-            }
-        });
-
-        if (!response.ok) {
+        const result = await fetchAdminSettingsCached(force);
+        if (!result || result.status === 403 || !result.ok) {
+            if (result && result.status === 403) return;
             throw new Error('Failed to load settings');
         }
 
-        const settings = await response.json();
+        const settings = result.data;
         
         // Update Paperless-ngx settings UI
         if (paperlessEnabledToggle) {
@@ -5202,6 +5251,7 @@ async function savePaperlessSettings() {
             const errorData = await response.json();
             throw new Error(errorData.message || 'Failed to save Paperless-ngx settings');
         }
+        invalidateAdminSettingsCache();
 
         // Also save the user preference for viewing documents in app
         const paperlessViewInApp = paperlessViewInAppToggle ? paperlessViewInAppToggle.checked : false;

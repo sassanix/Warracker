@@ -34,13 +34,13 @@ except Exception as e:
 DB_FUNCTIONS_IMPORTED = False
 try:
     # Try backend.db_handler first (Docker environment)
-    from backend.db_handler import get_site_setting, get_expiring_warranties
+    from backend.db_handler import get_site_setting, get_site_settings, get_expiring_warranties
     DB_FUNCTIONS_IMPORTED = True
     print("✅ Database functions imported from backend.db_handler")
 except ImportError:
     try:
         # Fallback to db_handler (development environment)
-        from db_handler import get_site_setting, get_expiring_warranties
+        from db_handler import get_site_setting, get_site_settings, get_expiring_warranties
         DB_FUNCTIONS_IMPORTED = True
         print("✅ Database functions imported from db_handler")
     except ImportError as e:
@@ -49,6 +49,9 @@ except ImportError:
         # Create dummy functions to prevent app crash
         def get_site_setting(key, default=None):
             return default
+        def get_site_settings(keys, defaults=None):
+            defaults = defaults or {}
+            return {k: defaults.get(k, '') for k in keys}
         def get_expiring_warranties(days):
             print(f"⚠️  Dummy get_expiring_warranties called with days={days} - returning empty list")
             return []
@@ -83,25 +86,47 @@ class AppriseNotificationHandler:
             
         try:
             # Priority: Environment Variable > Database Setting > Hardcoded Default
-            
-            # Load APPRISE_ENABLED with correct precedence
             env_enabled = os.getenv('APPRISE_ENABLED')
+            env_urls = os.getenv('APPRISE_URLS')
+            env_days = os.getenv('APPRISE_EXPIRATION_DAYS')
+            env_time = os.getenv('APPRISE_NOTIFICATION_TIME')
+            env_prefix = os.getenv('APPRISE_TITLE_PREFIX')
+
+            defaults = {
+                'apprise_enabled': 'false',
+                'apprise_urls': '',
+                'apprise_expiration_days': '7,30',
+                'apprise_notification_time': '09:00',
+                'apprise_title_prefix': '[Warracker]',
+            }
+            needed_keys = []
+            if env_enabled is None:
+                needed_keys.append('apprise_enabled')
+            if env_urls is None:
+                needed_keys.append('apprise_urls')
+            if env_days is None:
+                needed_keys.append('apprise_expiration_days')
+            if env_time is None:
+                needed_keys.append('apprise_notification_time')
+            if env_prefix is None:
+                needed_keys.append('apprise_title_prefix')
+
+            db_vals = get_site_settings(needed_keys, defaults) if needed_keys else {}
+
+            # Load APPRISE_ENABLED with correct precedence
             if env_enabled is not None:
                 self.enabled = env_enabled.lower() == 'true'
             else:
-                self.enabled = get_site_setting('apprise_enabled', 'false').lower() == 'true'
+                self.enabled = db_vals.get('apprise_enabled', 'false').lower() == 'true'
 
             # Load APPRISE_URLS with correct precedence
-            env_urls = os.getenv('APPRISE_URLS')
             if env_urls is not None:
                 self.notification_urls = [url.strip() for url in env_urls.split(',') if url.strip()]
             else:
-                urls_str = get_site_setting('apprise_urls', '')
-                if urls_str:
-                    self.notification_urls = [url.strip() for url in urls_str.split(',') if url.strip()]
+                urls_str = db_vals.get('apprise_urls', '')
+                self.notification_urls = [url.strip() for url in urls_str.split(',') if url.strip()] if urls_str else []
 
             # Load APPRISE_EXPIRATION_DAYS with correct precedence
-            env_days = os.getenv('APPRISE_EXPIRATION_DAYS')
             if env_days is not None:
                 try:
                     self.expiration_days = [int(day.strip()) for day in env_days.split(',') if day.strip()]
@@ -109,7 +134,7 @@ class AppriseNotificationHandler:
                     logger.warning(f"Invalid environment expiration days: {env_days}")
                     self.expiration_days = [7, 30]
             else:
-                expiration_days_str = get_site_setting('apprise_expiration_days', '7,30')
+                expiration_days_str = db_vals.get('apprise_expiration_days', '7,30')
                 if expiration_days_str:
                     try:
                         self.expiration_days = [int(day.strip()) for day in expiration_days_str.split(',') if day.strip()]
@@ -118,18 +143,16 @@ class AppriseNotificationHandler:
                         self.expiration_days = [7, 30]
 
             # Load APPRISE_NOTIFICATION_TIME with correct precedence
-            env_time = os.getenv('APPRISE_NOTIFICATION_TIME')
             if env_time is not None:
                 self.notification_time = env_time
             else:
-                self.notification_time = get_site_setting('apprise_notification_time', '09:00')
+                self.notification_time = db_vals.get('apprise_notification_time', '09:00')
 
             # Load APPRISE_TITLE_PREFIX with correct precedence
-            env_prefix = os.getenv('APPRISE_TITLE_PREFIX')
             if env_prefix is not None:
                 self.title_prefix = env_prefix
             else:
-                self.title_prefix = get_site_setting('apprise_title_prefix', '[Warracker]')
+                self.title_prefix = db_vals.get('apprise_title_prefix', '[Warracker]')
 
             # Initialize Apprise object if enabled
             if self.enabled and self.notification_urls:
@@ -258,30 +281,32 @@ class AppriseNotificationHandler:
 
         try:
             logger.info(f"Checking expiration notifications for days: {self.expiration_days}")
-            if eligible_user_ids is not None:
-                logger.info(f"Filtering notifications for {len(eligible_user_ids)} eligible users: {eligible_user_ids}")
-            
-            for days in self.expiration_days:
-                logger.info(f"Getting warranties expiring in {days} days...")
-                expiring_warranties = get_expiring_warranties(days)
-                logger.info(f"Found {len(expiring_warranties)} warranties expiring in {days} days")
-                
-                # Filter warranties by eligible user IDs if provided
-                if eligible_user_ids is not None:
-                    original_count = len(expiring_warranties)
-                    expiring_warranties = [w for w in expiring_warranties if w.get('user_id') in eligible_user_ids]
-                    logger.info(f"Filtered from {original_count} to {len(expiring_warranties)} warranties for eligible users")
-                
-                if expiring_warranties:
-                    success = self._send_expiration_batch(expiring_warranties, days)
-                    if success:
-                        results["sent"] += 1
-                        logger.info(f"Sent expiration notification for {len(expiring_warranties)} warranties expiring in {days} days")
+            eligible_user_set = set(eligible_user_ids) if eligible_user_ids is not None else None
+            if eligible_user_set is not None:
+                logger.info(f"Filtering notifications for {len(eligible_user_set)} eligible users: {eligible_user_ids}")
+
+            if self.expiration_days:
+                today = datetime.now().date()
+                max_days = max(self.expiration_days)
+                all_expiring = get_expiring_warranties(max_days)
+                if eligible_user_set is not None:
+                    all_expiring = [w for w in all_expiring if w.get('user_id') in eligible_user_set]
+                for days in self.expiration_days:
+                    cutoff_iso = (today + timedelta(days=days)).isoformat()
+                    expiring_warranties = [
+                        w for w in all_expiring
+                        if w.get('expiration_date') and w['expiration_date'] <= cutoff_iso
+                    ]
+                    if expiring_warranties:
+                        success = self._send_expiration_batch(expiring_warranties, days)
+                        if success:
+                            results["sent"] += 1
+                            logger.info(f"Sent expiration notification for {len(expiring_warranties)} warranties expiring in {days} days")
+                        else:
+                            results["errors"] += 1
+                            logger.error(f"Failed to send expiration notification for {days} days")
                     else:
-                        results["errors"] += 1
-                        logger.error(f"Failed to send expiration notification for {days} days")
-                else:
-                    logger.info(f"No eligible warranties expiring in {days} days")
+                        logger.info(f"No eligible warranties expiring in {days} days")
 
         except Exception as e:
             logger.error(f"Error in send_expiration_notifications: {e}")
