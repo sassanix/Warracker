@@ -8,6 +8,22 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 logger = logging.getLogger(__name__)
 
+# Explicit networks, not is_private: ipaddress counts documentation
+# ranges such as 203.0.113.0/24 as private, and those are not peers
+# a proxy would ever connect from. Pre-compiled once at import time
+# rather than re-parsing 8 CIDRs on every HTTP request.
+_TRUSTED_PROXY_NETWORKS = (
+    ipaddress.ip_network('127.0.0.0/8'),
+    ipaddress.ip_network('10.0.0.0/8'),
+    ipaddress.ip_network('172.16.0.0/12'),
+    ipaddress.ip_network('192.168.0.0/16'),
+    ipaddress.ip_network('169.254.0.0/16'),
+    ipaddress.ip_network('::1/128'),
+    ipaddress.ip_network('fc00::/7'),
+    ipaddress.ip_network('fe80::/10'),
+)
+
+
 def _forwarded_headers_trusted(remote_addr):
     """Whether X-Forwarded-* headers from this peer may be believed.
 
@@ -28,21 +44,8 @@ def _forwarded_headers_trusted(remote_addr):
         addr = ipaddress.ip_address(remote_addr or '')
     except ValueError:
         return False
-    # Explicit networks, not is_private: ipaddress counts documentation
-    # ranges such as 203.0.113.0/24 as private, and those are not peers
-    # a proxy would ever connect from.
-    trusted = (
-        ipaddress.ip_network('127.0.0.0/8'),
-        ipaddress.ip_network('10.0.0.0/8'),
-        ipaddress.ip_network('172.16.0.0/12'),
-        ipaddress.ip_network('192.168.0.0/16'),
-        ipaddress.ip_network('169.254.0.0/16'),
-        ipaddress.ip_network('::1/128'),
-        ipaddress.ip_network('fc00::/7'),
-        ipaddress.ip_network('fe80::/10'),
-    )
     return any(
-        addr.version == net.version and addr in net for net in trusted
+        addr.version == net.version and addr in net for net in _TRUSTED_PROXY_NETWORKS
     )
 
 
@@ -210,6 +213,10 @@ def create_app(config_name=None):
     
     # Create Flask app instance
     app = Flask(__name__)
+    # Flask 3 ignores deprecated JSON_SORT_KEYS / JSONIFY_PRETTYPRINT_REGULAR;
+    # configure the JSON provider directly to avoid sorting every dict key on every response.
+    app.json.sort_keys = False
+    app.json.compact = True
     
     # Apply ProxyFix middleware for reverse proxy support, guarded so
     # forwarded headers from untrusted (directly exposed) peers are
@@ -303,9 +310,17 @@ def create_app(config_name=None):
                 if path.startswith('api/'):
                     return jsonify({'error': 'Not found'}), 404
                 full = os.path.join(frontend_dir, path)
-                if path and os.path.isfile(full):
-                    return send_from_directory(frontend_dir, path)
-                return send_from_directory(frontend_dir, 'index.html')
+                target = path if (path and os.path.isfile(full)) else 'index.html'
+                lower = target.lower()
+                if lower.endswith('.html') or lower == 'sw.js':
+                    max_age = 0
+                elif lower.startswith('locales/'):
+                    max_age = 300
+                elif lower.endswith('.js'):
+                    max_age = 0
+                else:
+                    max_age = 604800
+                return send_from_directory(frontend_dir, target, max_age=max_age)
 
             logger.info("DISABLE_NGINX=true: Flask will serve the frontend directly")
         

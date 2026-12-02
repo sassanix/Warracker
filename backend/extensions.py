@@ -77,14 +77,13 @@ def initialize_extensions(app):
             logger.critical(f"CRITICAL: Failed to initialize database pool: {e}")
             raise
     
-    # Initialize Apprise notification handler
+    # Initialize Apprise notification handler (reuse module singleton to avoid duplicate DB loads)
     try:
         try:
-            from .apprise_handler import AppriseNotificationHandler
+            from .apprise_handler import apprise_handler
         except ImportError:
-            from apprise_handler import AppriseNotificationHandler
+            from apprise_handler import apprise_handler
         
-        apprise_handler = AppriseNotificationHandler()
         app.config['APPRISE_HANDLER'] = apprise_handler
         app.config['APPRISE_AVAILABLE'] = True
         logger.info("Apprise notification handler initialized successfully")

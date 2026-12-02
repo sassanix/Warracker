@@ -652,3 +652,85 @@ def test_scope_switch_race_and_non_owner_editability_in_node():
     assert r.returncode == 0, r.stderr or r.stdout
 
 
+def test_add_warranty_duration_matches_relativedelta_edge_cases():
+    """Fast calendar math in warranties_routes must match dateutil.relativedelta exactly."""
+    from dateutil.relativedelta import relativedelta
+    from backend.warranties_routes import _add_warranty_duration
+
+    cases = [
+        (date(2024, 2, 29), 1, 0, 0),
+        (date(2024, 2, 29), 4, 0, 0),
+        (date(2024, 1, 31), 0, 1, 0),
+        (date(2024, 1, 31), 0, 1, 1),
+        (date(2023, 1, 31), 0, 1, 0),
+        (date(2025, 3, 31), 0, 1, 15),
+        (date(2025, 12, 31), 2, 14, 45),
+        (date(2025, 6, 15), 0, 0, 90),
+    ]
+    for start_dt, yrs, mos, days in cases:
+        expected = start_dt + relativedelta(years=yrs, months=mos, days=days)
+        assert _add_warranty_duration(start_dt, yrs, mos, days) == expected
+
+
+def test_backend_batching_and_hot_path_optimizations():
+    """Guard backend O(1) batching, index migration, and hot-path caches against regression."""
+    mig_059 = (BACKEND / "migrations" / "059_add_performance_indexes.sql").read_text(encoding="utf-8")
+    for idx in (
+        "idx_warranties_invoice_path",
+        "idx_warranties_user_active_order",
+        "idx_user_sessions_token_user_expires",
+        "idx_serial_numbers_warranty_inc",
+    ):
+        assert idx in mig_059
+
+    wr_src = (BACKEND / "warranties_routes.py").read_text(encoding="utf-8")
+    assert "def _delete_stored_files(" in wr_src
+    assert "execute_values(" in wr_src
+    assert "_TIMEZONES_JSON_CACHE" in wr_src
+
+    notif_src = (BACKEND / "notifications.py").read_text(encoding="utf-8")
+    assert "UNNEST(" in notif_src
+    assert "cur.execute(\"SELECT 1\")" not in notif_src
+
+    file_src = (BACKEND / "file_routes.py").read_text(encoding="utf-8")
+    assert "send_from_directory(" in file_src
+    assert "response.headers['Connection'] = 'close'" not in file_src
+
+    stats_src = (BACKEND / "statistics_routes.py").read_text(encoding="utf-8")
+    assert "information_schema.tables" not in stats_src
+
+    auth_src = (BACKEND / "auth_routes.py").read_text(encoding="utf-8")
+    assert "information_schema.tables" not in auth_src
+
+
+def test_frontend_and_infra_anti_thrashing_guards():
+    """Guard against layout thrashing, 50ms polling loops, settings API storms, and Nginx regressions."""
+    renderer_src = (FRONTEND / "js" / "components" / "warrantyRenderer.js").read_text(encoding="utf-8")
+    assert "alignGridHeights" not in renderer_src
+    assert "RENDER_CHUNK_SIZE" in renderer_src
+
+    currency_src = (FRONTEND / "js" / "lib" / "currency.js").read_text(encoding="utf-8")
+    assert "setTimeout(updatePosition, 50)" not in currency_src
+
+    script_src = (FRONTEND / "script.js").read_text(encoding="utf-8")
+    assert "setTimeout(updatePosition, 50)" not in script_src
+    assert "const alignHeights =" not in script_src
+
+    wlc_src = (FRONTEND / "js" / "controllers" / "warrantyListController.js").read_text(encoding="utf-8")
+    assert "export function applyFilterBatch(" in wlc_src
+    assert "export function clearAllFilters(" in wlc_src
+    assert "{ silent: true }" in wlc_src
+
+    settings_src = (FRONTEND / "settings-new.js").read_text(encoding="utf-8")
+    assert "function fetchAdminSettingsCached(" in settings_src
+    assert "function fetchTimezonesCached(" in settings_src
+
+    nginx_src = (REPO / "nginx.conf").read_text(encoding="utf-8")
+    assert "upstream warracker_backend" in nginx_src
+    assert "keepalive 32;" in nginx_src
+    assert "gzip_proxied any;" in nginx_src
+    assert "open_file_cache " in nginx_src
+
+    wrapper_src = (REPO / "Docker" / "nginx-wrapper.sh").read_text(encoding="utf-8")
+    assert "cp /run/nginx-init/default.conf /etc/nginx/conf.d/default.conf" in wrapper_src
+    assert "mv /run/nginx-init/default.conf" not in wrapper_src

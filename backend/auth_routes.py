@@ -85,27 +85,24 @@ def register():
         # Check if registration is enabled
         conn = db_handler.get_db_connection()
         with conn.cursor() as cur:
-            # Check if settings table exists
-            cur.execute("""
-                SELECT EXISTS (
-                    SELECT FROM information_schema.tables 
-                    WHERE table_name = 'site_settings'
-                )
-            """)
-            table_exists = cur.fetchone()[0]
-            
             registration_enabled = True
-            if table_exists:
-                # Get registration_enabled setting
+            table_exists = True
+            cur.execute("SAVEPOINT reg_settings_check")
+            try:
                 cur.execute("SELECT value FROM site_settings WHERE key = 'registration_enabled'")
                 result = cur.fetchone()
-                
                 if result:
                     registration_enabled = result[0].lower() == 'true'
-            
-            # Check if there are any users (first user can register regardless of setting)
-            cur.execute('SELECT COUNT(*) FROM users')
-            user_count = cur.fetchone()[0]
+                cur.execute("RELEASE SAVEPOINT reg_settings_check")
+            except Exception:
+                table_exists = False
+                cur.execute("ROLLBACK TO SAVEPOINT reg_settings_check")
+                cur.execute("RELEASE SAVEPOINT reg_settings_check")
+
+            # Check if any user already exists (first user can register regardless of setting)
+            cur.execute('SELECT EXISTS (SELECT 1 FROM users)')
+            has_existing_users = cur.fetchone()[0]
+            user_count = 1 if has_existing_users else 0
 
             # AUTH-12: OIDC-only mode forbids local registration outright,
             # including the first user, who must be provisioned via OIDC.
@@ -829,11 +826,10 @@ def delete_account():
             # Remove unreferenced local files on disk after commit succeeds.
             if user_file_paths:
                 try:
-                    from .warranties_routes import _delete_stored_file
+                    from .warranties_routes import _delete_stored_files
                 except ImportError:
-                    from warranties_routes import _delete_stored_file
-                for stored_path in set(user_file_paths):
-                    _delete_stored_file(cursor, stored_path)
+                    from warranties_routes import _delete_stored_files
+                _delete_stored_files(cursor, user_file_paths)
                 conn.rollback()
             
             return jsonify({'message': 'Account deleted successfully'}), 200
@@ -879,40 +875,12 @@ def is_valid_timezone(tz):
 @auth_bp.route('/registration-status', methods=['GET'])
 def check_registration_status():
     """Check if registration is enabled"""
-    conn = None
     try:
-        conn = db_handler.get_db_connection()
-        with conn.cursor() as cur:
-            # Check if settings table exists
-            cur.execute("""
-                SELECT EXISTS (
-                    SELECT FROM information_schema.tables 
-                    WHERE table_name = 'site_settings'
-                )
-            """)
-            table_exists = cur.fetchone()[0]
-            
-            if not table_exists:
-                # If table doesn't exist, registration is enabled by default
-                return jsonify({"enabled": True}), 200
-            
-            # Get registration_enabled setting
-            cur.execute("SELECT value FROM site_settings WHERE key = 'registration_enabled'")
-            result = cur.fetchone()
-            
-            if not result:
-                # If setting doesn't exist, registration is enabled by default
-                return jsonify({"enabled": True}), 200
-            
-            registration_enabled = result[0].lower() == 'true'
-            
-            return jsonify({"enabled": registration_enabled}), 200
+        val = db_handler.get_site_setting('registration_enabled', 'true')
+        return jsonify({"enabled": str(val).lower() == 'true'}), 200
     except Exception as e:
         current_app.logger.error(f"Error checking registration status: {e}")
         return jsonify({"enabled": True}), 200  # Default to enabled on error
-    finally:
-        if conn:
-            db_handler.release_db_connection(conn)
 
 @auth_bp.route('/password/reset', methods=['POST'])
 def reset_password():
@@ -1193,76 +1161,52 @@ def send_email_change_notice(old_email, new_email):
 def get_preferences():
     """Get user preferences with default values"""
     user_id = request.user['id']
+    conn = None
+    cursor = None
     try:
         conn = db_handler.get_db_connection()
+        conn.autocommit = True
         cursor = conn.cursor()
-        
+
         try:
-            # Check if user_preferences table exists
+            # Single PK lookup with LEFT JOIN covers both existing preferences and
+            # users without a user_preferences row yet (no information_schema scan).
             cursor.execute("""
-                SELECT EXISTS (
-                    SELECT FROM information_schema.tables 
-                    WHERE table_name = 'user_preferences'
-                )
-            """)
-            table_exists = cursor.fetchone()[0]
-            
-            if not table_exists:
-                # Return default preferences if table doesn't exist
-                default_preferences = {
-                    'email_notifications': True,
-                    'default_view': 'grid',
-                    'theme': 'light',
-                    'expiring_soon_days': 30,
-                    'notification_frequency': 'daily',
-                    'notification_time': '09:00',
-                    'timezone': 'UTC',
-                    'notification_channel': 'email',
-                    'currency_symbol': '$',
-                    'date_format': 'MDY',
-                    'paperless_view_in_app': False
-                }
-                return jsonify(default_preferences), 200
-            
-            # Get user preferences with language preference from users table
-            cursor.execute("""
-                SELECT up.email_notifications, up.default_view, up.theme, up.expiring_soon_days, 
-                       up.notification_frequency, up.notification_time, up.timezone, up.currency_symbol, up.date_format, up.notification_channel, up.apprise_notification_time, up.apprise_notification_frequency, up.apprise_timezone, up.currency_position, up.paperless_view_in_app,
+                SELECT up.user_id, up.email_notifications, up.default_view, up.theme, up.expiring_soon_days,
+                       up.notification_frequency, up.notification_time, up.timezone, up.currency_symbol, up.date_format,
+                       up.notification_channel, up.apprise_notification_time, up.apprise_notification_frequency,
+                       up.apprise_timezone, up.currency_position, up.paperless_view_in_app,
                        u.preferred_language, up.saved_filters
-                FROM user_preferences up
-                JOIN users u ON up.user_id = u.id
-                WHERE up.user_id = %s
+                FROM users u
+                LEFT JOIN user_preferences up ON up.user_id = u.id
+                WHERE u.id = %s
             """, (user_id,))
-            
-            preferences_data = cursor.fetchone()
-            
-            if preferences_data:
+
+            row = cursor.fetchone()
+
+            if row and row[0] is not None:
                 preferences = {
-                    'email_notifications': preferences_data[0],
-                    'default_view': preferences_data[1],
-                    'theme': preferences_data[2],
-                    'expiring_soon_days': preferences_data[3],
-                    'notification_frequency': preferences_data[4],
-                    'notification_time': preferences_data[5],
-                    'timezone': preferences_data[6],
-                    'currency_symbol': preferences_data[7] if preferences_data[7] else '$',
-                    'date_format': preferences_data[8] if preferences_data[8] else 'MDY',
-                    'notification_channel': preferences_data[9] if preferences_data[9] else 'email',
-                    'apprise_notification_time': preferences_data[10] if preferences_data[10] else '09:00',
-                    'apprise_notification_frequency': preferences_data[11] if preferences_data[11] else 'daily',
-                    'apprise_timezone': preferences_data[12] if preferences_data[12] else 'UTC',
-                    'currency_position': preferences_data[13] if preferences_data[13] else 'left',
-                    'paperless_view_in_app': preferences_data[14] if len(preferences_data) > 14 and preferences_data[14] is not None else False,
-                    'preferred_language': preferences_data[15] if len(preferences_data) > 15 and preferences_data[15] else 'en',
-                    'saved_filters': preferences_data[16] if len(preferences_data) > 16 and preferences_data[16] is not None else None
+                    'email_notifications': row[1],
+                    'default_view': row[2],
+                    'theme': row[3],
+                    'expiring_soon_days': row[4],
+                    'notification_frequency': row[5],
+                    'notification_time': row[6],
+                    'timezone': row[7],
+                    'currency_symbol': row[8] if row[8] else '$',
+                    'date_format': row[9] if row[9] else 'MDY',
+                    'notification_channel': row[10] if row[10] else 'email',
+                    'apprise_notification_time': row[11] if row[11] else '09:00',
+                    'apprise_notification_frequency': row[12] if row[12] else 'daily',
+                    'apprise_timezone': row[13] if row[13] else 'UTC',
+                    'currency_position': row[14] if row[14] else 'left',
+                    'paperless_view_in_app': row[15] if row[15] is not None else False,
+                    'preferred_language': row[16] if row[16] else 'en',
+                    'saved_filters': row[17] if row[17] is not None else None,
                 }
             else:
-                # Create default preferences for user, but get language from users table
-                cursor.execute("SELECT preferred_language FROM users WHERE id = %s", (user_id,))
-                user_lang = cursor.fetchone()
-                preferred_language = user_lang[0] if user_lang and user_lang[0] else 'en'
-                
-                default_preferences = {
+                preferred_language = row[16] if (row and row[16]) else 'en'
+                preferences = {
                     'email_notifications': True,
                     'default_view': 'grid',
                     'theme': 'light',
@@ -1275,12 +1219,11 @@ def get_preferences():
                     'date_format': 'MDY',
                     'currency_position': 'left',
                     'paperless_view_in_app': False,
-                    'preferred_language': preferred_language
+                    'preferred_language': preferred_language,
                 }
-                preferences = default_preferences
-            
+
             return jsonify(preferences), 200
-            
+
         except Exception as e:
             current_app.logger.error(f"Database error in get_preferences: {str(e)}")
             default_preferences = {
@@ -1300,8 +1243,10 @@ def get_preferences():
             }
             return jsonify(default_preferences), 200
         finally:
-            cursor.close()
-            db_handler.release_db_connection(conn)
+            if cursor:
+                cursor.close()
+            if conn:
+                db_handler.release_db_connection(conn)
             
     except Exception as e:
         current_app.logger.error(f"Error in get_preferences: {str(e)}")

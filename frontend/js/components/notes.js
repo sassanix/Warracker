@@ -323,7 +323,6 @@ function buildFormData(warranty, noteValue) {
 async function refreshWarranties() {
 	if (window.warrantyListController?.loadWarranties) {
 		await window.warrantyListController.loadWarranties(true);
-		callIfExists(window.warrantyListController.applyFilters);
 		return;
 	}
 	if (typeof window.loadWarranties === 'function') {
@@ -336,6 +335,7 @@ function updateStoreNotes(noteValue) {
 	const warranties = getWarranties();
 	const index = warranties.findIndex((w) => w.id === state.warrantyId);
 	if (index === -1) return;
+	if (warranties[index].notes === noteValue) return;
 	const updated = [...warranties];
 	updated[index] = { ...updated[index], notes: noteValue };
 	setWarranties(updated);
@@ -397,6 +397,7 @@ function updateStoreNoteEntryCount(count) {
 	const warranties = getWarranties();
 	const index = warranties.findIndex((w) => w.id === state.warrantyId);
 	if (index === -1) return;
+	if (Number(warranties[index].note_entry_count || 0) === count) return;
 	const updated = [...warranties];
 	updated[index] = { ...updated[index], note_entry_count: count };
 	setWarranties(updated);

@@ -103,6 +103,10 @@ def token_required(f):
         session_revoked = False
         try:
             conn = db_handler.get_db_connection()
+            # Use autocommit for this single read-only query so psycopg2 skips
+            # sending an implicit BEGIN and a trailing ROLLBACK network roundtrip.
+            # release_db_connection() resets autocommit back to False on return.
+            conn.autocommit = True
             with conn.cursor() as cur:
                 # Fetch active user and (when token carries a jti) validate the
                 # session row in a single round-trip so high-frequency API calls
@@ -126,7 +130,8 @@ def token_required(f):
                         has_owner_column = True
                     except Exception as e:
                         current_app.logger.warning(f"Failed to query with is_owner column, falling back: {e}")
-                        conn.rollback()
+                        if not conn.autocommit:
+                            conn.rollback()
                         cur.execute(
                             'SELECT u.id, u.username, u.email, u.is_admin, '
                             'EXISTS ('
@@ -157,11 +162,11 @@ def token_required(f):
                     except Exception as e:
                         # If the query fails (likely because is_owner column doesn't exist), rollback and try again
                         current_app.logger.warning(f"Failed to query with is_owner column, falling back: {e}")
-                        conn.rollback()  # Rollback the failed transaction
+                        if not conn.autocommit:
+                            conn.rollback()  # Rollback the failed transaction
                         cur.execute('SELECT id, username, email, is_admin FROM users WHERE id = %s AND is_active = TRUE', (user_id,))
                         user = cur.fetchone()
                         has_owner_column = False
-            conn.rollback()  # end the read-only transaction before releasing
         except HTTPException:
             # Let HTTP errors (e.g. 413 from oversized uploads) propagate to
             # the app's error handlers instead of being masked as a 500 here.

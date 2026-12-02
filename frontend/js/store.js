@@ -92,9 +92,19 @@ export function dispatch(eventName, detail) {
 export const getState = () => ({ ...state });
 
 // Warranties
+let warrantiesById = new Map();
 export const getWarranties = () => state.warranties.slice();
+export const getWarrantiesRef = () => state.warranties;
+export const getWarrantyById = (id) => warrantiesById.get(Number(id)) || warrantiesById.get(id) || null;
 export function setWarranties(newWarranties = [], metadata = {}) {
   state.warranties = Array.isArray(newWarranties) ? [...newWarranties] : [];
+  warrantiesById = new Map();
+  for (let i = 0; i < state.warranties.length; i += 1) {
+    const w = state.warranties[i];
+    if (w && w.id !== undefined && w.id !== null) {
+      warrantiesById.set(Number(w.id), w);
+    }
+  }
   if (typeof metadata.warrantiesLoaded === 'boolean') {
     state.warrantiesLoaded = metadata.warrantiesLoaded;
   }
@@ -105,7 +115,7 @@ export function setWarranties(newWarranties = [], metadata = {}) {
     state.lastLoadedIncludesArchived = metadata.lastLoadedIncludesArchived;
   }
   dispatch(StoreEvents.WARRANTIES_CHANGED, {
-    warranties: getWarranties(),
+    warranties: state.warranties,
     meta: {
       warrantiesLoaded: state.warrantiesLoaded,
       lastLoadedArchived: state.lastLoadedArchived,
@@ -120,18 +130,25 @@ export const didLastLoadIncludeArchived = () => state.lastLoadedIncludesArchived
 
 // Filters
 export const getFilters = () => ({ ...state.filters });
-export function updateFilter(key, value) {
+export function updateFilter(key, value, options = {}) {
   if (!(key in state.filters)) return;
+  if (state.filters[key] === value && !options.force) return;
   state.filters[key] = value;
-  dispatch(StoreEvents.FILTERS_CHANGED, { filters: getFilters() });
+  if (!options.silent) {
+    dispatch(StoreEvents.FILTERS_CHANGED, { filters: getFilters() });
+  }
 }
-export function setFilters(nextFilters = {}) {
+export function setFilters(nextFilters = {}, options = {}) {
   state.filters = { ...state.filters, ...nextFilters };
-  dispatch(StoreEvents.FILTERS_CHANGED, { filters: getFilters() });
+  if (!options.silent) {
+    dispatch(StoreEvents.FILTERS_CHANGED, { filters: getFilters() });
+  }
 }
-export function resetFilters() {
+export function resetFilters(options = {}) {
   state.filters = { ...initialFilters };
-  dispatch(StoreEvents.FILTERS_CHANGED, { filters: getFilters() });
+  if (!options.silent) {
+    dispatch(StoreEvents.FILTERS_CHANGED, { filters: getFilters() });
+  }
 }
 
 // Loading

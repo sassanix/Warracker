@@ -26,7 +26,17 @@
     <script src="theme-loader.js?v=20250119001"></script> <!-- Apply theme early -->
 
     <!-- Font Awesome for icons -->
+    <link rel="preload" href="vendor/fontawesome/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=20261001001">
+    <!-- Preload core ES modules to avoid serial import waterfall -->
+    <link rel="modulepreload" href="js/index.js?v=20261129004">
+    <link rel="modulepreload" href="js/bootstrap.js">
+    <link rel="modulepreload" href="js/store.js">
+    <link rel="modulepreload" href="js/services/apiService.js">
+    <link rel="modulepreload" href="js/services/authService.js">
+    <link rel="modulepreload" href="js/controllers/warrantyListController.js">
+    <link rel="modulepreload" href="js/components/warrantyRenderer.js">
+    <link rel="modulepreload" href="js/lib/warrantyProcessing.js">
     <!-- Load header fix styles to ensure consistent header styling -->
     <link rel="stylesheet" href="header-fix.css?v=20250119001">
     <!-- Load fix for auth buttons -->
@@ -36,7 +46,6 @@
     
     <!-- i18next Local Scripts -->
     <script src="js/lib/i18next.min.js?v=20250119001"></script>
-    <script src="js/lib/i18nextHttpBackend.min.js?v=20250119001"></script>
     <script src="js/lib/i18nextBrowserLanguageDetector.min.js?v=20250119001"></script>
     
     <!-- i18n Configuration -->
@@ -1583,22 +1592,21 @@
 
             if (applyFiltersBtn) {
                 applyFiltersBtn.addEventListener('click', function () {
-                    [statusFilter, tagFilter, vendorFilter, warrantyTypeFilter].forEach(function (el) {
-                        if (el) el.dispatchEvent(new Event('change', { bubbles: true }));
-                    });
-                    // Persist filters including search
-                    try {
-                        var prefix = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');
-                        var searchInput = document.getElementById('searchWarranties');
-                        var filtersToSave = {
-                            status: statusFilter ? statusFilter.value : 'all',
-                            tag: tagFilter ? tagFilter.value : 'all',
-                            vendor: vendorFilter ? vendorFilter.value : 'all',
-                            warranty_type: warrantyTypeFilter ? warrantyTypeFilter.value : 'all',
-                            search: searchInput ? searchInput.value : ''
-                        };
-                        localStorage.setItem(prefix + 'warrantyFilters', JSON.stringify(filtersToSave));
-                    } catch (e) { /* no-op */ }
+                    var searchInput = document.getElementById('searchWarranties');
+                    var nextFilters = {
+                        status: statusFilter ? statusFilter.value : 'all',
+                        tag: tagFilter ? tagFilter.value : 'all',
+                        vendor: vendorFilter ? vendorFilter.value : 'all',
+                        warranty_type: warrantyTypeFilter ? warrantyTypeFilter.value : 'all',
+                        search: searchInput ? searchInput.value.toLowerCase() : ''
+                    };
+                    if (window.warrantyListController && typeof window.warrantyListController.applyFilterBatch === 'function') {
+                        window.warrantyListController.applyFilterBatch(nextFilters);
+                    } else {
+                        [statusFilter, tagFilter, vendorFilter, warrantyTypeFilter].forEach(function (el) {
+                            if (el) el.dispatchEvent(new Event('change', { bubbles: true }));
+                        });
+                    }
                     window.updateFilterIndicator();
                     if (filterPopover) filterPopover.classList.remove('active');
                 });
@@ -1618,10 +1626,14 @@
                         if (searchInput.parentElement) searchInput.parentElement.classList.remove('active-search');
                     }
                     if (clearSearchBtn) clearSearchBtn.style.display = 'none';
-                    
-                    [statusFilter, tagFilter, vendorFilter, warrantyTypeFilter].forEach(function (el) {
-                        if (el) el.dispatchEvent(new Event('change', { bubbles: true }));
-                    });
+
+                    if (window.warrantyListController && typeof window.warrantyListController.clearAllFilters === 'function') {
+                        window.warrantyListController.clearAllFilters();
+                    } else {
+                        [statusFilter, tagFilter, vendorFilter, warrantyTypeFilter].forEach(function (el) {
+                            if (el) el.dispatchEvent(new Event('change', { bubbles: true }));
+                        });
+                    }
                     // Clear persisted filter preferences on reset (including search and sort)
                     try {
                         var prefix = (window.getPreferenceKeyPrefix ? window.getPreferenceKeyPrefix() : 'user_');

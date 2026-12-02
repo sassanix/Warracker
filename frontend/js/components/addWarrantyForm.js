@@ -533,8 +533,6 @@ export async function handleFormSubmit(event) {
 		resetAddWarrantyWizard();
 		console.log('[addWarrantyForm] Loading warranties after creation...');
 		await loadWarranties(true);
-		console.log('[addWarrantyForm] Applying filters...');
-		applyFilters();
 		handleAutoLink(created?.id, {
 			invoice: invoiceStorage === 'paperless' ? invoiceFile : null,
 			manual: manualStorage === 'paperless' ? manualFile : null,

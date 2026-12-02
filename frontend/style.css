@@ -797,7 +797,7 @@ input.invalid {
   overflow: hidden;
   overflow-wrap: break-word;
   word-break: break-word;
-  transition: var(--transition);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
   border: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
@@ -3338,6 +3338,8 @@ input.invalid {
   display: flex;
   flex-direction: column;
   height: auto; /* Allow height to be determined by content */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
 }
 
 /* Ensure content is properly structured */
@@ -3368,6 +3370,8 @@ input.invalid {
   display: flex;
   flex-direction: column;
   margin-bottom: 15px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 150px;
 }
 
 .list-view .warranty-content {

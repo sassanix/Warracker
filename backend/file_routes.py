@@ -326,8 +326,8 @@ def secure_file_access(filename):
         db_search_path = f"uploads/{filename}"
 
         conn = get_db_connection()
+        conn.autocommit = True
         with conn.cursor() as cur:
-            logger.info(f"[SECURE_FILE] Searching DB for paths like: '{db_search_path}' (repr: {repr(db_search_path)})")
             access = _check_file_access(cur, db_search_path, user_id, is_admin)
         release_db_connection(conn)
         conn = None
@@ -339,8 +339,6 @@ def secure_file_access(filename):
             return jsonify({"message": "You are not authorized to access this file"}), 403
 
         upload_dir = current_app.config['UPLOAD_FOLDER']
-        logger.info(f"[SECURE_FILE] User {user_id} authorized for file '{filename}'. Attempting to serve from {upload_dir}.")
-
         target_file_path_for_send = _resolve_upload_file_path(upload_dir, filename)
         if not target_file_path_for_send or not os.path.exists(target_file_path_for_send):
             logger.error(f"[SECURE_FILE] File '{filename}' does not exist in {upload_dir}")
@@ -350,57 +348,23 @@ def secure_file_access(filename):
             logger.error(f"[SECURE_FILE] Path '{target_file_path_for_send}' exists but is not a file")
             return jsonify({"message": "Invalid file"}), 400
 
-        # Check file size and readability
-        try:
-            file_size = os.path.getsize(target_file_path_for_send)
-            logger.info(f"[SECURE_FILE] File size: {file_size} bytes")
-
-            with open(target_file_path_for_send, 'rb') as f:
-                f.read(1)
-                f.seek(0)
-
-        except (OSError, IOError) as e:
-            logger.error(f"[SECURE_FILE] Cannot read file '{target_file_path_for_send}': {e}")
-            return jsonify({"message": "File read error"}), 500
-
         try:
             guessed_mime, _ = mimetypes.guess_type(target_file_path_for_send)
             safe_mime, disposition, csp = _safe_serving_headers(guessed_mime, filename)
 
-            logger.info(f"[SECURE_FILE] Serving file with size {file_size} bytes, mimetype: {safe_mime}")
-
-            def generate():
-                try:
-                    with open(target_file_path_for_send, 'rb') as f:
-                        chunk_size = 4096  # 4KB chunks
-                        total_sent = 0
-                        while True:
-                            chunk = f.read(chunk_size)
-                            if not chunk:
-                                break
-                            total_sent += len(chunk)
-                            logger.debug(f"[SECURE_FILE] Streaming chunk: {len(chunk)} bytes, total sent: {total_sent}/{file_size}")
-                            yield chunk
-                        logger.info(f"[SECURE_FILE] Streaming completed: {total_sent}/{file_size} bytes sent")
-                except Exception as e:
-                    logger.error(f"[SECURE_FILE] Error during streaming: {e}")
-                    raise
-
-            response = Response(
-                generate(),
+            response = send_from_directory(
+                upload_dir,
+                filename,
                 mimetype=safe_mime,
-                headers={
-                    'Content-Length': str(file_size),
-                    'Content-Disposition': disposition,
-                    'Content-Security-Policy': csp,
-                    'Accept-Ranges': 'bytes',
-                    'Cache-Control': 'no-cache, no-store, must-revalidate',
-                    'Pragma': 'no-cache',
-                    'Expires': '0',
-                    'X-Content-Type-Options': 'nosniff',
-                    'Connection': 'close'
-                }
+                max_age=0,
+                conditional=False,
             )
+            response.headers['Content-Disposition'] = disposition
+            response.headers['Content-Security-Policy'] = csp
+            response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+            response.headers['Pragma'] = 'no-cache'
+            response.headers['Expires'] = '0'
+            response.headers['X-Content-Type-Options'] = 'nosniff'
             return response
         except Exception as send_error:
             logger.error(f"[SECURE_FILE] Error serving file: {send_error}")
@@ -425,6 +389,7 @@ def serve_paperless_document(paperless_id: int):
         # Authorize and fetch Paperless settings, then release the pooled
         # DB connection BEFORE performing outbound HTTP I/O to Paperless.
         conn = get_db_connection()
+        conn.autocommit = True
         with conn.cursor() as cur:
             access = check_paperless_document_access(cur, user_id, is_admin, paperless_id)
         if access == "not_found":
@@ -448,26 +413,13 @@ def serve_paperless_document(paperless_id: int):
             logger.error(f"[PAPERLESS_FILE] Failed to retrieve document {paperless_id}: {message}")
             return jsonify({"message": "Document not found"}), 404
         
-        # Stream the document content
-        def generate():
-            chunk_size = 4096
-            total_sent = 0
-            remaining = len(content)
-            
-            while remaining > 0:
-                chunk_size_actual = min(chunk_size, remaining)
-                chunk = content[total_sent:total_sent + chunk_size_actual]
-                total_sent += chunk_size_actual
-                remaining -= chunk_size_actual
-                yield chunk
-
         # Only passive MIME types (PDF, raster images, plain text) may be served
         # inline; active content (HTML, SVG, XML, etc.) is forced to download
         # as application/octet-stream with a sandbox CSP.
         safe_mime, disposition, csp = _safe_serving_headers(content_type, f"paperless_document_{paperless_id}")
 
         response = Response(
-            generate(),
+            content,
             mimetype=safe_mime,
             headers={
                 'Content-Length': str(len(content)),
@@ -1128,24 +1080,26 @@ def cleanup_invalid_paperless_documents():
         release_db_connection(conn)
         conn = None
 
-        to_clear = []
+        to_clear_by_field = {}
+        existence_cache = {}
         for warranty in warranties:
             warranty_id, product_name, invoice_id, manual_id, photo_id, other_id = warranty
             
             # Check each document ID
-            document_fields = [
+            document_fields = (
                 ('paperless_invoice_id', invoice_id),
                 ('paperless_manual_id', manual_id),
                 ('paperless_photo_id', photo_id),
-                ('paperless_other_id', other_id)
-            ]
+                ('paperless_other_id', other_id),
+            )
             
             for field_name, doc_id in document_fields:
                 if doc_id is not None:
                     cleanup_results['checked'] += 1
-                    
                     try:
-                        existence = paperless_handler.document_existence(doc_id)
+                        if doc_id not in existence_cache:
+                            existence_cache[doc_id] = paperless_handler.document_existence(doc_id)
+                        existence = existence_cache[doc_id]
                         if existence == 'unknown':
                             # Paperless is unreachable or answered
                             # oddly: leave the reference in place and
@@ -1162,23 +1116,27 @@ def cleanup_invalid_paperless_documents():
                         if existence == 'gone':
                             cleanup_results['invalid_found'] += 1
                             logger.info(f"Found invalid Paperless document ID {doc_id} in warranty {warranty_id} ({product_name})")
-                            to_clear.append((field_name, warranty_id, doc_id))
+                            to_clear_by_field.setdefault(field_name, []).append((warranty_id, doc_id))
                     except Exception as e:
                         logger.error(f"Error checking document {doc_id}: {e}")
                         cleanup_results['errors'].append(f"Error checking document {doc_id}")
 
-        if to_clear:
+        if to_clear_by_field:
             conn = get_db_connection()
             with conn.cursor() as cur:
-                for field_name, warranty_id, doc_id in to_clear:
-                    cur.execute(f"""
-                        UPDATE warranties 
-                        SET {field_name} = NULL 
-                        WHERE id = %s AND {field_name} = %s
-                    """, (warranty_id, doc_id))
-                    if cur.rowcount > 0:
-                        cleanup_results['cleaned_up'] += 1
-                        logger.info(f"Cleaned up invalid {field_name} reference for warranty {warranty_id}")
+                for field_name, pairs in to_clear_by_field.items():
+                    wids = [p[0] for p in pairs]
+                    dids = [p[1] for p in pairs]
+                    cur.execute(
+                        f"""
+                        UPDATE warranties w
+                        SET {field_name} = NULL
+                        FROM UNNEST(%s::int[], %s::int[]) AS v(wid, did)
+                        WHERE w.id = v.wid AND w.{field_name} = v.did
+                        """,
+                        (wids, dids),
+                    )
+                    cleanup_results['cleaned_up'] += cur.rowcount
             conn.commit()
         
         message = (

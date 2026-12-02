@@ -5,6 +5,7 @@ import {
 	updateFilter,
 	setFilters,
 	getWarranties as storeGetWarranties,
+	getWarrantiesRef,
 	setWarranties,
 	areWarrantiesLoaded,
 	getIsGlobalView,
@@ -227,15 +228,18 @@ export async function loadWarranties(isAuthenticatedOverride, options = {}) {
 				return;
 			}
 
-			const combined = Array.isArray(primary)
-				? primary.map((warranty) =>
-					lastLoadedArchived || warranty.is_archived
+			const today = new Date();
+			today.setHours(0, 0, 0, 0);
+			const processed = [];
+			if (Array.isArray(primary)) {
+				for (let i = 0; i < primary.length; i += 1) {
+					const warranty = primary[i];
+					const item = (lastLoadedArchived || warranty.is_archived)
 						? { ...warranty, __isArchived: true }
-						: warranty,
-				)
-				: [];
-
-			const processed = combined.map(processWarranty);
+						: warranty;
+					processed.push(processWarrantyData(item, today));
+				}
+			}
 			isUpdatingWarrantiesFromLoad = true;
 			try {
 				setIsGlobalView(scope === 'global');
@@ -256,9 +260,7 @@ export async function loadWarranties(isAuthenticatedOverride, options = {}) {
 				return;
 			}
 
-			populateTagFilter();
-			populateVendorFilter();
-			populateWarrantyTypeFilter();
+			populateAllFilters();
 			applyFilters();
 		} catch (error) {
 			if (error?.name === 'AbortError' || myLoadSeq !== loadRequestSeq) {
@@ -308,7 +310,7 @@ export function applyFilters() {
 	}
 
 	const filters = getFilters();
-	const warranties = storeGetWarranties();
+	const warranties = getWarrantiesRef();
 
 	const wasArchivedLoaded = wasLastLoadedArchived();
 	const includesArchivedLoaded = didLastLoadIncludeArchived();
@@ -322,95 +324,192 @@ export function applyFilters() {
 		return;
 	}
 
-	const filtered = warranties.filter((warranty) => {
-		// Exclude archived in specific status views (only show in 'all' or 'archived')
-		if (warranty.is_archived && filters.status !== 'all' && filters.status !== 'archived') return false;
-		// Status filter: allow archived items to pass in All view
-		if (filters.status !== 'all' && filters.status !== 'archived' && warranty.status !== filters.status) return false;
-		// Tag filter
-		if (filters.tag !== 'all') {
-			const tagId = parseInt(filters.tag, 10);
-			const hasTag = warranty.tags && Array.isArray(warranty.tags) && warranty.tags.some(tag => tag.id === tagId);
-			if (!hasTag) return false;
+	const statusFilterVal = filters.status;
+	const filterByStatus = statusFilterVal !== 'all' && statusFilterVal !== 'archived';
+	const hasTagFilter = filters.tag !== 'all';
+	const tagId = hasTagFilter ? parseInt(filters.tag, 10) : null;
+	const hasVendorFilter = filters.vendor !== 'all';
+	const vendorFilterLower = hasVendorFilter ? (filters.vendor || '').toLowerCase() : '';
+	const hasTypeFilter = filters.warranty_type !== 'all';
+	const typeFilterLower = hasTypeFilter ? (filters.warranty_type || '').toLowerCase() : '';
+	const searchTerm = (filters.search || '').toLowerCase();
+	const hasSearch = searchTerm.length > 0;
+
+	let filtered;
+	if (!filterByStatus && !hasTagFilter && !hasVendorFilter && !hasTypeFilter && !hasSearch) {
+		filtered = warranties;
+	} else {
+		filtered = [];
+		for (let i = 0; i < warranties.length; i += 1) {
+			const warranty = warranties[i];
+			if (filterByStatus) {
+				if (warranty.is_archived || warranty.status !== statusFilterVal) continue;
+			}
+			if (hasTagFilter) {
+				if (warranty._tagIdSet !== undefined) {
+					if (!warranty._tagIdSet || !warranty._tagIdSet.has(tagId)) continue;
+				} else if (!Array.isArray(warranty.tags) || !warranty.tags.some((tag) => tag.id === tagId)) {
+					continue;
+				}
+			}
+			if (hasVendorFilter) {
+				const v = warranty._vendorLower !== undefined ? warranty._vendorLower : (warranty.vendor || '').toLowerCase();
+				if (v !== vendorFilterLower) continue;
+			}
+			if (hasTypeFilter) {
+				const wt = warranty._warrantyTypeLower !== undefined ? warranty._warrantyTypeLower : (warranty.warranty_type || '').toLowerCase();
+				if (wt !== typeFilterLower) continue;
+			}
+			if (hasSearch) {
+				if (warranty._searchText !== undefined) {
+					if (!warranty._searchText.includes(searchTerm)) continue;
+				} else {
+					const productNameMatch = (warranty.product_name || '').toLowerCase().includes(searchTerm);
+					const tagMatch = Array.isArray(warranty.tags) && warranty.tags.some((tag) => (tag.name || '').toLowerCase().includes(searchTerm));
+					const notesMatch = (warranty.notes || '').toLowerCase().includes(searchTerm);
+					const vendorMatch = (warranty.vendor || '').toLowerCase().includes(searchTerm);
+					const modelNumberMatch = (warranty.model_number || '').toLowerCase().includes(searchTerm);
+					const serialNumberMatch = Array.isArray(warranty.serial_numbers) && warranty.serial_numbers.some((sn) => sn && String(sn).toLowerCase().includes(searchTerm));
+					if (!productNameMatch && !tagMatch && !notesMatch && !vendorMatch && !modelNumberMatch && !serialNumberMatch) continue;
+				}
+			}
+			filtered.push(warranty);
 		}
-		// Vendor filter
-		if (filters.vendor !== 'all' && (warranty.vendor || '').toLowerCase() !== (filters.vendor || '').toLowerCase()) return false;
-		// Warranty type filter
-		if (filters.warranty_type !== 'all' && (warranty.warranty_type || '').toLowerCase() !== (filters.warranty_type || '').toLowerCase()) return false;
-		// Search filter
-		if (filters.search) {
-			const searchTerm = (filters.search || '').toLowerCase();
-			const productNameMatch = (warranty.product_name || '').toLowerCase().includes(searchTerm);
-			const tagMatch = warranty.tags && Array.isArray(warranty.tags) && warranty.tags.some(tag => (tag.name || '').toLowerCase().includes(searchTerm));
-			const notesMatch = (warranty.notes || '').toLowerCase().includes(searchTerm);
-			const vendorMatch = (warranty.vendor || '').toLowerCase().includes(searchTerm);
-			const modelNumberMatch = (warranty.model_number || '').toLowerCase().includes(searchTerm);
-			const serialNumberMatch = warranty.serial_numbers && Array.isArray(warranty.serial_numbers) && warranty.serial_numbers.some(sn => sn && String(sn).toLowerCase().includes(searchTerm));
-			if (!productNameMatch && !tagMatch && !notesMatch && !vendorMatch && !modelNumberMatch && !serialNumberMatch) return false;
-		}
-		return true;
-	});
+	}
 
 	renderWarrantiesList(filtered);
 }
 export function renderWarranties() { return callIfExists(window.renderWarranties); }
 export function filterWarranties() { return callIfExists(window.filterWarranties); }
 
+function replaceSelectOptions(selectEl, items, getVal, getLabel) {
+	if (!selectEl) return;
+	const prevValue = selectEl.value;
+	while (selectEl.options.length > 1) selectEl.remove(1);
+	if (!items.length) return;
+	const frag = document.createDocumentFragment();
+	for (let i = 0; i < items.length; i += 1) {
+		const option = document.createElement('option');
+		option.value = getVal(items[i]);
+		option.textContent = getLabel(items[i]);
+		frag.appendChild(option);
+	}
+	selectEl.appendChild(frag);
+	if (prevValue && Array.from(selectEl.options).some((o) => o.value === prevValue)) {
+		selectEl.value = prevValue;
+	}
+}
+
+export function populateAllFilters() {
+	const tagFilter = document.getElementById('tagFilter');
+	const vendorFilterElement = document.getElementById('vendorFilter');
+	const warrantyTypeFilterElement = document.getElementById('warrantyTypeFilter');
+	if (!tagFilter && !vendorFilterElement && !warrantyTypeFilterElement) return;
+
+	const uniqueTags = new Map();
+	const uniqueVendors = new Set();
+	const uniqueTypes = new Set();
+	const all = getWarrantiesRef();
+
+	for (let i = 0; i < all.length; i += 1) {
+		const warranty = all[i];
+		if (tagFilter && Array.isArray(warranty.tags)) {
+			for (let j = 0; j < warranty.tags.length; j += 1) {
+				const tag = warranty.tags[j];
+				if (tag && !uniqueTags.has(tag.id)) {
+					uniqueTags.set(tag.id, tag);
+				}
+			}
+		}
+		if (vendorFilterElement && warranty.vendor) {
+			const v = warranty._vendorLower !== undefined ? warranty._vendorLower : warranty.vendor.trim().toLowerCase();
+			if (v) uniqueVendors.add(v);
+		}
+		if (warrantyTypeFilterElement && warranty.warranty_type) {
+			const wt = warranty._warrantyTypeLower !== undefined ? warranty._warrantyTypeLower : warranty.warranty_type.trim().toLowerCase();
+			if (wt) uniqueTypes.add(wt);
+		}
+	}
+
+	if (tagFilter) {
+		const sortedTags = Array.from(uniqueTags.values()).sort((a, b) => a.name.localeCompare(b.name));
+		replaceSelectOptions(tagFilter, sortedTags, (tag) => tag.id, (tag) => tag.name);
+	}
+	if (vendorFilterElement) {
+		const sortedVendors = Array.from(uniqueVendors).sort((a, b) => a.localeCompare(b));
+		replaceSelectOptions(vendorFilterElement, sortedVendors, (v) => v, (v) => v.charAt(0).toUpperCase() + v.slice(1));
+	}
+	if (warrantyTypeFilterElement) {
+		const sortedTypes = Array.from(uniqueTypes).sort((a, b) => a.localeCompare(b));
+		replaceSelectOptions(warrantyTypeFilterElement, sortedTypes, (t) => t, (t) => t.charAt(0).toUpperCase() + t.slice(1));
+	}
+}
+
 // Extracted implementations: dropdown population
 export function populateTagFilter() {
 	const tagFilter = document.getElementById('tagFilter');
 	if (!tagFilter) return;
-	while (tagFilter.options.length > 1) tagFilter.remove(1);
-	const uniqueTags = new Set();
-	const all = storeGetWarranties();
-	all.forEach(warranty => {
-		if (warranty.tags && Array.isArray(warranty.tags)) {
-			warranty.tags.forEach(tag => uniqueTags.add(JSON.stringify({ id: tag.id, name: tag.name, color: tag.color })));
+	const uniqueTags = new Map();
+	const all = getWarrantiesRef();
+	for (let i = 0; i < all.length; i += 1) {
+		const tags = all[i].tags;
+		if (Array.isArray(tags)) {
+			for (let j = 0; j < tags.length; j += 1) {
+				const tag = tags[j];
+				if (tag && !uniqueTags.has(tag.id)) uniqueTags.set(tag.id, tag);
+			}
 		}
-	});
-	const sortedTags = Array.from(uniqueTags).map(j => JSON.parse(j)).sort((a, b) => a.name.localeCompare(b.name));
-	sortedTags.forEach(tag => {
-		const option = document.createElement('option');
-		option.value = tag.id;
-		option.textContent = tag.name;
-		tagFilter.appendChild(option);
-	});
+	}
+	const sortedTags = Array.from(uniqueTags.values()).sort((a, b) => a.name.localeCompare(b.name));
+	replaceSelectOptions(tagFilter, sortedTags, (tag) => tag.id, (tag) => tag.name);
 }
 
 export function populateVendorFilter() {
 	const vendorFilterElement = document.getElementById('vendorFilter');
 	if (!vendorFilterElement) return;
-	while (vendorFilterElement.options.length > 1) vendorFilterElement.remove(1);
 	const uniqueVendors = new Set();
-	const all = storeGetWarranties();
-	all.forEach(warranty => {
-		if (warranty.vendor && warranty.vendor.trim() !== '') uniqueVendors.add(warranty.vendor.trim().toLowerCase());
-	});
+	const all = getWarrantiesRef();
+	for (let i = 0; i < all.length; i += 1) {
+		const w = all[i];
+		if (w.vendor) {
+			const v = w._vendorLower !== undefined ? w._vendorLower : w.vendor.trim().toLowerCase();
+			if (v) uniqueVendors.add(v);
+		}
+	}
 	const sortedVendors = Array.from(uniqueVendors).sort((a, b) => a.localeCompare(b));
-	sortedVendors.forEach(vendor => {
-		const option = document.createElement('option');
-		option.value = vendor;
-		option.textContent = vendor.charAt(0).toUpperCase() + vendor.slice(1);
-		vendorFilterElement.appendChild(option);
-	});
+	replaceSelectOptions(vendorFilterElement, sortedVendors, (v) => v, (v) => v.charAt(0).toUpperCase() + v.slice(1));
 }
 
 export function populateWarrantyTypeFilter() {
 	const warrantyTypeFilterElement = document.getElementById('warrantyTypeFilter');
 	if (!warrantyTypeFilterElement) return;
-	while (warrantyTypeFilterElement.options.length > 1) warrantyTypeFilterElement.remove(1);
 	const uniqueTypes = new Set();
-	const all = storeGetWarranties();
-	all.forEach(warranty => {
-		if (warranty.warranty_type && warranty.warranty_type.trim() !== '') uniqueTypes.add(warranty.warranty_type.trim().toLowerCase());
-	});
+	const all = getWarrantiesRef();
+	for (let i = 0; i < all.length; i += 1) {
+		const w = all[i];
+		if (w.warranty_type) {
+			const wt = w._warrantyTypeLower !== undefined ? w._warrantyTypeLower : w.warranty_type.trim().toLowerCase();
+			if (wt) uniqueTypes.add(wt);
+		}
+	}
 	const sorted = Array.from(uniqueTypes).sort((a, b) => a.localeCompare(b));
-	sorted.forEach(type => {
-		const option = document.createElement('option');
-		option.value = type;
-		option.textContent = type.charAt(0).toUpperCase() + type.slice(1);
-		warrantyTypeFilterElement.appendChild(option);
+	replaceSelectOptions(warrantyTypeFilterElement, sorted, (t) => t, (t) => t.charAt(0).toUpperCase() + t.slice(1));
+}
+
+export function applyFilterBatch(nextFilters = {}) {
+	setFilters(nextFilters);
+	saveFilterPreferences();
+}
+
+export function clearAllFilters() {
+	setFilters({
+		status: 'all',
+		tag: 'all',
+		vendor: 'all',
+		warranty_type: 'all',
+		search: '',
 	});
+	saveFilterPreferences();
 }
 
 // Extracted implementations: persist and restore filters/sort
@@ -690,7 +789,8 @@ export function initEventListeners() {
 	if (searchInput && !searchInput._wlcBound) {
 		let searchDebounceTimeout;
 		searchInput.addEventListener('input', () => {
-			updateFilter('search', searchInput.value.toLowerCase());
+			// Update store silently so typing does not trigger an immediate full re-render on every keystroke
+			updateFilter('search', searchInput.value.toLowerCase(), { silent: true });
 			if (clearSearchBtn) clearSearchBtn.style.display = searchInput.value ? 'flex' : 'none';
 			if (searchInput.value) {
 				searchInput.parentElement.classList.add('active-search');
@@ -701,7 +801,7 @@ export function initEventListeners() {
 			searchDebounceTimeout = setTimeout(() => {
 				applyFilters();
 				saveFilterPreferences();
-			}, 300);
+			}, 200);
 		});
 		searchInput._wlcBound = true;
 	}
@@ -710,11 +810,10 @@ export function initEventListeners() {
 		clearSearchBtn.addEventListener('click', () => {
 			if (searchInput) {
 				searchInput.value = '';
-				updateFilter('search', '');
 				clearSearchBtn.style.display = 'none';
 				searchInput.parentElement.classList.remove('active-search');
 				searchInput.focus();
-				applyFilters();
+				updateFilter('search', '', { force: true });
 				saveFilterPreferences();
 			}
 		});
@@ -723,8 +822,7 @@ export function initEventListeners() {
 
 	if (statusFilter && !statusFilter._wlcBound) {
 		statusFilter.addEventListener('change', () => {
-			updateFilter('status', statusFilter.value);
-			applyFilters();
+			updateFilter('status', statusFilter.value, { force: true });
 			saveFilterPreferences();
 		});
 		statusFilter._wlcBound = true;
@@ -732,8 +830,7 @@ export function initEventListeners() {
 
 	if (tagFilter && !tagFilter._wlcBound) {
 		tagFilter.addEventListener('change', () => {
-			updateFilter('tag', tagFilter.value);
-			applyFilters();
+			updateFilter('tag', tagFilter.value, { force: true });
 			saveFilterPreferences();
 		});
 		tagFilter._wlcBound = true;
@@ -741,8 +838,7 @@ export function initEventListeners() {
 
 	if (vendorFilter && !vendorFilter._wlcBound) {
 		vendorFilter.addEventListener('change', () => {
-			updateFilter('vendor', vendorFilter.value);
-			applyFilters();
+			updateFilter('vendor', vendorFilter.value, { force: true });
 			saveFilterPreferences();
 		});
 		vendorFilter._wlcBound = true;
@@ -750,8 +846,7 @@ export function initEventListeners() {
 
 	if (warrantyTypeFilter && !warrantyTypeFilter._wlcBound) {
 		warrantyTypeFilter.addEventListener('change', () => {
-			updateFilter('warranty_type', warrantyTypeFilter.value);
-			applyFilters();
+			updateFilter('warranty_type', warrantyTypeFilter.value, { force: true });
 			saveFilterPreferences();
 		});
 		warrantyTypeFilter._wlcBound = true;
@@ -759,8 +854,7 @@ export function initEventListeners() {
 
 	if (sortBySelect && !sortBySelect._wlcBound) {
 		sortBySelect.addEventListener('change', () => {
-			updateFilter('sortBy', sortBySelect.value);
-			applyFilters();
+			updateFilter('sortBy', sortBySelect.value, { force: true });
 			saveFilterPreferences();
 		});
 		sortBySelect._wlcBound = true;
@@ -808,9 +902,7 @@ export function initEventListeners() {
 			if (isUpdatingWarrantiesFromLoad || !areWarrantiesLoaded()) {
 				return;
 			}
-			populateTagFilter();
-			populateVendorFilter();
-			populateWarrantyTypeFilter();
+			populateAllFilters();
 			applyFilters();
 		};
 		const handleFiltersChanged = () => applyFilters();
@@ -1026,8 +1118,11 @@ if (typeof window !== 'undefined') {
 		waitForInFlightLoad,
 		areWarrantiesLoaded,
 		applyFilters,
+		applyFilterBatch,
+		clearAllFilters,
 		renderWarranties,
 		filterWarranties,
+		populateAllFilters,
 		populateTagFilter,
 		populateVendorFilter,
 		populateWarrantyTypeFilter,

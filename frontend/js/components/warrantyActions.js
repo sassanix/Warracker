@@ -1,6 +1,6 @@
 import { deleteWarranty as apiDeleteWarranty, request } from '../services/apiService.js';
 import { showToast, showLoadingSpinner, hideLoadingSpinner } from './ui.js';
-import { loadWarranties, applyFilters } from '../controllers/warrantyListController.js';
+import { loadWarranties } from '../controllers/warrantyListController.js';
 import { getCurrentWarrantyId, setCurrentWarrantyId } from '../store.js';
 
 async function toggleArchiveStatus(warrantyId, shouldArchive) {
@@ -23,7 +23,6 @@ async function toggleArchiveStatus(warrantyId, shouldArchive) {
 			'success',
 		);
 		await loadWarranties(true);
-		applyFilters();
 	} catch (error) {
 		hideLoadingSpinner();
 		console.error('[warrantyActions] Failed to toggle archive', error);
@@ -54,7 +53,6 @@ async function toggleVoidStatus(warrantyId, shouldVoid) {
 			'success',
 		);
 		await loadWarranties(true);
-		applyFilters();
 	} catch (error) {
 		hideLoadingSpinner();
 		console.error('[warrantyActions] Failed to toggle void', error);
@@ -87,7 +85,6 @@ async function deleteWarranty() {
 			window.currentWarrantyId = null;
 		}
 		await loadWarranties(true);
-		applyFilters();
 	} catch (error) {
 		hideLoadingSpinner();
 		console.error('[warrantyActions] Failed to delete warranty', error);

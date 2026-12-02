@@ -1,53 +1,34 @@
-const CACHE_NAME = 'warracker-cache-v20261201002';
+const CACHE_NAME = 'warracker-cache-v20261201003';
 const urlsToCache = [
-  // HTML pages
+  // Core HTML app shell
   './',
   './index.html',
   './status.html',
   './settings-new.html',
-  './about.html',
-  './login.html',
-  './register.html',
-  './reset-password.html',
-  './reset-password-request.html',
-  './auth-redirect.html',
 
-  // Stylesheets (versioned)
+  // Core Stylesheets (versioned)
   './style.css?v=20261129002',
-  './settings-styles.css?v=20261201001',
   './header-fix.css?v=20250119001',
   './mobile-header.css?v=20261127001',
 
-  // JavaScript (versioned)
-  './script.js?v=20261129004',
+  // Core JavaScript (versioned)
   './auth.js?v=20250119001',
-  './settings-new.js?v=20261201002',
-  './status.js?v=20261129003',
   './theme-loader.js?v=20250119001',
-  './footer-fix.js?v=20251024001',
-  './footer-content.js?v=20250119001',
   './include-auth-new.js?v=20250119001',
   './file-utils.js?v=20261127001',
   './fix-auth-buttons-loader.js?v=20250119001',
   './auth-redirect.js?v=20260518001',
   './mobile-menu.js?v=20261127001',
-  './version-checker.js?v=20261129001',
 
   // i18n libraries and config (versioned)
   './js/i18n.js?v=20261129001',
   './js/lib/i18next.min.js?v=20250119001',
-  './js/lib/i18nextHttpBackend.min.js?v=20250119001',
   './js/lib/i18nextBrowserLanguageDetector.min.js?v=20250119001',
 
-  // Charts
-  './chart.js?v=20250119001',
-
-  // App manifest and icons
+  // App manifest and core icons
   './manifest.json',
   './favicon.ico',
-  './img/favicon-16x16.png?v=2',
-  './img/favicon-32x32.png?v=2',
-  './img/favicon-512x512.png'
+  './img/favicon-32x32.png?v=2'
 ];
 
 self.addEventListener('install', event => {
@@ -94,9 +75,25 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Network-first for scripts: always fetch fresh JS so code updates are
-  // picked up immediately, falling back to cache only when offline.
+  // Scripts: cache-first for explicitly versioned (?v=...) assets since their
+  // URL changes on every update; network-first for unversioned ES modules.
   if (event.request.destination === 'script') {
+    if (isSameOrigin && requestUrl.searchParams.has('v')) {
+      event.respondWith(
+        caches.match(event.request).then(cachedResponse => {
+          if (cachedResponse) return cachedResponse;
+          return fetch(event.request).then(networkResponse => {
+            if (responseAllowsCaching(networkResponse)) {
+              const responseToCache = networkResponse.clone();
+              caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseToCache));
+            }
+            return networkResponse;
+          });
+        })
+      );
+      return;
+    }
+
     event.respondWith(
       fetch(event.request)
         .then(networkResponse => {

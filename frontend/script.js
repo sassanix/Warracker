@@ -389,7 +389,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // --- Search button click triggers search ---
     const searchBtn = document.getElementById('searchBtn');
     const searchInput = document.getElementById('searchWarranties');
-    if (searchBtn && searchInput) {
+    if (searchBtn && searchInput && document.getElementById('warrantiesList') && !window.warrantyListController) {
         searchBtn.addEventListener('click', function(e) {
             e.preventDefault();
             currentFilters.search = searchInput.value.toLowerCase();
@@ -471,7 +471,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // 2. Initialize Tag functionality FOR THE MAIN ADD WARRANTY FORM (if its specific tag search input exists)
     // initTagFunctionality is now refactored to be specific to the main form's tag UI.
-    if (mainTagSearchInput) {
+    if (mainTagSearchInput && !(window.components && window.components.tagManager)) {
         initTagFunctionality(); // Sets up main form tag search, its manage button, etc.
                                 // Also calls loadTags() if needed for the main form.
     }
@@ -489,7 +489,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // ... (theme toggle init logic remains) ...
 
     // Setup view switcher (assuming view switcher elements exist)
-    if (document.getElementById('gridViewBtn')) {
+    if (document.getElementById('gridViewBtn') && !window.warrantyListController) {
         // setupViewSwitcher(); // Removed undefined function
         loadViewPreference(); // This is fine here, loads initial view preference.
     }
@@ -549,29 +549,64 @@ document.addEventListener('DOMContentLoaded', function() {
         const currentAuthStatus = window.auth && window.auth.isAuthenticated();
         console.log(`[runAuthenticatedTasks] Current auth status before loading prefs/warranties: ${currentAuthStatus}`);
 
+        const hasWarrantiesListEl = !!document.getElementById('warrantiesList');
+        const isStatusPage = !hasWarrantiesListEl && !!document.getElementById('recentExpirationsBody');
+        // Status page manages its own preferences, statistics, and warranties via status.js.
+        // Edit-modal dependencies (currencies, tags, paperless) load lazily in openEditModal().
+        if (isStatusPage) {
+            return;
+        }
+
+        let needsRenderAfterTasks = false;
+        let prefsChanged = false;
+
         if (currentAuthStatus) {
             const hasModularListController = !!(
                 window.warrantyListController &&
                 typeof window.warrantyListController.loadWarranties === 'function'
             );
 
+            const prefSnapshot = [
+                localStorage.getItem(`${userPreferencePrefix}currencySymbol`),
+                localStorage.getItem(`${userPreferencePrefix}currencyPosition`),
+                localStorage.getItem(`${userPreferencePrefix}defaultView`),
+                localStorage.getItem(`${userPreferencePrefix}expiringSoonDays`),
+                localStorage.getItem(`${userPreferencePrefix}warrantyFilters`),
+                localStorage.getItem('dateFormat'),
+            ].join('|');
+
             // Run independent startup fetches concurrently instead of blocking
-            // warranty loading behind 4 sequential round-trips. When bootstrap.js
-            // is present on index.html it already loads currencies and Paperless status.
+            // warranty loading behind sequential round-trips. When bootstrap.js
+            // is present on index.html it already loads tags, currencies, and Paperless status.
             const startupTasks = [
                 loadAndApplyUserPreferences(true),
-                loadTags(),
             ];
+            if (!(window.components && window.components.tagManager)) {
+                startupTasks.push(loadTags());
+            }
             if (!hasModularListController) {
                 startupTasks.push(loadCurrencies(), initPaperlessNgxIntegration());
             }
             await Promise.allSettled(startupTasks);
 
-            if (document.getElementById('warrantiesList')) {
-                // Initialize view controls for the warranties list page
-                initViewControls();
+            const postPrefSnapshot = [
+                localStorage.getItem(`${userPreferencePrefix}currencySymbol`),
+                localStorage.getItem(`${userPreferencePrefix}currencyPosition`),
+                localStorage.getItem(`${userPreferencePrefix}defaultView`),
+                localStorage.getItem(`${userPreferencePrefix}expiringSoonDays`),
+                localStorage.getItem(`${userPreferencePrefix}warrantyFilters`),
+                localStorage.getItem('dateFormat'),
+            ].join('|');
+            prefsChanged = postPrefSnapshot !== prefSnapshot;
 
-                if (hasModularListController) {
+            if (hasWarrantiesListEl) {
+                if (!hasModularListController) {
+                    // Initialize view controls for the warranties list page
+                    initViewControls();
+                    console.log("[runAuthenticatedTasks] Loading warranty data...");
+                    await loadWarranties(true); // Pass true
+                    needsRenderAfterTasks = true;
+                } else {
                     if (typeof window.warrantyListController.waitForInFlightLoad === 'function') {
                         await window.warrantyListController.waitForInFlightLoad();
                     }
@@ -580,24 +615,26 @@ document.addEventListener('DOMContentLoaded', function() {
                         !window.warrantyListController.areWarrantiesLoaded()
                     ) {
                         await loadWarranties(true);
+                    } else if (prefsChanged) {
+                        loadFilterAndSortPreferences();
+                        needsRenderAfterTasks = true;
                     }
-                } else {
-                    console.log("[runAuthenticatedTasks] Loading warranty data...");
-                    await loadWarranties(true); // Pass true
                 }
-                // After warranties are loaded and filter dropdowns populated, load filter/sort prefs and apply
-                loadFilterAndSortPreferences();
-                // Reflect saved filters in UI selects if present
-                const statusFilterEl = document.getElementById('statusFilter');
-                const tagFilterEl = document.getElementById('tagFilter');
-                const vendorFilterEl = document.getElementById('vendorFilter');
-                const warrantyTypeFilterEl = document.getElementById('warrantyTypeFilter');
-                const sortByEl = document.getElementById('sortBy');
-                if (statusFilterEl && currentFilters.status) statusFilterEl.value = currentFilters.status;
-                if (tagFilterEl && currentFilters.tag) tagFilterEl.value = currentFilters.tag;
-                if (vendorFilterEl && currentFilters.vendor) vendorFilterEl.value = currentFilters.vendor;
-                if (warrantyTypeFilterEl && currentFilters.warranty_type) warrantyTypeFilterEl.value = currentFilters.warranty_type;
-                if (sortByEl && currentFilters.sortBy) sortByEl.value = currentFilters.sortBy;
+                // After warranties are loaded and filter dropdowns populated, load filter/sort prefs
+                if (!hasModularListController) {
+                    loadFilterAndSortPreferences();
+                    // Reflect saved filters in UI selects if present
+                    const statusFilterEl = document.getElementById('statusFilter');
+                    const tagFilterEl = document.getElementById('tagFilter');
+                    const vendorFilterEl = document.getElementById('vendorFilter');
+                    const warrantyTypeFilterEl = document.getElementById('warrantyTypeFilter');
+                    const sortByEl = document.getElementById('sortBy');
+                    if (statusFilterEl && currentFilters.status) statusFilterEl.value = currentFilters.status;
+                    if (tagFilterEl && currentFilters.tag) tagFilterEl.value = currentFilters.tag;
+                    if (vendorFilterEl && currentFilters.vendor) vendorFilterEl.value = currentFilters.vendor;
+                    if (warrantyTypeFilterEl && currentFilters.warranty_type) warrantyTypeFilterEl.value = currentFilters.warranty_type;
+                    if (sortByEl && currentFilters.sortBy) sortByEl.value = currentFilters.sortBy;
+                }
                 // Update the filter indicator if available
                 if (typeof window.updateFilterIndicator === 'function') {
                     window.updateFilterIndicator();
@@ -611,14 +648,14 @@ document.addEventListener('DOMContentLoaded', function() {
             // authStateHandled = false; 
         }
 
-        // Now that data and preferences are ready, apply view/currency and render via applyFilters
-        console.log("[runAuthenticatedTasks] Applying preferences and rendering...");
-        loadViewPreference(); // Sets currentView and UI classes/buttons
-        updateCurrencySymbols(); // Update symbols
-        
-        // Apply filters using the loaded data and render the list
-        if (document.getElementById('warrantiesList')) { 
-            applyFilters(); 
+        // Update form currency symbols; only re-render the list when legacy flow ran or server prefs changed
+        updateCurrencySymbols();
+        if (needsRenderAfterTasks) {
+            console.log("[runAuthenticatedTasks] Applying preferences and rendering...");
+            loadViewPreference(); // Sets currentView and UI classes/buttons
+            if (hasWarrantiesListEl) {
+                applyFilters();
+            }
         }
     }
 
@@ -2146,48 +2183,6 @@ async function renderWarranties(warrantiesToRender) {
     // Load secure images with authentication after rendering
     loadSecureImages();
 
-    // Improved: Align card heights after all images have loaded
-    if (currentView === 'grid') {
-        const cards = warrantiesList.querySelectorAll('.warranty-card');
-        if (cards.length > 0) {
-            const images = warrantiesList.querySelectorAll('.secure-image');
-            let loadedCount = 0;
-            const totalImages = images.length;
-
-            const alignHeights = () => {
-                let maxHeight = 0;
-                cards.forEach(card => {
-                    card.style.minHeight = ''; // Reset
-                    const height = card.getBoundingClientRect().height;
-                    if (height > maxHeight) maxHeight = height;
-                });
-                cards.forEach(card => {
-                    card.style.minHeight = `${maxHeight}px`;
-                });
-            };
-
-            if (totalImages === 0) {
-                alignHeights(); // No images, align immediately
-            } else {
-                images.forEach(img => {
-                    if (img.complete) {
-                        loadedCount++;
-                        if (loadedCount === totalImages) alignHeights();
-                    } else {
-                        img.addEventListener('load', () => {
-                            loadedCount++;
-                            if (loadedCount === totalImages) alignHeights();
-                        });
-                        img.addEventListener('error', () => {
-                            loadedCount++;
-                            if (loadedCount === totalImages) alignHeights();
-                        });
-                    }
-                });
-            }
-        }
-    }
-
     // Update the timeline chart if on the status page or appropriate
     if (typeof updateTimelineChart === 'function') {
         updateTimelineChart();
@@ -2440,8 +2435,16 @@ async function openEditModal(warranty) {
     
     currentWarrantyId = warranty.id;
     
-    // Load currencies for the dropdown and wait for it to complete
-    await loadCurrencies();
+    // Load currencies (and tags / Paperless lazily on pages like status.html) concurrently
+    const modalPrepTasks = [loadCurrencies()];
+    if (!allTags || allTags.length === 0) {
+        modalPrepTasks.push(loadTags().catch(() => {}));
+    }
+    if (typeof paperlessEnabled === 'undefined' || !window._legacyPaperlessInitStarted) {
+        window._legacyPaperlessInitStarted = true;
+        modalPrepTasks.push(initPaperlessNgxIntegration().catch(() => {}));
+    }
+    await Promise.allSettled(modalPrepTasks);
     
     console.log('[DEBUG] Opening edit modal for warranty:', warranty.id, 'with notes:', warranty.notes);
     
@@ -3410,7 +3413,7 @@ document.addEventListener('DOMContentLoaded', function() {
     setupPhotoCapture('editProductPhoto');
     
     // Load warranties (might need checks if warrantiesList doesn't always exist)
-    if (warrantiesList) { 
+    if (warrantiesList && !(window.components && window.components.tagManager)) { 
         // REMOVED: loadWarranties(); // Now called after authStateReady
         // REMOVED: loadViewPreference(); // Now called after authStateReady
         loadTags(); // Load tags for the form
@@ -5168,14 +5171,16 @@ function setupUIEventListeners() {
         });
     });
     
-    // Filter event listeners
-    const searchInput = document.getElementById('searchWarranties');
-    const clearSearchBtn = document.getElementById('clearSearch');
-    const statusFilter = document.getElementById('statusFilter');
-    const tagFilter = document.getElementById('tagFilter');
-    const sortBySelect = document.getElementById('sortBy');
-    const vendorFilter = document.getElementById('vendorFilter'); // Added vendor filter select
-    const warrantyTypeFilter = document.getElementById('warrantyTypeFilter'); // Added warranty type filter select
+    // Filter event listeners (only on pages that render the main #warrantiesList;
+    // status.html has its own #searchWarranties and #statusFilter handled by status.js)
+    const hasMainWarrantiesList = !!document.getElementById('warrantiesList');
+    const searchInput = hasMainWarrantiesList ? document.getElementById('searchWarranties') : null;
+    const clearSearchBtn = hasMainWarrantiesList ? document.getElementById('clearSearch') : null;
+    const statusFilter = hasMainWarrantiesList ? document.getElementById('statusFilter') : null;
+    const tagFilter = hasMainWarrantiesList ? document.getElementById('tagFilter') : null;
+    const sortBySelect = hasMainWarrantiesList ? document.getElementById('sortBy') : null;
+    const vendorFilter = hasMainWarrantiesList ? document.getElementById('vendorFilter') : null; // Added vendor filter select
+    const warrantyTypeFilter = hasMainWarrantiesList ? document.getElementById('warrantyTypeFilter') : null; // Added warranty type filter select
     
     if (searchInput) {
         // Debounce logic: only apply filters after user stops typing for 300ms
@@ -6195,7 +6200,10 @@ function resetAddWarrantyWizard() {
 }
 
 // --- Modify setupUIEventListeners or add this within DOMContentLoaded ---
+let _modalTriggersBound = false;
 function setupModalTriggers() {
+    if (_modalTriggersBound) return;
+    _modalTriggersBound = true;
     // Show Add Warranty Modal
     if (showAddWarrantyBtn && addWarrantyModal) {
         showAddWarrantyBtn.addEventListener('click', () => {
@@ -6966,59 +6974,77 @@ function updateFormCurrencyPosition(symbol, position) {
     }
 }
 
+let _legacyCurrencyMeasureCtx = null;
+
+function _measureLegacyCurrencyTextWidth(input, text) {
+    if (typeof document === 'undefined') return 0;
+    try {
+        if (!_legacyCurrencyMeasureCtx) {
+            const canvas = document.createElement('canvas');
+            _legacyCurrencyMeasureCtx = canvas.getContext('2d');
+        }
+        if (_legacyCurrencyMeasureCtx) {
+            const style = window.getComputedStyle(input);
+            const fontWeight = style.fontWeight || '400';
+            const fontSize = style.fontSize || '14px';
+            const fontFamily = style.fontFamily || 'sans-serif';
+            _legacyCurrencyMeasureCtx.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+            return _legacyCurrencyMeasureCtx.measureText(text).width;
+        }
+    } catch {
+        // Fallback below
+    }
+    return text.length * 8;
+}
+
 function setupDynamicCurrencyPosition(input, currencySymbol) {
     if (!input || !currencySymbol) return;
-    
+    if (typeof window !== 'undefined' && window.components?.currency?.setupDynamicCurrencyPosition) {
+        return window.components.currency.setupDynamicCurrencyPosition(input, currencySymbol);
+    }
+
     function updatePosition() {
         const wrapper = input.closest('.price-input-wrapper');
         if (!wrapper || !wrapper.classList.contains('currency-right')) return;
-        
-        // Wait for elements to be fully rendered
-        if (wrapper.offsetWidth === 0) {
-            setTimeout(updatePosition, 50);
-            return;
-        }
-        
-        // Get the input value or placeholder
-        const text = input.value || input.placeholder || '0.00';
-        
-        // Create a temporary element to measure text width
-        const tempSpan = document.createElement('span');
-        tempSpan.style.visibility = 'hidden';
-        tempSpan.style.position = 'absolute';
-        tempSpan.style.fontSize = window.getComputedStyle(input).fontSize;
-        tempSpan.style.fontFamily = window.getComputedStyle(input).fontFamily;
-        tempSpan.style.fontWeight = window.getComputedStyle(input).fontWeight;
-        tempSpan.style.letterSpacing = window.getComputedStyle(input).letterSpacing;
-        tempSpan.textContent = text;
-        
-        document.body.appendChild(tempSpan);
-        const textWidth = tempSpan.offsetWidth;
-        document.body.removeChild(tempSpan);
-        
-        // Calculate position: input padding + text width + small gap
-        const inputPaddingLeft = parseInt(window.getComputedStyle(input).paddingLeft) || 12;
-        const gap = 4; // Small gap between text and currency symbol
+
+        // Hidden modal/container: ResizeObserver will trigger once visible (no 50ms polling)
         const wrapperWidth = wrapper.offsetWidth;
+        if (wrapperWidth === 0) return;
+
+        const text = input.value || input.placeholder || '0.00';
+        const textWidth = _measureLegacyCurrencyTextWidth(input, text);
+        const inputPaddingLeft = parseInt(window.getComputedStyle(input).paddingLeft, 10) || 12;
+        const gap = 4;
         const rightPosition = Math.max(8, wrapperWidth - inputPaddingLeft - textWidth - gap - 20);
-        
+
         currencySymbol.style.right = rightPosition + 'px';
-        console.log(`[Dynamic Currency] Positioned currency symbol at ${rightPosition}px from right for text: "${text}"`);
     }
-    
-    // Update position on various events
-    input.addEventListener('input', updatePosition);
-    input.addEventListener('focus', updatePosition);
-    input.addEventListener('blur', updatePosition);
-    
-    // Initial positioning with better timing
-    // Use requestAnimationFrame to ensure DOM is ready
-    requestAnimationFrame(() => {
-        updatePosition();
-        // Also set up additional fallback timers
-        setTimeout(updatePosition, 100);
-        setTimeout(updatePosition, 300);
-    });
+
+    input._updateDynamicCurrencyPosition = updatePosition;
+
+    if (!input._dynamicCurrencyBound) {
+        input._dynamicCurrencyBound = true;
+        const invoke = () => {
+            if (typeof input._updateDynamicCurrencyPosition === 'function') {
+                input._updateDynamicCurrencyPosition();
+            }
+        };
+        input.addEventListener('input', invoke);
+        input.addEventListener('focus', invoke);
+        input.addEventListener('blur', invoke);
+
+        if (typeof ResizeObserver !== 'undefined') {
+            const wrapper = input.closest('.price-input-wrapper');
+            if (wrapper) {
+                const observer = new ResizeObserver(() => {
+                    if (wrapper.offsetWidth > 0) invoke();
+                });
+                observer.observe(wrapper);
+            }
+        }
+    }
+
+    requestAnimationFrame(updatePosition);
 }
 
 // If you want to update currency symbols live when storage changes (e.g. settings page open in another tab):
@@ -7744,6 +7770,11 @@ document.addEventListener('DOMContentLoaded', function() {
     // When modular paperless.js (via bootstrap.js) is present, it initializes
     // Paperless-ngx status on authStateReady without a redundant delayed fetch.
     if (window.components?.paperless?.initPaperlessIntegration) {
+        return;
+    }
+    // On pages without the main warranties list (e.g. status.html), Paperless
+    // integration is loaded lazily when openEditModal() runs.
+    if (!document.getElementById('warrantiesList')) {
         return;
     }
     // Initialize after a short delay to ensure other components are loaded

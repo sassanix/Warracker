@@ -7,11 +7,11 @@ import logging
 try:
     from . import db_handler
     from .auth_utils import token_required
-    from .db_handler import get_db_connection, release_db_connection
+    from .db_handler import get_db_connection, release_db_connection, get_site_settings
 except ImportError:
     import db_handler
     from auth_utils import token_required
-    from db_handler import get_db_connection, release_db_connection
+    from db_handler import get_db_connection, release_db_connection, get_site_settings
 
 # Create the statistics blueprint
 statistics_bp = Blueprint('statistics_bp', __name__)
@@ -90,6 +90,51 @@ def _fetch_user_stats_prefs(cur, user_id):
     return expiring_soon_days, CURRENCY_SYMBOL_TO_CODE.get(symbol, 'USD')
 
 
+def _derive_timeline_and_recent(all_warranties_list, today, expiring_soon_days, *, include_user_fields=False):
+    """Compute 90-day timeline and top-10 recent expiring warranties in a single O(N) pass
+    over the already-fetched all_warranties list, avoiding 2 extra DB table scans."""
+    today_iso = today.isoformat()
+    ninety_iso = (today + timedelta(days=90)).isoformat()
+    recent_start_iso = (today - timedelta(days=expiring_soon_days)).isoformat()
+    recent_end_iso = (today + timedelta(days=expiring_soon_days)).isoformat()
+
+    timeline_counts = {}
+    recent_candidates = []
+
+    for w in all_warranties_list:
+        if w.get('is_lifetime') or w.get('is_archived') or w.get('is_voided'):
+            continue
+        exp = w.get('expiration_date')
+        if not exp:
+            continue
+        if today_iso <= exp <= ninety_iso:
+            ym = (int(exp[0:4]), int(exp[5:7]))
+            timeline_counts[ym] = timeline_counts.get(ym, 0) + 1
+        if recent_start_iso <= exp <= recent_end_iso:
+            recent_candidates.append(w)
+
+    timeline = [
+        {"year": y, "month": m, "count": cnt}
+        for (y, m), cnt in sorted(timeline_counts.items())
+    ]
+
+    recent_candidates.sort(key=lambda w: w['expiration_date'])
+    recent_fields = (
+        'id', 'product_name', 'purchase_date',
+        'warranty_duration_years', 'warranty_duration_months', 'warranty_duration_days',
+        'expiration_date', 'invoice_path', 'manual_path', 'other_document_path',
+        'product_url', 'purchase_price', 'is_lifetime',
+    )
+    if include_user_fields:
+        recent_fields = recent_fields + ('user_id', 'username', 'email', 'first_name', 'last_name', 'user_display_name')
+
+    recent_warranties = [
+        {k: w[k] for k in recent_fields if k in w}
+        for w in recent_candidates[:10]
+    ]
+    return timeline, recent_warranties
+
+
 def _batch_hydrate_stats_warranties(
     cur,
     rows,
@@ -108,12 +153,15 @@ def _batch_hydrate_stats_warranties(
     warranty_ids = []
     for row in rows:
         warranty = dict(zip(columns, row))
-        if warranty.get('purchase_date') and isinstance(warranty['purchase_date'], date):
-            warranty['purchase_date'] = warranty['purchase_date'].isoformat()
-        if warranty.get('expiration_date') and isinstance(warranty['expiration_date'], date):
-            warranty['expiration_date'] = warranty['expiration_date'].isoformat()
-        if warranty.get('purchase_price') and isinstance(warranty['purchase_price'], Decimal):
-            warranty['purchase_price'] = float(warranty['purchase_price'])
+        pd = warranty.get('purchase_date')
+        if pd is not None and isinstance(pd, date):
+            warranty['purchase_date'] = pd.isoformat()
+        ed = warranty.get('expiration_date')
+        if ed is not None and isinstance(ed, date):
+            warranty['expiration_date'] = ed.isoformat()
+        pp = warranty.get('purchase_price')
+        if pp is not None and isinstance(pp, Decimal):
+            warranty['purchase_price'] = float(pp)
         warranties_list.append(warranty)
         warranty_ids.append(warranty['id'])
 
@@ -140,8 +188,9 @@ def _batch_hydrate_stats_warranties(
         'SELECT warranty_id, COUNT(*) FROM warranty_expiry_history WHERE warranty_id = ANY(%s) GROUP BY warranty_id',
         (warranty_ids,),
     )
-    expiry_counts_by_wid = {wid: count for wid, count in cur.fetchall()}
+    expiry_counts_by_wid = dict(cur.fetchall())
 
+    should_redact = redact_non_owner_private and not viewer_is_admin
     for warranty in warranties_list:
         wid = warranty['id']
         warranty['serial_numbers'] = serials_by_wid.get(wid, [])
@@ -149,9 +198,9 @@ def _batch_hydrate_stats_warranties(
         warranty['expiry_change_count'] = expiry_counts_by_wid.get(wid, 0)
 
         if include_user_display_name:
-            first_name = warranty.get('first_name', '').strip() if warranty.get('first_name') else ''
-            last_name = warranty.get('last_name', '').strip() if warranty.get('last_name') else ''
-            username = warranty.get('username', '').strip() if warranty.get('username') else ''
+            first_name = (warranty.get('first_name') or '').strip()
+            last_name = (warranty.get('last_name') or '').strip()
+            username = (warranty.get('username') or '').strip()
 
             if first_name and last_name:
                 display_name = f"{first_name} {last_name}"
@@ -164,7 +213,7 @@ def _batch_hydrate_stats_warranties(
 
             warranty['user_display_name'] = display_name
 
-        if redact_non_owner_private and not viewer_is_admin and warranty.get('user_id') != viewer_user_id:
+        if should_redact and warranty.get('user_id') != viewer_user_id:
             warranty.pop('email', None)
             warranty['other_document_path'] = None
 
@@ -179,12 +228,12 @@ def get_statistics():
 
     try:
         conn = get_db_connection()
+        conn.autocommit = True
         today = date.today()
 
         with conn.cursor() as cur:
             expiring_soon_days, user_currency = _fetch_user_stats_prefs(cur, user_id)
             expiring_soon_date = today + timedelta(days=expiring_soon_days)
-            ninety_days_later = today + timedelta(days=90)
 
             # Single-pass summary aggregate across all counters and Total Value
             # (issue #192: default currency + NULL legacy currency; issue #250: voided excluded from active/value)
@@ -223,52 +272,6 @@ def get_statistics():
                 expiring_soon_count,
             ) = cur.fetchone()
 
-            # Get expiration timeline (next 90 days, excluding lifetime)
-            cur.execute("""
-                SELECT
-                    EXTRACT(YEAR FROM expiration_date) as year,
-                    EXTRACT(MONTH FROM expiration_date) as month,
-                    COUNT(*) as count
-                FROM warranties w
-                WHERE w.user_id = %s
-                  AND w.is_lifetime = FALSE AND w.expiration_date >= %s AND w.expiration_date <= %s
-                  AND w.archived_at IS NULL AND w.voided_at IS NULL
-                GROUP BY EXTRACT(YEAR FROM expiration_date), EXTRACT(MONTH FROM expiration_date)
-                ORDER BY year, month
-            """, (user_id, today, ninety_days_later))
-
-            timeline = [
-                {"year": int(row[0]), "month": int(row[1]), "count": row[2]}
-                for row in cur.fetchall()
-            ]
-
-            # Get recent expiring warranties (+/- expiring_soon_days around today, excluding lifetime)
-            days_ago_for_recent = today - timedelta(days=expiring_soon_days)
-            cur.execute("""
-                SELECT
-                    id, product_name, purchase_date,
-                    warranty_duration_years, warranty_duration_months, warranty_duration_days,
-                    expiration_date, invoice_path, manual_path, other_document_path, product_url, purchase_price, is_lifetime
-                FROM warranties w
-                WHERE w.user_id = %s
-                  AND w.is_lifetime = FALSE AND w.expiration_date >= %s AND w.expiration_date <= %s
-                  AND w.archived_at IS NULL AND w.voided_at IS NULL
-                ORDER BY expiration_date
-                LIMIT 10
-            """, (user_id, days_ago_for_recent, expiring_soon_date))
-
-            columns = [desc[0] for desc in cur.description]
-            recent_warranties = []
-            for row in cur.fetchall():
-                warranty = dict(zip(columns, row))
-                if warranty['purchase_date']:
-                    warranty['purchase_date'] = warranty['purchase_date'].isoformat()
-                if warranty['expiration_date']:
-                    warranty['expiration_date'] = warranty['expiration_date'].isoformat()
-                if warranty.get('purchase_price') and isinstance(warranty['purchase_price'], Decimal):
-                    warranty['purchase_price'] = float(warranty['purchase_price'])
-                recent_warranties.append(warranty)
-
             cur.execute("""
                 SELECT
                     id, user_id, product_name, purchase_date,
@@ -287,6 +290,10 @@ def get_statistics():
                 cur, cur.fetchall(), all_columns
             )
 
+            timeline, recent_warranties = _derive_timeline_and_recent(
+                all_warranties_list, today, expiring_soon_days, include_user_fields=False
+            )
+
             statistics = {
                 'total': total_count,
                 'active': active_count,
@@ -294,13 +301,13 @@ def get_statistics():
                 'expiring_soon': expiring_soon_count,
                 'archived': archived_count,
                 'voided': voided_count,
-                'total_value': total_value,
+                'total_value': float(total_value) if isinstance(total_value, Decimal) else total_value,
                 'timeline': timeline,
                 'recent_warranties': recent_warranties,
                 'all_warranties': all_warranties_list
             }
 
-            return jsonify(convert_decimals(statistics))
+            return jsonify(statistics)
 
     except Exception as e:
         logger.error(f"Error getting warranty statistics: {e}")
@@ -319,23 +326,21 @@ def get_global_statistics():
         user_id = request.user['id']
         user_is_admin = request.user.get('is_admin', False)
 
+        settings = get_site_settings(
+            ['global_view_enabled', 'global_view_admin_only'],
+            {'global_view_enabled': 'true', 'global_view_admin_only': 'false'},
+        )
+        if settings.get('global_view_enabled', 'true').lower() != 'true':
+            return jsonify({"error": "Global view is disabled by administrator"}), 403
+        if settings.get('global_view_admin_only', 'false').lower() == 'true' and not user_is_admin:
+            return jsonify({"error": "Global view is restricted to administrators only"}), 403
+
         conn = get_db_connection()
+        conn.autocommit = True
         with conn.cursor() as cur:
-            cur.execute("SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')")
-            settings = {row[0]: row[1] for row in cur.fetchall()}
-
-            global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
-            if not global_view_enabled:
-                return jsonify({"error": "Global view is disabled by administrator"}), 403
-
-            admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
-            if admin_only and not user_is_admin:
-                return jsonify({"error": "Global view is restricted to administrators only"}), 403
-
             expiring_soon_days, user_currency = _fetch_user_stats_prefs(cur, user_id)
             today = date.today()
             expiring_soon_date = today + timedelta(days=expiring_soon_days)
-            ninety_days_later = today + timedelta(days=90)
 
             cur.execute("""
                 SELECT
@@ -373,71 +378,6 @@ def get_global_statistics():
 
             cur.execute("""
                 SELECT
-                    EXTRACT(YEAR FROM expiration_date) as year,
-                    EXTRACT(MONTH FROM expiration_date) as month,
-                    COUNT(*) as count
-                FROM warranties w
-                WHERE w.is_lifetime = FALSE AND w.expiration_date >= %s AND w.expiration_date <= %s
-                  AND w.archived_at IS NULL AND w.voided_at IS NULL
-                GROUP BY EXTRACT(YEAR FROM expiration_date), EXTRACT(MONTH FROM expiration_date)
-                ORDER BY year, month
-            """, (today, ninety_days_later))
-
-            timeline = [
-                {"year": int(row[0]), "month": int(row[1]), "count": row[2]}
-                for row in cur.fetchall()
-            ]
-
-            days_ago_for_recent = today - timedelta(days=expiring_soon_days)
-            cur.execute("""
-                SELECT
-                    w.id, w.user_id, w.product_name, w.purchase_date,
-                    w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days,
-                    w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path,
-                    w.product_url, w.purchase_price, w.is_lifetime,
-                    u.username, u.email, u.first_name, u.last_name
-                FROM warranties w
-                JOIN users u ON w.user_id = u.id
-                WHERE w.is_lifetime = FALSE AND w.expiration_date >= %s AND w.expiration_date <= %s
-                  AND w.archived_at IS NULL AND w.voided_at IS NULL
-                ORDER BY w.expiration_date
-                LIMIT 10
-            """, (days_ago_for_recent, expiring_soon_date))
-
-            columns = [desc[0] for desc in cur.description]
-            recent_warranties = []
-            for row in cur.fetchall():
-                warranty = dict(zip(columns, row))
-                if warranty['purchase_date']:
-                    warranty['purchase_date'] = warranty['purchase_date'].isoformat()
-                if warranty['expiration_date']:
-                    warranty['expiration_date'] = warranty['expiration_date'].isoformat()
-                if warranty.get('purchase_price') and isinstance(warranty['purchase_price'], Decimal):
-                    warranty['purchase_price'] = float(warranty['purchase_price'])
-
-                first_name = warranty.get('first_name', '').strip() if warranty.get('first_name') else ''
-                last_name = warranty.get('last_name', '').strip() if warranty.get('last_name') else ''
-                username = warranty.get('username', '').strip() if warranty.get('username') else ''
-
-                if first_name and last_name:
-                    display_name = f"{first_name} {last_name}"
-                elif first_name:
-                    display_name = first_name
-                elif username:
-                    display_name = username
-                else:
-                    display_name = 'Unknown User'
-
-                warranty['user_display_name'] = display_name
-
-                if not user_is_admin and warranty.get('user_id') != user_id:
-                    warranty.pop('email', None)
-                    warranty['other_document_path'] = None
-
-                recent_warranties.append(warranty)
-
-            cur.execute("""
-                SELECT
                     w.id, w.user_id, w.product_name, w.purchase_date,
                     w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days,
                     w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path,
@@ -462,6 +402,10 @@ def get_global_statistics():
                 redact_non_owner_private=True,
             )
 
+            timeline, recent_warranties = _derive_timeline_and_recent(
+                all_warranties_list, today, expiring_soon_days, include_user_fields=True
+            )
+
             statistics = {
                 'total': total_count,
                 'active': active_count,
@@ -469,13 +413,13 @@ def get_global_statistics():
                 'expiring_soon': expiring_soon_count,
                 'archived': archived_count,
                 'voided': voided_count,
-                'total_value': total_value,
+                'total_value': float(total_value) if isinstance(total_value, Decimal) else total_value,
                 'timeline': timeline,
                 'recent_warranties': recent_warranties,
                 'all_warranties': all_warranties_list
             }
 
-            return jsonify(convert_decimals(statistics))
+            return jsonify(statistics)
 
     except Exception as e:
         logger.error(f"Error getting global warranty statistics: {e}")
@@ -490,47 +434,20 @@ def get_global_statistics():
 @token_required
 def check_global_view_status():
     """Check if global view is enabled for the current user"""
-    conn = None
     try:
         user_is_admin = request.user.get('is_admin', False)
-        
-        conn = get_db_connection()
-        with conn.cursor() as cur:
-            # Check if settings table exists
-            cur.execute("""
-                SELECT EXISTS (
-                    SELECT FROM information_schema.tables 
-                    WHERE table_name = 'site_settings'
-                )
-            """)
-            table_exists = cur.fetchone()[0]
-            
-            if not table_exists:
-                # If table doesn't exist, global view is enabled by default
-                return jsonify({"enabled": True}), 200
-            
-            # Get both global view settings
-            cur.execute("SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')")
-            settings = {row[0]: row[1] for row in cur.fetchall()}
-            
-            # Check if global view is enabled at all
-            global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
-            if not global_view_enabled:
-                return jsonify({"enabled": False}), 200
-            
-            # Check if global view is restricted to admins only
-            admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
-            if admin_only and not user_is_admin:
-                return jsonify({"enabled": False}), 200
-            
-            # Global view is enabled for this user
-            return jsonify({"enabled": True}), 200
-            
+        settings = get_site_settings(
+            ['global_view_enabled', 'global_view_admin_only'],
+            {'global_view_enabled': 'true', 'global_view_admin_only': 'false'},
+        )
+        global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
+        if not global_view_enabled:
+            return jsonify({"enabled": False}), 200
+        admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
+        if admin_only and not user_is_admin:
+            return jsonify({"enabled": False}), 200
+        return jsonify({"enabled": True}), 200
     except Exception as e:
         logger.error(f"Error checking global view status: {e}")
-        # Default to enabled on error for admins, disabled for non-admins
         user_is_admin = request.user.get('is_admin', False)
         return jsonify({"enabled": user_is_admin}), 500
-    finally:
-        if conn:
-            release_db_connection(conn) 

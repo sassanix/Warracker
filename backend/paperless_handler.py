@@ -783,6 +783,32 @@ class PaperlessHandler:
         return None
 
 
+_PAPERLESS_HANDLER_CACHE = {}
+_PAPERLESS_HANDLER_LOCK = None
+
+
+def _get_cached_paperless_handler(paperless_url: str, paperless_token: str) -> PaperlessHandler:
+    global _PAPERLESS_HANDLER_LOCK
+    if _PAPERLESS_HANDLER_LOCK is None:
+        import threading
+        _PAPERLESS_HANDLER_LOCK = threading.Lock()
+    key = (paperless_url, paperless_token)
+    with _PAPERLESS_HANDLER_LOCK:
+        handler = _PAPERLESS_HANDLER_CACHE.get(key)
+        if handler is None:
+            # Bound cache size so rotated credentials never leak sessions
+            if len(_PAPERLESS_HANDLER_CACHE) >= 4:
+                for old in _PAPERLESS_HANDLER_CACHE.values():
+                    try:
+                        old.session.close()
+                    except Exception:
+                        pass
+                _PAPERLESS_HANDLER_CACHE.clear()
+            handler = PaperlessHandler(paperless_url, paperless_token)
+            _PAPERLESS_HANDLER_CACHE[key] = handler
+        return handler
+
+
 def get_paperless_handler(conn) -> Optional[PaperlessHandler]:
     """
     Get a configured Paperless handler from site settings
@@ -813,8 +839,8 @@ def get_paperless_handler(conn) -> Optional[PaperlessHandler]:
                 logger.warning("Paperless-ngx is enabled but URL or API token is missing")
                 return None
             
-            return PaperlessHandler(paperless_url, paperless_token)
+            return _get_cached_paperless_handler(paperless_url, paperless_token)
             
     except Exception as e:
         logger.error(f"Error creating Paperless handler: {e}")
-        return None 
+        return None

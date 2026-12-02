@@ -871,12 +871,12 @@ export function renderClaimsError(container, text) {
 // Global exposure
 if (typeof window !== 'undefined') {
   window.components = window.components || {};
-  window.components.claims = {
+  window.components.claims = Object.assign(window.components.claims || {}, {
     renderWarrantyInfo,
     renderClaimsList,
     renderClaimsLoading,
     renderClaimsError,
-  };
+  });
 }
 
 

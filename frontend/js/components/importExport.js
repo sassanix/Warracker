@@ -185,9 +185,7 @@ export async function handleImport(file) {
       'success',
     );
     await loadTags(true);
-    await delay(500);
     await loadWarranties(true);
-    applyFilters();
   } catch (error) {
     hideLoadingSpinner();
     console.error('[importExport] Import error', error);

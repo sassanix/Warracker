@@ -84,18 +84,23 @@ function getElement(id) {
 function updateWarrantiesInStore(mapper) {
   const current = getWarranties();
   if (!Array.isArray(current) || current.length === 0) return;
+  let changed = false;
   const updated = current.map((warranty) => {
     if (!Array.isArray(warranty.tags)) return warranty;
     const nextTags = mapper(warranty.tags);
     if (nextTags === warranty.tags) return warranty;
+    changed = true;
     return { ...warranty, tags: nextTags };
   });
+  if (!changed) return;
   setWarranties(updated, {
     warrantiesLoaded: areWarrantiesLoaded(),
     lastLoadedArchived: wasLastLoadedArchived(),
     lastLoadedIncludesArchived: didLastLoadIncludeArchived(),
   });
-  renderWarrantiesList(updated);
+  if (!window.warrantyListController) {
+    renderWarrantiesList(updated);
+  }
 }
 
 function dispatchTagsUpdatedEvent() {
@@ -572,7 +577,7 @@ export function init() {
   renderSelectedTags();
   addTagManagementEventListeners();
   const globalBtn = document.getElementById('globalManageTagsBtn');
-  if (globalBtn && !globalBtn._tagBound) {
+  if (globalBtn && !globalBtn._tagBound && !globalBtn._wlcBound) {
     globalBtn.addEventListener('click', async (event) => {
       event.preventDefault();
       await loadTags(true);
