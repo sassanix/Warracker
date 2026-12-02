@@ -18,7 +18,7 @@
                 if (pad) b64 += '='.repeat(4 - pad);
                 const json = decodeURIComponent(window.atob(b64).split('').map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join(''));
                 const payload = JSON.parse(json);
-                if (!payload.exp || payload.exp > Math.floor(Date.now() / 1000)) isAuthenticated = true;
+                if (typeof payload.exp !== 'number' || payload.exp > Math.floor(Date.now() / 1000)) isAuthenticated = true;
                 else clearAuth();
             } catch {
                 clearAuth();
