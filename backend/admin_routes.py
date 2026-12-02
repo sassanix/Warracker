@@ -56,14 +56,10 @@ SITE_SETTING_KEYS = frozenset({
 
 _SENSITIVE_SETTING_KEYS = frozenset({'apprise_urls'})
 _SECRET_SETTINGS = frozenset({'oidc_client_secret', 'paperless_api_token'})
-_BOOL_GET_SETTINGS = frozenset({
+BOOLEAN_SITE_SETTING_KEYS = frozenset({
     'registration_enabled', 'oidc_enabled', 'oidc_only_mode', 'oidc_skip_login_screen',
     'apprise_enabled', 'global_view_enabled', 'global_view_admin_only',
     'paperless_enabled', 'paperless_strict_ownership',
-})
-_BOOL_PUT_SETTINGS = frozenset({
-    'registration_enabled', 'oidc_enabled', 'oidc_only_mode', 'oidc_skip_login_screen',
-    'global_view_enabled', 'global_view_admin_only', 'paperless_enabled',
 })
 
 _CREATE_SITE_SETTINGS_SQL = """
@@ -358,8 +354,8 @@ def get_site_settings():
                 if key in _SECRET_SETTINGS:
                     continue
                 settings_to_return[key] = (
-                    ('true' if value.lower() == 'true' else 'false')
-                    if key in _BOOL_GET_SETTINGS else value
+                    ('true' if str(value).lower() == 'true' else 'false')
+                    if key in BOOLEAN_SITE_SETTING_KEYS else value
                 )
 
             missing_rows = []
@@ -412,7 +408,7 @@ def update_site_settings():
             if key not in SITE_SETTING_KEYS or key in env_overrides:
                 ignored_keys.append(key)
                 continue
-            if key in _BOOL_PUT_SETTINGS:
+            if key in BOOLEAN_SITE_SETTING_KEYS:
                 value = 'true' if str(value).lower() == 'true' else 'false'
             if key in _SECRET_SETTINGS and not value:
                 continue
