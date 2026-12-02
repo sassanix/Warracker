@@ -583,7 +583,11 @@ input:checked + .toggle-slider:before { transform: translateX(26px); }
 .action-btn:hover { background-color: rgba(0, 0, 0, 0.05); }
 .edit-btn:hover { color: var(--primary-color); }
 .delete-btn:hover { color: var(--danger-color); }
-.warranty-actions .action-btn { color: rgba(255, 255, 255, 0.8); transition: all 0.2s ease; }
+.warranty-actions .action-btn {
+  display: flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  padding: 0; margin: 0; border: none; border-radius: 50%; background: none;
+  color: rgba(255, 255, 255, 0.8); font-size: 1rem; cursor: pointer; transition: all 0.2s ease;
+}
 .warranty-actions .action-btn:hover { background-color: rgba(255, 255, 255, 0.2); color: #fff; }
 .table-view .warranty-actions .action-btn { color: var(--text-color); opacity: 0.7; transition: opacity 0.2s ease; }
 .table-view .warranty-actions .action-btn:hover { opacity: 1; }
