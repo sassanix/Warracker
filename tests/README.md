@@ -12,7 +12,7 @@ You need a PostgreSQL server and a role that can create databases
 
 ```bash
 pip install -r backend/requirements.txt
-pip install pytest
+pip install pytest hypothesis
 
 DB_HOST=127.0.0.1 DB_PORT=5432 \
 DB_NAME=warranty_test_suite \
@@ -20,9 +20,17 @@ DB_USER=warranty_user DB_PASSWORD=<your-dev-password> \
 python -m pytest
 ```
 
+To run only the property-based suite (or run it with a deeper fuzzing budget):
+
+```bash
+python -m pytest tests/test_prop_*.py
+HYPOTHESIS_PROFILE=deep python -m pytest tests/test_prop_*.py
+```
+
 Environment variables (defaults in `conftest.py`): `DB_HOST`,
-`DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`. `SECRET_KEY` and
-`UPLOAD_FOLDER` are set to throwaway test values automatically.
+`DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `HYPOTHESIS_PROFILE`
+(`default`, `ci`, or `deep`). `SECRET_KEY` and `UPLOAD_FOLDER` are set
+to throwaway test values automatically.
 
 CI runs the same suite on every pull request
 (`.github/workflows/tests.yml`).
@@ -104,6 +112,56 @@ CI runs the same suite on every pull request
   variables (#314): the settings GET lists the overridden keys, their
   variable names and the values they apply, never the client secret;
   the settings PUT ignores and reports them, keeping the stored values.
+- `property_helpers.py` — shared Hypothesis profiles (`default`, `ci`,
+  `deep`), adversarial strategies (dates, Unicode whitespace, XSS
+  payloads, CSV formulas, IPv4/IPv6 SSRF wrappers, multi-byte >72-byte
+  passwords), and `NodePropertyBridge` (a persistent Node.js RPC worker
+  that runs real shipped frontend JS modules directly under Hypothesis).
+- `test_prop_validation_and_dates.py` — Hypothesis properties for
+  unambiguous date parsing (CSV-04), 72-byte UTF-8 bcrypt limits, URL
+  scheme validation, pure-Python `_add_warranty_duration` vs
+  `relativedelta` equivalence, expiry-before-purchase rejection,
+  whitespace/length limits, per-user tag isolation, claims optional
+  fields & void blocking, expiry history transitions, currency
+  preservation on edit, and team notes sorting/permissions.
+- `test_prop_ssrf_and_files.py` — Hypothesis properties for IPv4/IPv6
+  SSRF translation wrappers (IPv4-mapped, NAT64 RFC 6052/8215, SIIT,
+  6to4, Teredo), single-lookup DNS pinning & dual-stack IPv4 preference
+  (GHSA-7rwc-pg49-r48w), magic-byte image sniffing, upload path/symlink
+  containment, MIME/CSP/CRLF safe serving headers, exhaustive file
+  authorization lattice across `/api/files/uploads/` and
+  `/api/secure-file/` (GHSA-w3rm-8qhv-w3f5), reference-counted deletion,
+  JSON 413 handling, and uploaded-photo precedence over URL.
+- `test_prop_csv_roundtrip.py` — Hypothesis properties for CSV formula
+  neutralization parity in real `importExport.js`/`status.js`, 17-column
+  export→import round-tripping (formulas, `#`, comma-bearing tags and
+  serials), BOM/case/whitespace header normalization, short/overlong/128KB+
+  row handling, batched chunk savepoints with per-row fallback, linear
+  duplicate suffixing, and default currency fallback.
+- `test_prop_statistics_and_lifecycle.py` — stateful
+  `RuleBasedStateMachine` (`WarrantyLifecycleMachine`) verifying
+  personal/global statistics partition invariants, expiry-today validity,
+  Total Value currency/void/archive rules, and `?include_archived=true`,
+  plus properties for all 89 currencies, notification scheduling windows
+  and deduplication, HTML email XSS escaping, Apprise bool coercion &
+  secret redaction, and audit masking.
+- `test_prop_auth_security_and_config.py` — Hypothesis properties for
+  bounded auth rate limiting, SHA-256 single-use password reset tokens
+  (naive/aware timestamps), JWT revocation & Bearer-only transport, OIDC
+  subject/group/only-mode/redirect-URI/env-override (#314, #315)
+  invariants, proxy-header trust & Gunicorn `forwarded_allow_ips`, CORS,
+  API security headers, 64-case DB config truth table, SMTP From
+  precedence, SQL identifier quoting, settings allowlist & boolean
+  read/write parity, admin protections, Global View redaction, and
+  Paperless API v9/v10 task/pagination/existence/ownership invariants.
+- `test_prop_frontend_js_and_invariants.py` — Hypothesis properties
+  driving real frontend JS modules via `NodePropertyBridge` (`escapeHtml`,
+  `sanitizeUrl`, `formatCurrencyHTML`, `dates.js`, `processWarrantyData`,
+  `filterWarrantiesForExport`, scope-switch rendering defense-in-depth,
+  `auth-redirect.js`, `secureFilePath`, document-link visibility) plus
+  universal structural invariants across all 20 locales, HTML pages,
+  Service Worker, CSS, SQL migrations, Docker Compose, Nginx,
+  supervisord, and `backend/requirements.txt`.
 
 ## Notes
 
