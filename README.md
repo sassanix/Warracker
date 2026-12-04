@@ -98,7 +98,7 @@ More screenshots, including the table view, the card menu, and dark mode, are in
 
 ## 🗺️Roadmap
 
-The current release is **1.0.8**. Planned work and the feature requests under consideration live on the [Roadmap](https://github.com/sassanix/Warracker/wiki/Roadmap) page in the wiki. Shipped work is in the [changelog](CHANGELOG.md) and the [releases](https://github.com/sassanix/Warracker/releases).
+The current release is **1.0.9**. Planned work and the feature requests under consideration live on the [Roadmap](https://github.com/sassanix/Warracker/wiki/Roadmap) page in the wiki. Shipped work is in the [changelog](CHANGELOG.md) and the [releases](https://github.com/sassanix/Warracker/releases).
 
 ## 🚀Setup
 
