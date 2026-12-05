@@ -753,7 +753,7 @@
     "exact_expiration_date_required": "La date d'expiration exacte est requise",
     "expiration_date_after_purchase_date": "La date d'expiration doit être postérieure à la date d'achat",
     "exported_warranties_successfully": "{{count}} garanties exportées",
-    "export_failed": "Export failed",
+    "export_failed": "Échec de l’exportation",
     "failed_to_add_warranty": "Échec de l'ajout de la garantie",
     "failed_to_save_site_settings": "Échec de l'enregistrement des paramètres du site",
     "failed_to_update_note": "Échec de la mise à jour de la note",

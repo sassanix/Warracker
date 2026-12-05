@@ -753,7 +753,7 @@
     "exact_expiration_date_required": "정확한 만료일이 필요합니다.",
     "expiration_date_after_purchase_date": "만료일은 구매일 이후여야 합니다.",
     "exported_warranties_successfully": "수출된 보증 {{count}}개",
-    "export_failed": "Export failed",
+    "export_failed": "내보내기에 실패했습니다",
     "failed_to_add_warranty": "보증을 추가하지 못했습니다.",
     "failed_to_save_site_settings": "사이트 설정을 저장하지 못했습니다.",
     "failed_to_update_note": "메모를 업데이트하지 못했습니다.",

@@ -776,7 +776,7 @@
     "warranty_not_found_refresh": "वारंटी नहीं मिली. कृपया ताज़ा करें और पुनः प्रयास करें।",
     "import_success": "{{success}} वारंटी आयातित। {{failure}} विफल।",
     "exported_warranties_successfully": "निर्यात की गई {{count}} वारंटी",
-    "export_failed": "Export failed",
+    "export_failed": "निर्यात विफल रहा",
     "invalid_claim_status": "अमान्य दावा स्थिति. इनमें से एक होना चाहिए: {{statuses}}",
     "product_name_too_long": "उत्पाद का नाम 255 अक्षर या उससे कम होना चाहिए",
     "confirm_void_warranty": "यह वारंटी रद्द करें? इसे निष्क्रिय के रूप में चिह्नित किया जाएगा और कुल और सूचनाओं से बाहर रखा जाएगा। आप इसे बाद में पुनर्स्थापित कर सकते हैं.",

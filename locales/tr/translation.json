@@ -182,7 +182,7 @@
     "exact_expiration_date_required": "Kesin son kullanma tarihi gerekli",
     "expiration_date_after_purchase_date": "Son kullanma tarihi satın alma tarihinden sonra olmalıdır",
     "exported_warranties_successfully": "{{count}} garantiyi dışa aktardı",
-    "export_failed": "Export failed",
+    "export_failed": "Dışa aktarma başarısız oldu",
     "failed_to_add_warranty": "Garanti eklenemedi",
     "failed_to_save_site_settings": "Site ayarları kaydedilemedi",
     "failed_to_update_note": "Not güncellenemedi",

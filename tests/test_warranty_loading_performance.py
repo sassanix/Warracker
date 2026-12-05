@@ -95,7 +95,7 @@ def test_hydrate_warranty_rows_constant_query_count_scales_o1():
 
     src = (BACKEND / "warranties_routes.py").read_text(encoding="utf-8")
     start = src.index("def _hydrate_warranty_rows(")
-    end = src.index("\n@warranties_bp.route('/warranties'", start)
+    end = src.index("\n@warranties_bp.route", start)
     ns = {"datetime": datetime, "date": date, "Decimal": Decimal}
     exec(src[start:end], ns)
     hydrate = ns["_hydrate_warranty_rows"]

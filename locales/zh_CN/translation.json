@@ -765,7 +765,7 @@
     "error_updating_archive_status": "无法更新存档状态",
     "exact_expiration_date_required": "需要准确的到期日期",
     "exported_warranties_successfully": "导出 {{count}} 份保修",
-    "export_failed": "Export failed",
+    "export_failed": "导出失败",
     "failed_to_add_warranty": "添加保修失败",
     "failed_to_save_site_settings": "无法保存站点设置",
     "failed_to_update_note": "更新笔记失败",

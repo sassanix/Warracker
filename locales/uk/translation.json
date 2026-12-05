@@ -757,7 +757,7 @@
     "exact_expiration_date_required": "Потрібен точний термін придатності",
     "expiration_date_after_purchase_date": "Термін придатності має бути після дати покупки",
     "exported_warranties_successfully": "Експортовано {{count}} гарантій",
-    "export_failed": "Export failed",
+    "export_failed": "Помилка експорту",
     "failed_to_add_warranty": "Не вдалося додати гарантію",
     "failed_to_save_site_settings": "Не вдалося зберегти налаштування сайту",
     "failed_to_update_note": "Не вдалося оновити нотатку",

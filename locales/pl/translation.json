@@ -759,7 +759,7 @@
     "exact_expiration_date_required": "Wymagana jest dokładna data ważności",
     "expiration_date_after_purchase_date": "Data ważności musi być późniejsza niż data zakupu",
     "exported_warranties_successfully": "Wyeksportowano {{count}} gwarancji",
-    "export_failed": "Export failed",
+    "export_failed": "Eksport nie powiódł się",
     "failed_to_add_warranty": "Nie udało się dodać gwarancji",
     "failed_to_save_site_settings": "Nie udało się zapisać ustawień witryny",
     "failed_to_update_note": "Nie udało się zaktualizować notatki",

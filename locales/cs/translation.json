@@ -760,7 +760,7 @@
     "exact_expiration_date_required": "Je vyžadováno přesné datum vypršení platnosti",
     "expiration_date_after_purchase_date": "Datum expirace musí být po datu nákupu",
     "exported_warranties_successfully": "Exportované {{count}} záruky",
-    "export_failed": "Export failed",
+    "export_failed": "Export se nezdařil",
     "failed_to_add_warranty": "Nepodařilo se přidat záruku",
     "failed_to_save_site_settings": "Nastavení webu se nepodařilo uložit",
     "failed_to_update_note": "Aktualizace poznámky se nezdařila",

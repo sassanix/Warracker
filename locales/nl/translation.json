@@ -753,7 +753,7 @@
     "exact_expiration_date_required": "Een exacte vervaldatum is vereist",
     "expiration_date_after_purchase_date": "De vervaldatum moet na de aankoopdatum liggen",
     "exported_warranties_successfully": "Geëxporteerde garanties van {{count}}",
-    "export_failed": "Export failed",
+    "export_failed": "Exporteren mislukt",
     "failed_to_add_warranty": "Kan geen garantie toevoegen",
     "failed_to_save_site_settings": "Kan site-instellingen niet opslaan",
     "failed_to_update_note": "Kan de notitie niet updaten",

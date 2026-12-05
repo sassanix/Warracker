@@ -753,7 +753,7 @@
     "exact_expiration_date_required": "Требуется точная дата истечения срока годности.",
     "expiration_date_after_purchase_date": "Срок годности должен быть позже даты покупки.",
     "exported_warranties_successfully": "Экспортировано {{count}} гарантий",
-    "export_failed": "Export failed",
+    "export_failed": "Ошибка экспорта",
     "failed_to_add_warranty": "Не удалось добавить гарантию.",
     "failed_to_change_password": "Не удалось изменить пароль: {{error}}",
     "failed_to_delete_claim": "Не удалось удалить заявку.",

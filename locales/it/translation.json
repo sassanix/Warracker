@@ -851,7 +851,7 @@
     "exact_expiration_date_required": "È richiesta la data di scadenza esatta",
     "expiration_date_after_purchase_date": "La data di scadenza deve essere successiva alla data di acquisto",
     "exported_warranties_successfully": "{{count}} garanzie esportate",
-    "export_failed": "Export failed",
+    "export_failed": "Esportazione non riuscita",
     "failed_to_add_warranty": "Impossibile aggiungere la garanzia",
     "failed_to_save_site_settings": "Impossibile salvare le impostazioni del sito",
     "failed_to_update_note": "Impossibile aggiornare la nota",
