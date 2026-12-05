@@ -53,7 +53,7 @@ Full guides live in the [Warracker Wiki](https://github.com/sassanix/Warracker/w
 | 🔔 **[Proactive Alerts](https://github.com/sassanix/Warracker/wiki/Notifications)** | Get alerts for upcoming expirations via email or 100+ push services (Discord, Slack, etc.) using Apprise — each threshold notifies once, never daily repeats |
 | 🔍 **Quick Search and Filter**   | Search by product name, serial number, vendor, and more with real-time filtering, and organize with custom tags |
 | 👥 **Multi-User & Global View**  | Multiple accounts with admin controls; authenticated users can view global warranty data with role-based permissions and add attributed team notes |
-| 📤 **[Data Export/Import](https://github.com/sassanix/Warracker/wiki/User-Guide#-csv-import-and-export)** | Import/export warranty data via CSV — exports include every field (notes, currency, model, warranty type), so a re-import restores your data exactly |
+| 📤 **[Data Export/Import](https://github.com/sassanix/Warracker/wiki/User-Guide#-csv-import-and-export)** | Import/export warranty data via CSV or Backup ZIP (CSV + local invoices, manuals, photos, claim documents, and restore manifest) |
 | ⚙️ **Customizable Settings**     | Configure currency, date formats, notification timing, and branding                                      |
 | 📦 **Archiving**                 | Archive expired or unused warranties for better organization, while keeping records accessible when needed |
 | 🔑 **[OIDC SSO](https://github.com/sassanix/Warracker/wiki/Authentication#-oidc-single-sign-on)** | Single sign-on with providers like Google, GitHub, and Keycloak                                          |
@@ -195,7 +195,7 @@ The [User Guide](https://github.com/sassanix/Warracker/wiki/User-Guide) walks th
 - A warranty that expires today is still counted as active (not expired) across the dashboard, warranty lists, and expiry notifications.  
 
 
-To import, click **Data** > **Import** and choose a CSV file. The full field reference — formats, which fields are required, and how exports encode values — is in the [User Guide](https://github.com/sassanix/Warracker/wiki/User-Guide#csv-import-and-export).
+To export or back up your warranties, open the **Data** menu and choose **Export** (CSV) or **Backup ZIP** (CSV, local documents, claims, and restore manifest). To import, click **Data** > **Import** and choose a `.csv` or Backup `.zip` file. The full field reference — formats, which fields are required, and how exports encode values — is in the [User Guide](https://github.com/sassanix/Warracker/wiki/User-Guide#csv-import-and-export).
 
 ---
 

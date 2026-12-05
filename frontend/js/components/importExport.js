@@ -129,16 +129,30 @@ export async function handleImport(file) {
     const token = localStorage.getItem('auth_token');
     if (!token) throw new Error('Authentication required');
     const res = await fetch(isZip ? '/api/warranties/import/backup' : '/api/warranties/import', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: formData });
-    const result = await res.json();
+    const result = await res.json().catch(() => ({}));
     hideLoadingSpinner();
-    if (!res.ok) return showToast(result.error || tr('messages.import_failed', 'Import failed'), 'error');
-    showToast(tr('messages.import_success', `${result.success_count} warranties imported. ${result.failure_count} failed.`, { success: result.success_count, failure: result.failure_count }), 'success');
+    if (!res.ok) {
+      if (res.status === 413 && !result.error) {
+        return showToast(tr('messages.file_too_large', 'File is too large'), 'error');
+      }
+      const errDetail = result.error || `HTTP ${res.status}`;
+      return showToast(result.error || tr('messages.import_failed', `Import failed: ${errDetail}`, { error: errDetail }), 'error');
+    }
+    const baseMsg = tr('messages.import_success', `${result.success_count} warranties imported. ${result.failure_count} failed.`, { success: result.success_count, failure: result.failure_count });
+    const skippedCount = Number(result.skipped_documents) || 0;
+    if (isZip && skippedCount > 0) {
+      const skippedMsg = tr('messages.backup_documents_skipped', `${skippedCount} documents or links skipped.`, { count: skippedCount });
+      showToast(`${baseMsg} ${skippedMsg}`, 'warning');
+    } else {
+      showToast(baseMsg, 'success');
+    }
     await loadTags(true);
     await loadWarranties(true);
   } catch (error) {
     hideLoadingSpinner();
     console.error('[importExport] Import error', error);
-    showToast(tr('messages.import_failed', 'Import failed'), 'error');
+    const errDetail = error?.message || tr('messages.import_error_details', 'An error occurred during import.');
+    showToast(tr('messages.import_failed', `Import failed: ${errDetail}`, { error: errDetail }), 'error');
   } finally {
     const input = document.getElementById('csvFileInput');
     if (input) input.value = '';

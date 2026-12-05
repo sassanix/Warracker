@@ -755,6 +755,7 @@
     "expiration_date_after_purchase_date": "Expiration date must be after purchase date",
     "exported_warranties_successfully": "Exported {{count}} warranties",
     "export_failed": "Export failed",
+    "backup_documents_skipped": "{{count}} documents or links skipped.",
     "failed_to_add_warranty": "Failed to add warranty",
     "failed_to_save_site_settings": "Failed to save site settings",
     "failed_to_update_note": "Failed to update note",
