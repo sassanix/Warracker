@@ -2,6 +2,9 @@
 
 ## 1.0.9 - Unreleased
 
+- **Backup ZIP export and import (#182):** the Data menu now offers Backup ZIP alongside CSV export, and the Import action accepts Backup ZIP files. The ZIP contains the same warranty CSV, local invoice, manual, other document, product photo, and claim document files for the exported warranties, plus `manifest.json` with warranty, claim, archived, voided, document URL, and Paperless link metadata. Import restores warranties, local documents, and claims for the importing user; Paperless documents are relinked only when that user may link them. Backup export is owner-scoped, so warranties belonging to other users are not included.
+  - _Files: `backend/warranties_routes.py`, `frontend/index.html`, `frontend/js/components/importExport.js`, `frontend/js/controllers/warrantyListController.js`, `frontend/sw.js`, `locales/*/translation.json`, `tests/test_backup_export.py`_
+
 - **Warranty card action button outline fix (#320):** warranty card action buttons now use a fixed 30px circular hit area with no border or background, so the claims button no longer shows a stray outline on the card. Frontend asset versions and the Service Worker cache were bumped so browsers pick up the corrected stylesheet.
   - _Files: `frontend/about.html`, `frontend/auth-redirect.html`, `frontend/index.html`, `frontend/login.html`, `frontend/register.html`, `frontend/reset-password-request.html`, `frontend/reset-password.html`, `frontend/settings-new.html`, `frontend/status.html`, `frontend/style.css`, `frontend/sw.js`_
 

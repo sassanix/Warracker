@@ -82,16 +82,53 @@ export async function exportWarranties() {
   showToast(tr('messages.exported_warranties_successfully', `Exported ${filtered.length} warranties`, { count: filtered.length }), 'success');
 }
 
-export async function handleImport(file) {
-  if (!file) return showToast(tr('messages.no_file_selected', 'No file selected'), 'warning');
-  if (!file.name.toLowerCase().endsWith('.csv')) return showToast(tr('messages.invalid_file_type', 'Invalid file type'), 'error');
+export async function exportBackupZip() {
+  const filtered = filterWarrantiesForExport(getWarranties(), getFilters(), { isArchivedView: wasLastLoadedArchived() });
+  if (!filtered.length) return showToast(tr('messages.no_warranties_to_export', 'No warranties to export'), 'info');
+
   showLoadingSpinner();
-  const formData = new FormData();
-  formData.append('csv_file', file);
   try {
     const token = localStorage.getItem('auth_token');
     if (!token) throw new Error('Authentication required');
-    const res = await fetch('/api/warranties/import', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: formData });
+    const res = await fetch('/api/warranties/export/backup', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ warranty_ids: filtered.map((w) => w.id) }),
+    });
+    if (!res.ok) {
+      const result = await res.json().catch(() => ({}));
+      return showToast(result.error || tr('messages.export_failed', 'Export failed'), 'error');
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] || `warracker_backup_${formatDateYYYYMMDD(new Date())}.zip`;
+    const url = URL.createObjectURL(blob);
+    const link = Object.assign(document.createElement('a'), { href: url, download: filename });
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    const count = Number.parseInt(res.headers.get('X-Warracker-Exported-Warranties') || '', 10) || filtered.length;
+    showToast(tr('messages.exported_warranties_successfully', `Exported ${count} warranties`, { count }), 'success');
+  } catch (error) {
+    console.error('[importExport] Backup export error', error);
+    showToast(tr('messages.export_failed', 'Export failed'), 'error');
+  } finally {
+    hideLoadingSpinner();
+  }
+}
+
+export async function handleImport(file) {
+  if (!file) return showToast(tr('messages.no_file_selected', 'No file selected'), 'warning');
+  const isZip = file.name.toLowerCase().endsWith('.zip');
+  if (!isZip && !file.name.toLowerCase().endsWith('.csv')) return showToast(tr('messages.invalid_file_type', 'Invalid file type'), 'error');
+  showLoadingSpinner();
+  const formData = new FormData();
+  formData.append(isZip ? 'backup_file' : 'csv_file', file);
+  try {
+    const token = localStorage.getItem('auth_token');
+    if (!token) throw new Error('Authentication required');
+    const res = await fetch(isZip ? '/api/warranties/import/backup' : '/api/warranties/import', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: formData });
     const result = await res.json();
     hideLoadingSpinner();
     if (!res.ok) return showToast(result.error || tr('messages.import_failed', 'Import failed'), 'error');
@@ -110,5 +147,6 @@ export async function handleImport(file) {
 
 if (typeof window !== 'undefined') {
   window.exportWarranties = exportWarranties;
+  window.exportBackupZip = exportBackupZip;
   window.handleImport = handleImport;
 }

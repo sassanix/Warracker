@@ -9,7 +9,7 @@ import { showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showT
 import { loadTags as loadTagsModule, openTagManagementModal } from '../components/tagManager.js';
 import { renderWarrantiesList } from '../components/warrantyRenderer.js';
 import { processWarrantyData } from '../lib/warrantyProcessing.js';
-import { exportWarranties, handleImport as importCsv } from '../components/importExport.js';
+import { exportBackupZip, exportWarranties, handleImport as importCsv } from '../components/importExport.js';
 import { deleteWarranty as deleteWarrantyAction, toggleArchiveStatus as toggleArchive, toggleVoidStatus as toggleVoid, confirmArchive as confirmArchiveAction } from '../components/warrantyActions.js';
 import { openEditModal } from '../components/editModal.js';
 
@@ -482,6 +482,7 @@ export function initEventListeners() {
   }
 
   bindOnce($('exportBtn'), 'click', exportWarranties);
+  bindOnce($('backupBtn'), 'click', exportBackupZip);
   const importBtn = $('importBtn');
   const csvFileInput = $('csvFileInput');
   if (importBtn && csvFileInput && !importBtn._wlcBound) {

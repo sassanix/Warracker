@@ -1,4 +1,4 @@
-const CACHE_NAME = 'warracker-cache-v20261202001';
+const CACHE_NAME = 'warracker-cache-v20261205002';
 const urlsToCache = [
   './',
   './index.html',

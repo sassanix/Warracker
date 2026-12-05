@@ -15,7 +15,7 @@
     <script src="theme-loader.js?v=20250119001"></script>
     <link rel="preload" href="vendor/fontawesome/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css?v=20261001001">
-    <link rel="modulepreload" href="js/index.js?v=20261129004">
+    <link rel="modulepreload" href="js/index.js?v=20261205002">
     <link rel="modulepreload" href="js/bootstrap.js">
     <link rel="modulepreload" href="js/store.js">
     <link rel="modulepreload" href="js/services/apiService.js">
@@ -200,12 +200,16 @@
                                     <ul class="sort-options data-menu-options">
                                         <li id="dataImportOption"><i class="fas fa-file-import"></i> <span data-i18n="actions.import">Import</span></li>
                                         <li id="dataExportOption"><i class="fas fa-file-export"></i> <span data-i18n="actions.export">Export</span></li>
+                                        <li id="dataBackupOption"><i class="fas fa-file-archive"></i> <span data-i18n="actions.backup_zip">Backup ZIP</span></li>
                                     </ul>
                                 </div>
                             </div>
                             <!-- Keep original buttons hidden to preserve existing JS behavior -->
                             <button id="exportBtn" class="export-btn" title="Export warranties" data-i18n-title="actions.export_warranties" style="display:none;">
                                 <i class="fas fa-file-export"></i> <span data-i18n="actions.export">Export</span>
+                            </button>
+                            <button id="backupBtn" class="export-btn" title="Download backup ZIP" data-i18n-title="actions.backup_zip" style="display:none;">
+                                <i class="fas fa-file-archive"></i> <span data-i18n="actions.backup_zip">Backup ZIP</span>
                             </button>
                             <button id="importBtn" class="import-btn" title="Import warranties from CSV" data-i18n-title="actions.import_warranties_csv" style="display:none;">
                                 <i class="fas fa-file-import"></i> <span data-i18n="actions.import">Import</span>
@@ -242,7 +246,7 @@
                             </div>
                         </div>
                         
-                        <input type="file" id="csvFileInput" accept=".csv" style="display: none;">
+                        <input type="file" id="csvFileInput" accept=".csv,.zip" style="display: none;">
                     </div>
                     
                     <div class="filter-options">
@@ -809,7 +813,7 @@
     <div id="toastContainer" class="toast-container"></div>
     <div class="loading-container" id="loadingContainer"><div class="loading-spinner"></div></div>
 
-    <script type="module" src="js/index.js?v=20261129004"></script>
+    <script type="module" src="js/index.js?v=20261205002"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             const $ = (id) => document.getElementById(id);
@@ -864,7 +868,7 @@
                 popovers.forEach(([btn, menu]) => { if (menu && !menu.contains(e.target) && e.target !== btn) menu.classList.remove('active'); });
             });
 
-            [['dataImportOption', 'importBtn'], ['dataExportOption', 'exportBtn']].forEach(([optId, targetId]) => {
+            [['dataImportOption', 'importBtn'], ['dataExportOption', 'exportBtn'], ['dataBackupOption', 'backupBtn']].forEach(([optId, targetId]) => {
                 $(optId)?.addEventListener('click', () => { $(targetId)?.click(); dataMenu?.classList.remove('active'); });
             });
             [['viewGridOption', 'grid'], ['viewListOption', 'list'], ['viewTableOption', 'table']].forEach(([id, v]) => {
