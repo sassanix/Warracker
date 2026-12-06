@@ -4,12 +4,15 @@ from werkzeug.utils import secure_filename
 from datetime import UTC, datetime, date, timedelta
 from decimal import Decimal
 import calendar
+import math
 import os
+import re
 import json
 import csv
 import io
 import tempfile
 import zipfile
+import zlib
 from dateutil.relativedelta import relativedelta
 
 
@@ -748,6 +751,17 @@ BACKUP_CSV_HEADERS = [
     'Vendor', 'Notes', 'Currency', 'ModelNumber', 'WarrantyType',
 ]
 
+_BACKUP_MAX_MEMBERS = 10000
+_BACKUP_MAX_TOTAL_BYTES = 512 * 1024 * 1024
+_BACKUP_MAX_MANIFEST_BYTES = 5 * 1024 * 1024
+_BACKUP_MAX_CSV_BYTES = 10 * 1024 * 1024
+_BACKUP_MAX_ROWS = 10000
+_BACKUP_MAX_MANIFEST_DOCUMENTS = 20000
+_BACKUP_MAX_MANIFEST_CLAIMS = 20000
+_BACKUP_MAX_PG_INT = 2147483647
+_BACKUP_VALID_CLAIM_STATUSES = ('Submitted', 'In Progress', 'Approved', 'Denied', 'Resolved', 'Cancelled')
+_BACKUP_PHOTO_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.webp', '.gif')
+
 
 def _neutralize_csv_formula(value):
     text = str(value)
@@ -756,6 +770,44 @@ def _neutralize_csv_formula(value):
     if first_non_space in ('\t', '\r') or first_non_whitespace in ('=', '+', '-', '@'):
         return '\t' + text
     return text
+
+
+def _format_backup_price(value):
+    if value is None or value == '':
+        return ''
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            return ''
+        normalized = format(value.normalize(), 'f')
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        if not math.isfinite(value):
+            return ''
+        normalized = format(Decimal(str(value)).normalize(), 'f')
+    else:
+        return str(value)
+    if '.' in normalized:
+        normalized = normalized.rstrip('0').rstrip('.')
+    return '0' if normalized in ('', '-0') else normalized
+
+
+def _safe_backup_filename(name, fallback_stem='document', max_stem_len=100):
+    """Sanitize a backup document filename while preserving its extension and
+    stripping repeated upload/backup prefixes so round-trips never exceed NAME_MAX."""
+    base = os.path.basename(str(name or ''))
+    stem, ext = os.path.splitext(base)
+    safe_ext = re.sub(r'[^a-z0-9]', '', ext.lower().lstrip('.'))
+    safe_stem = secure_filename(stem)
+    prev = None
+    while safe_stem and safe_stem != prev:
+        prev = safe_stem
+        safe_stem = re.sub(
+            r'^(?:\d{14}_[0-9a-f]{8}_(?:(?:invoice|manual|other|photo|claim)_)?|claim-\d+-document-\d+-|(?:invoice|manual|other|photo|claim)-)',
+            '',
+            safe_stem,
+            flags=re.IGNORECASE,
+        )
+    safe_stem = safe_stem.strip('._-')[:max_stem_len] or fallback_stem
+    return f'{safe_stem}.{safe_ext}' if safe_ext else safe_stem
 
 
 def _backup_warranty_status(warranty, expiring_soon_days):
@@ -781,9 +833,7 @@ def _backup_csv_text(warranties, expiring_soon_days):
     writer = csv.writer(output, quoting=csv.QUOTE_ALL, lineterminator='\n')
     writer.writerow(BACKUP_CSV_HEADERS)
     for warranty in warranties:
-        purchase_price = warranty.get('purchase_price')
-        if isinstance(purchase_price, (int, float)):
-            purchase_price = '%g' % purchase_price if purchase_price else ''
+        purchase_price = _format_backup_price(warranty.get('purchase_price'))
         row = [
             warranty.get('product_name') or '',
             str(warranty.get('purchase_date') or '')[:10],
@@ -793,7 +843,7 @@ def _backup_csv_text(warranties, expiring_soon_days):
             warranty.get('warranty_duration_days') or 0,
             str(warranty.get('expiration_date') or '')[:10],
             _backup_warranty_status(warranty, expiring_soon_days),
-            purchase_price or '',
+            purchase_price,
             json.dumps([sn for sn in warranty.get('serial_numbers', []) if sn], separators=(',', ':')),
             warranty.get('product_url') or '',
             json.dumps([tag.get('name') for tag in warranty.get('tags', []) if tag.get('name')], separators=(',', ':')),
@@ -832,12 +882,17 @@ def export_backup_zip():
     warranties owned by the requester are exported.
     """
     conn = None
+    zip_buffer = None
     try:
-        data = request.get_json(silent=True) or {}
+        data = request.get_json(silent=True)
+        if data is None:
+            data = {}
+        elif not isinstance(data, dict):
+            return jsonify({'error': 'Invalid request payload'}), 400
         raw_ids = data.get('warranty_ids')
         warranty_ids = None
         if raw_ids is not None:
-            if not isinstance(raw_ids, list) or len(raw_ids) > 10000:
+            if not isinstance(raw_ids, list) or len(raw_ids) > _BACKUP_MAX_ROWS or any(isinstance(wid, bool) for wid in raw_ids):
                 return jsonify({'error': 'Invalid warranty_ids'}), 400
             try:
                 warranty_ids = [int(wid) for wid in raw_ids]
@@ -898,6 +953,10 @@ def export_backup_zip():
             ''', (exported_ids,))
             claims = cur.fetchall()
 
+        # Release the DB connection before reading and compressing local files.
+        release_db_connection(conn)
+        conn = None
+
         csv_text = _backup_csv_text(warranties, expiring_soon_days)
         manifest = {
             'format': 'warracker-backup-zip',
@@ -953,7 +1012,7 @@ def export_backup_zip():
                 if not stored_path:
                     return
                 disk_path = _resolve_backup_file_path(stored_path)
-                base_name = secure_filename(original_filename or os.path.basename(stored_path)) or 'document'
+                base_name = _safe_backup_filename(original_filename or os.path.basename(stored_path))
                 if claim_id is not None:
                     member = f'documents/warranty-{warranty_id}/claims/claim-{claim_id}-document-{document_id}-{base_name}'
                 else:
@@ -1027,8 +1086,14 @@ def export_backup_zip():
         )
         response.headers['X-Warracker-Exported-Warranties'] = str(len(warranties))
         response.headers['X-Warracker-Exported-Documents'] = str(document_count)
+        zip_buffer = None  # Ownership transferred to Flask/Werkzeug response stream
         return response
     except Exception as e:
+        if zip_buffer is not None:
+            try:
+                zip_buffer.close()
+            except OSError:
+                pass
         current_app.logger.error(f'Error exporting backup ZIP: {e}')
         return jsonify({'error': 'Failed to export backup'}), 500
     finally:
@@ -1057,20 +1122,81 @@ def _backup_member_is_safe(name):
     return all(part not in ('', '.', '..') and not part.startswith('.') for part in parts)
 
 
-def _read_backup_member(archive, info, max_bytes):
+class _BackupZipTooLargeError(Exception):
+    pass
+
+
+class _BackupZipCorruptError(Exception):
+    pass
+
+
+class _BackupMemberTooLargeError(Exception):
+    pass
+
+
+def _parse_positive_pg_int(value):
+    if value is None or isinstance(value, (bool, float)):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if parsed <= 0 or parsed > _BACKUP_MAX_PG_INT:
+        return None
+    return parsed
+
+
+def _cleanup_files(paths):
+    for path in paths:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def _hashable_manifest_id(value):
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return None
+    return value
+
+
+def _coerce_optional_text(value, max_len=None):
+    if value is None:
+        return None
+    if isinstance(value, (dict, list)):
+        return None
+    text = str(value)
+    return text[:max_len] if max_len is not None else text
+
+
+def _read_backup_member(archive, info, max_bytes, total_budget=None):
+    if total_budget is not None and info.file_size > total_budget[0]:
+        raise _BackupZipTooLargeError('Backup ZIP is too large')
     if info.file_size > max_bytes:
-        raise ValueError('Backup file is too large')
+        raise _BackupMemberTooLargeError('Backup file is too large')
     chunks = []
     total = 0
-    with archive.open(info) as member:
-        while True:
-            chunk = member.read(1024 * 1024)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > max_bytes:
-                raise ValueError('Backup file is too large')
-            chunks.append(chunk)
+    try:
+        with archive.open(info) as member:
+            while True:
+                read_limit = min(1024 * 1024, max_bytes - total + 1)
+                if total_budget is not None:
+                    read_limit = min(read_limit, total_budget[0] + 1)
+                chunk = member.read(read_limit)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total_budget is not None:
+                    total_budget[0] -= len(chunk)
+                    if total_budget[0] < 0:
+                        raise _BackupZipTooLargeError('Backup ZIP is too large')
+                if total > max_bytes:
+                    raise _BackupMemberTooLargeError('Backup file is too large')
+                chunks.append(chunk)
+    except (_BackupZipTooLargeError, _BackupMemberTooLargeError):
+        raise
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, NotImplementedError, zlib.error, EOFError) as exc:
+        raise _BackupZipCorruptError('Backup ZIP is corrupted or encrypted') from exc
     return b''.join(chunks)
 
 
@@ -1098,20 +1224,25 @@ def import_backup_zip():
 
         try:
             archive = zipfile.ZipFile(upload.stream)
-        except zipfile.BadZipFile:
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, OSError):
             return jsonify({'error': 'Backup file is not a valid ZIP file'}), 400
+
+        max_total_bytes = int(current_app.config.get('BACKUP_MAX_TOTAL_BYTES') or _BACKUP_MAX_TOTAL_BYTES)
+        remaining_bytes = [max_total_bytes]
 
         with archive:
             infos = [info for info in archive.infolist() if not info.is_dir()]
-            if len(infos) > 10000:
+            if len(infos) > _BACKUP_MAX_MEMBERS:
                 return jsonify({'error': 'Backup ZIP contains too many files'}), 400
-            total_size = 0
+            total_header_size = 0
             members = {}
             for info in infos:
                 if not _backup_member_is_safe(info.filename):
                     return jsonify({'error': 'Backup ZIP contains an unsafe file path'}), 400
-                total_size += info.file_size
-                if total_size > 512 * 1024 * 1024:
+                if info.filename in members:
+                    return jsonify({'error': 'Backup ZIP contains duplicate file paths'}), 400
+                total_header_size += info.file_size
+                if total_header_size > max_total_bytes:
                     return jsonify({'error': 'Backup ZIP is too large'}), 400
                 members[info.filename] = info
 
@@ -1119,12 +1250,34 @@ def import_backup_zip():
                 return jsonify({'error': 'Backup ZIP must contain warranties.csv and manifest.json'}), 400
 
             try:
-                manifest = json.loads(_read_backup_member(archive, members['manifest.json'], 5 * 1024 * 1024).decode('utf-8'))
-                csv_text = _read_backup_member(archive, members['warranties.csv'], 10 * 1024 * 1024).decode('utf-8-sig')
+                manifest = json.loads(
+                    _read_backup_member(archive, members['manifest.json'], _BACKUP_MAX_MANIFEST_BYTES, total_budget=remaining_bytes).decode('utf-8')
+                )
+                csv_text = _read_backup_member(archive, members['warranties.csv'], _BACKUP_MAX_CSV_BYTES, total_budget=remaining_bytes).decode('utf-8-sig')
+            except _BackupZipTooLargeError:
+                return jsonify({'error': 'Backup ZIP is too large'}), 400
+            except _BackupMemberTooLargeError:
+                return jsonify({'error': 'Backup ZIP manifest or CSV is too large'}), 400
+            except _BackupZipCorruptError:
+                return jsonify({'error': 'Backup ZIP is corrupted or encrypted'}), 400
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
                 return jsonify({'error': 'Backup ZIP manifest or CSV could not be read'}), 400
-            if manifest.get('format') != 'warracker-backup-zip':
+
+            if not isinstance(manifest, dict) or manifest.get('format') != 'warracker-backup-zip':
                 return jsonify({'error': 'Backup ZIP format is not supported'}), 400
+
+            for list_key in ('warranties', 'documents', 'claims', 'external_documents'):
+                val = manifest.get(list_key)
+                if val is not None and not isinstance(val, list):
+                    return jsonify({'error': 'Backup ZIP manifest is malformed'}), 400
+
+            manifest_warranties = manifest.get('warranties') or []
+            manifest_documents = manifest.get('documents') or []
+            manifest_claims = manifest.get('claims') or []
+            manifest_external = manifest.get('external_documents') or []
+
+            if len(manifest_documents) > _BACKUP_MAX_MANIFEST_DOCUMENTS or len(manifest_claims) > _BACKUP_MAX_MANIFEST_CLAIMS:
+                return jsonify({'error': 'Backup ZIP manifest contains too many entries'}), 400
 
             csv_reader = csv.DictReader(io.StringIO(csv_text, newline=None))
             canonical = {h.lower(): h for h in BACKUP_CSV_HEADERS}
@@ -1132,22 +1285,38 @@ def import_backup_zip():
             if 'ProductName' not in csv_reader.fieldnames or 'PurchaseDate' not in csv_reader.fieldnames:
                 return jsonify({'error': 'Backup CSV is missing required columns'}), 400
 
-            manifest_warranties = manifest.get('warranties') or []
             warranty_by_row = {}
             for item in manifest_warranties:
+                if not isinstance(item, dict):
+                    continue
+                row_num = item.get('csv_row_number')
+                if isinstance(row_num, bool):
+                    continue
                 try:
-                    warranty_by_row[int(item.get('csv_row_number'))] = item
+                    warranty_by_row[int(row_num)] = item
                 except (TypeError, ValueError):
                     continue
             documents_by_warranty = {}
-            for item in manifest.get('documents') or []:
-                documents_by_warranty.setdefault(item.get('warranty_id'), []).append(item)
+            for item in manifest_documents:
+                if not isinstance(item, dict):
+                    continue
+                wid_key = _hashable_manifest_id(item.get('warranty_id'))
+                if wid_key is not None:
+                    documents_by_warranty.setdefault(wid_key, []).append(item)
             claims_by_warranty = {}
-            for item in manifest.get('claims') or []:
-                claims_by_warranty.setdefault(item.get('source_warranty_id'), []).append(item)
+            for item in manifest_claims:
+                if not isinstance(item, dict):
+                    continue
+                wid_key = _hashable_manifest_id(item.get('source_warranty_id'))
+                if wid_key is not None:
+                    claims_by_warranty.setdefault(wid_key, []).append(item)
             external_by_warranty = {}
-            for item in manifest.get('external_documents') or []:
-                external_by_warranty.setdefault(item.get('warranty_id'), []).append(item)
+            for item in manifest_external:
+                if not isinstance(item, dict):
+                    continue
+                wid_key = _hashable_manifest_id(item.get('warranty_id'))
+                if wid_key is not None:
+                    external_by_warranty.setdefault(wid_key, []).append(item)
 
             user_id = request.user['id']
             is_admin = request.user.get('is_admin', False)
@@ -1170,42 +1339,51 @@ def import_backup_zip():
                 taken_name_date_pairs = set(cur.fetchall())
                 next_suffix = {}
 
-                def get_or_create_tag(name):
+                def get_or_create_tag(name, row_new_tags):
                     name_lower = name.lower()
                     if name_lower in existing_tags:
                         return existing_tags[name_lower]
+                    if name_lower in row_new_tags:
+                        return row_new_tags[name_lower]
                     cur.execute(
                         'INSERT INTO tags (name, color, user_id) VALUES (%s, %s, %s) RETURNING id',
                         (name, '#808080', user_id),
                     )
                     tag_id = cur.fetchone()[0]
-                    existing_tags[name_lower] = tag_id
+                    row_new_tags[name_lower] = tag_id
                     return tag_id
 
-                def copy_document(entry, infix):
+                def copy_document(entry, infix, row_saved_files):
                     zip_path = entry.get('zip_path')
+                    if not isinstance(zip_path, str):
+                        return None
                     info = members.get(zip_path)
                     if info is None:
                         return None
-                    original_name = entry.get('original_filename') or os.path.basename(zip_path)
+                    raw_orig = entry.get('original_filename')
+                    original_name = raw_orig.strip() if isinstance(raw_orig, str) and raw_orig.strip() else os.path.basename(zip_path)
                     if entry.get('document_type') == 'photo':
-                        if not original_name.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif')):
+                        if not original_name.lower().endswith(_BACKUP_PHOTO_EXTENSIONS):
                             return None
                     elif not allowed_file(original_name):
                         return None
-                    data = _read_backup_member(archive, info, max_file_bytes)
-                    filename = unique_upload_filename(original_name, infix)
+                    try:
+                        data = _read_backup_member(archive, info, max_file_bytes, total_budget=remaining_bytes)
+                    except _BackupMemberTooLargeError:
+                        return None
+                    safe_name = _safe_backup_filename(original_name)
+                    filename = unique_upload_filename(safe_name, infix)
                     disk_path = os.path.join(current_app.config['UPLOAD_FOLDER'], filename)
                     with open(disk_path, 'wb') as out:
                         out.write(data)
-                    saved_files.append(disk_path)
+                    row_saved_files.append(disk_path)
                     return os.path.join('uploads', filename)
 
                 row_number = 1
                 for row in csv_reader:
                     row_number += 1
-                    if row_number > 10000:
-                        failed_rows.append({'row': row_number, 'errors': ['Backup CSV exceeds maximum of 10000 rows.']})
+                    if row_number - 1 > _BACKUP_MAX_ROWS:
+                        failed_rows.append({'row': row_number, 'errors': [f'Backup CSV exceeds maximum of {_BACKUP_MAX_ROWS} rows.']})
                         break
                     errors = []
                     try:
@@ -1250,7 +1428,10 @@ def import_backup_zip():
                                 errors.append('WarrantyDurationYears, WarrantyDurationMonths, WarrantyDurationDays must be valid numbers.')
                             if not errors and purchase_date:
                                 if warranty_duration_years or warranty_duration_months or warranty_duration_days:
-                                    expiration_date = _add_warranty_duration(purchase_date, warranty_duration_years, warranty_duration_months, warranty_duration_days)
+                                    try:
+                                        expiration_date = _add_warranty_duration(purchase_date, warranty_duration_years, warranty_duration_months, warranty_duration_days)
+                                    except (ValueError, OverflowError):
+                                        errors.append('Failed to calculate expiration date from duration components.')
                                 elif expiration_date_str:
                                     try:
                                         expiration_date = parse_unambiguous_date(expiration_date_str)
@@ -1266,8 +1447,10 @@ def import_backup_zip():
                         if purchase_price_str:
                             try:
                                 purchase_price = float(purchase_price_str)
-                                if purchase_price < 0:
-                                    errors.append('PurchasePrice cannot be negative.')
+                                if not math.isfinite(purchase_price) or purchase_price < 0:
+                                    errors.append('PurchasePrice must be a non-negative finite number.')
+                                elif purchase_price >= 1e8:
+                                    errors.append('PurchasePrice exceeds maximum supported amount.')
                             except ValueError:
                                 errors.append('PurchasePrice must be a valid number.')
 
@@ -1282,40 +1465,48 @@ def import_backup_zip():
                             failed_rows.append({'row': row_number, 'errors': errors})
                             continue
 
-                        if (product_name, purchase_date) in taken_name_date_pairs:
-                            base_name = product_name
+                        base_name = product_name
+                        final_product_name = product_name
+                        used_suffix_next = None
+                        if (final_product_name, purchase_date) in taken_name_date_pairs:
                             suffix_index = next_suffix.get((base_name, purchase_date), 1)
                             while (f'{base_name} ({suffix_index})', purchase_date) in taken_name_date_pairs:
                                 suffix_index += 1
-                            product_name = f'{base_name} ({suffix_index})'
-                            next_suffix[(base_name, purchase_date)] = suffix_index + 1
-                        if len(product_name) > 255:
+                            final_product_name = f'{base_name} ({suffix_index})'
+                            used_suffix_next = suffix_index + 1
+                        if len(final_product_name) > 255:
                             failed_rows.append({'row': row_number, 'errors': ['ProductName must be 255 characters or less.']})
                             continue
-                        taken_name_date_pairs.add((product_name, purchase_date))
 
                         manifest_warranty = warranty_by_row.get(row_number) or {}
-                        source_warranty_id = manifest_warranty.get('source_warranty_id')
+                        source_warranty_id = _hashable_manifest_id(manifest_warranty.get('source_warranty_id'))
                         row_currency = currency_str if currency_str in _VALID_CURRENCIES else user_currency_code
 
                         def validated_manifest_url(key):
                             value = manifest_warranty.get(key)
-                            if not value:
+                            if not value or isinstance(value, (dict, list)):
                                 return None
                             try:
                                 return _validate_http_url(str(value), key)
                             except ValueError:
                                 return None
 
+                        row_new_tags = {}
+                        row_saved_files = []
+                        row_document_count = 0
+                        row_claim_count = 0
+                        row_skipped_documents = 0
+
                         paperless_values = {}
                         for key in ('paperless_invoice_id', 'paperless_manual_id', 'paperless_photo_id', 'paperless_other_id'):
-                            paperless_id = manifest_warranty.get(key)
-                            if paperless_id and user_can_link_paperless_document(cur, user_id, is_admin, int(paperless_id)):
-                                paperless_values[key] = int(paperless_id)
+                            raw_paperless_id = manifest_warranty.get(key)
+                            paperless_id = _parse_positive_pg_int(raw_paperless_id)
+                            if paperless_id is not None and user_can_link_paperless_document(cur, user_id, is_admin, paperless_id):
+                                paperless_values[key] = paperless_id
                             else:
                                 paperless_values[key] = None
-                                if paperless_id:
-                                    skipped_documents += 1
+                                if raw_paperless_id not in (None, ''):
+                                    row_skipped_documents += 1
 
                         cur.execute('SAVEPOINT backup_row')
                         try:
@@ -1329,7 +1520,7 @@ def import_backup_zip():
                                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                                 RETURNING id
                             ''', (
-                                product_name, purchase_date, expiration_date, product_url, purchase_price, user_id,
+                                final_product_name, purchase_date, expiration_date, product_url, purchase_price, user_id,
                                 is_lifetime, vendor, warranty_type, warranty_duration_years, warranty_duration_months,
                                 warranty_duration_days, row_currency, notes, model_number,
                                 validated_manifest_url('invoice_url'), validated_manifest_url('manual_url'),
@@ -1345,7 +1536,7 @@ def import_backup_zip():
                                     record_paperless_document_owner(cur, paperless_id, user_id)
                             if serial_numbers:
                                 execute_values(cur, 'INSERT INTO serial_numbers (warranty_id, serial_number) VALUES %s', [(new_warranty_id, sn) for sn in serial_numbers])
-                            tag_ids = [get_or_create_tag(name) for name in tag_names]
+                            tag_ids = [get_or_create_tag(name, row_new_tags) for name in tag_names]
                             if tag_ids:
                                 execute_values(cur, 'INSERT INTO warranty_tags (warranty_id, tag_id) VALUES %s ON CONFLICT (warranty_id, tag_id) DO NOTHING', [(new_warranty_id, tag_id) for tag_id in tag_ids])
 
@@ -1356,81 +1547,119 @@ def import_backup_zip():
                                 'photo': 'product_photo_path',
                             }
                             claim_id_map = {}
-                            for claim in claims_by_warranty.get(source_warranty_id, []):
+                            row_claims = claims_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
+                            row_documents = documents_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
+                            row_external = external_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
+
+                            for claim in row_claims:
                                 status = claim.get('status') or 'Submitted'
-                                if status not in ('Submitted', 'In Progress', 'Approved', 'Denied', 'Resolved', 'Cancelled'):
-                                    skipped_documents += 1
+                                if status not in _BACKUP_VALID_CLAIM_STATUSES:
+                                    row_skipped_documents += 1
                                     continue
                                 try:
-                                    claim_date = parse_unambiguous_date(claim.get('claim_date')) if claim.get('claim_date') else None
+                                    claim_date = parse_unambiguous_date(claim.get('claim_date')) if claim.get('claim_date') else date.today()
                                     resolution_date = parse_unambiguous_date(claim.get('resolution_date')) if claim.get('resolution_date') else None
                                 except ValueError:
-                                    skipped_documents += 1
+                                    row_skipped_documents += 1
                                     continue
                                 cur.execute('''
                                     INSERT INTO warranty_claims (warranty_id, claim_date, status, claim_number, description, resolution, resolution_date)
                                     VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
-                                ''', (new_warranty_id, claim_date, status, claim.get('claim_number'), claim.get('description'), claim.get('resolution'), resolution_date))
-                                claim_id_map[claim.get('source_claim_id')] = cur.fetchone()[0]
-                                claim_count += 1
+                                ''', (
+                                    new_warranty_id,
+                                    claim_date,
+                                    status,
+                                    _coerce_optional_text(claim.get('claim_number'), max_len=255),
+                                    _coerce_optional_text(claim.get('description')),
+                                    _coerce_optional_text(claim.get('resolution')),
+                                    resolution_date,
+                                ))
+                                source_claim_key = _hashable_manifest_id(claim.get('source_claim_id'))
+                                if source_claim_key is not None:
+                                    claim_id_map[source_claim_key] = cur.fetchone()[0]
+                                else:
+                                    cur.fetchone()
+                                row_claim_count += 1
 
-                            for entry in documents_by_warranty.get(source_warranty_id, []):
+                            attached_doc_types = set()
+                            for entry in row_documents:
                                 document_type = entry.get('document_type')
                                 if document_type in document_columns:
-                                    stored_path = copy_document(entry, f'{document_type}_')
+                                    if document_type in attached_doc_types:
+                                        row_skipped_documents += 1
+                                        continue
+                                    stored_path = copy_document(entry, f'{document_type}_', row_saved_files)
                                     if stored_path:
                                         cur.execute(f'UPDATE warranties SET {document_columns[document_type]} = %s WHERE id = %s', (stored_path, new_warranty_id))
-                                        document_count += 1
+                                        attached_doc_types.add(document_type)
+                                        row_document_count += 1
                                     else:
-                                        skipped_documents += 1
+                                        row_skipped_documents += 1
                                 elif document_type == 'claim':
-                                    new_claim_id = claim_id_map.get(entry.get('claim_id'))
+                                    claim_key = _hashable_manifest_id(entry.get('claim_id'))
+                                    new_claim_id = claim_id_map.get(claim_key) if claim_key is not None else None
                                     if not new_claim_id:
-                                        skipped_documents += 1
+                                        row_skipped_documents += 1
                                         continue
-                                    stored_path = copy_document(entry, 'claim_')
+                                    stored_path = copy_document(entry, 'claim_', row_saved_files)
                                     if stored_path:
+                                        raw_orig = entry.get('original_filename')
+                                        zip_path_str = entry.get('zip_path') if isinstance(entry.get('zip_path'), str) else ''
+                                        display_name = (raw_orig.strip() if isinstance(raw_orig, str) and raw_orig.strip() else os.path.basename(zip_path_str) or 'document')[:255]
                                         cur.execute('''
                                             INSERT INTO claim_documents (claim_id, original_filename, file_path, paperless_document_id)
                                             VALUES (%s, %s, %s, NULL)
-                                        ''', (new_claim_id, (entry.get('original_filename') or os.path.basename(entry.get('zip_path') or 'document'))[:255], stored_path))
-                                        document_count += 1
+                                        ''', (new_claim_id, display_name, stored_path))
+                                        row_document_count += 1
                                     else:
-                                        skipped_documents += 1
+                                        row_skipped_documents += 1
 
-                            for entry in external_by_warranty.get(source_warranty_id, []):
+                            for entry in row_external:
                                 if entry.get('document_type') != 'claim':
                                     continue
-                                new_claim_id = claim_id_map.get(entry.get('claim_id'))
-                                paperless_id = entry.get('paperless_document_id')
-                                if new_claim_id and paperless_id and user_can_link_paperless_document(cur, user_id, is_admin, int(paperless_id)):
+                                claim_key = _hashable_manifest_id(entry.get('claim_id'))
+                                new_claim_id = claim_id_map.get(claim_key) if claim_key is not None else None
+                                paperless_id = _parse_positive_pg_int(entry.get('paperless_document_id'))
+                                if new_claim_id and paperless_id is not None and user_can_link_paperless_document(cur, user_id, is_admin, paperless_id):
+                                    raw_orig = entry.get('original_filename')
+                                    display_name = (raw_orig.strip() if isinstance(raw_orig, str) and raw_orig.strip() else f'Paperless document {paperless_id}')[:255]
                                     cur.execute('''
                                         INSERT INTO claim_documents (claim_id, original_filename, file_path, paperless_document_id)
                                         VALUES (%s, %s, NULL, %s)
-                                    ''', (new_claim_id, (entry.get('original_filename') or f'Paperless document {paperless_id}')[:255], int(paperless_id)))
-                                    record_paperless_document_owner(cur, int(paperless_id), user_id)
-                                    document_count += 1
+                                    ''', (new_claim_id, display_name, paperless_id))
+                                    record_paperless_document_owner(cur, paperless_id, user_id)
+                                    row_document_count += 1
                                 else:
-                                    skipped_documents += 1
+                                    row_skipped_documents += 1
 
                             cur.execute('RELEASE SAVEPOINT backup_row')
+                            existing_tags.update(row_new_tags)
+                            saved_files.extend(row_saved_files)
+                            taken_name_date_pairs.add((final_product_name, purchase_date))
+                            if used_suffix_next is not None:
+                                next_suffix[(base_name, purchase_date)] = used_suffix_next
+                            document_count += row_document_count
+                            claim_count += row_claim_count
+                            skipped_documents += row_skipped_documents
                             imported_count += 1
+                        except (_BackupZipTooLargeError, _BackupZipCorruptError):
+                            _cleanup_files(row_saved_files)
+                            raise
                         except Exception as row_err:
                             logger.error(f'Error importing backup row {row_number}: {row_err}')
+                            _cleanup_files(row_saved_files)
                             cur.execute('ROLLBACK TO SAVEPOINT backup_row')
                             cur.execute('RELEASE SAVEPOINT backup_row')
                             failed_rows.append({'row': row_number, 'errors': ['Internal processing error while importing row']})
+                    except (_BackupZipTooLargeError, _BackupZipCorruptError):
+                        raise
                     except Exception as row_err:
                         logger.error(f'Error processing backup row {row_number}: {row_err}')
                         failed_rows.append({'row': row_number, 'errors': ['Internal processing error while importing row']})
 
             if imported_count == 0 and failed_rows:
                 conn.rollback()
-                for path in saved_files:
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
+                _cleanup_files(saved_files)
                 return jsonify({'error': 'Backup import failed. No warranties were imported.', 'success_count': 0, 'failure_count': len(failed_rows), 'errors': failed_rows}), 400
             conn.commit()
             return jsonify({
@@ -1442,14 +1671,20 @@ def import_backup_zip():
                 'skipped_documents': skipped_documents,
                 'errors': failed_rows,
             }), 200
+    except _BackupZipTooLargeError:
+        if conn:
+            conn.rollback()
+        _cleanup_files(saved_files)
+        return jsonify({'error': 'Backup ZIP is too large'}), 400
+    except _BackupZipCorruptError:
+        if conn:
+            conn.rollback()
+        _cleanup_files(saved_files)
+        return jsonify({'error': 'Backup ZIP is corrupted or encrypted'}), 400
     except Exception as e:
         if conn:
             conn.rollback()
-        for path in saved_files:
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+        _cleanup_files(saved_files)
         logger.error(f'Error importing backup ZIP: {e}')
         return jsonify({'error': 'Failed to import backup'}), 500
     finally:

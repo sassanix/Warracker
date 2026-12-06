@@ -112,6 +112,14 @@ CI runs the same suite on every pull request
   variables (#314): the settings GET lists the overridden keys, their
   variable names and the values they apply, never the client secret;
   the settings PUT ignores and reports them, keeping the stored values.
+- `test_backup_export.py` — Backup ZIP export and import (#182):
+  owner-scoped export of CSV, local documents, claims, and `manifest.json`;
+  high-precision and `$0` price preservation; archived/voided/URL/tag
+  round-trips with bounded filenames and non-ASCII extension retention;
+  Zip Slip, duplicate-member, corrupt-CRC, manifest amplification, and
+  spoofed-size budget enforcement; Paperless link ownership checks;
+  `SAVEPOINT` rollback isolation; and locale translation coverage across
+  all 20 languages.
 - `property_helpers.py` — shared Hypothesis profiles (`default`, `ci`,
   `deep`), adversarial strategies (dates, Unicode whitespace, XSS
   payloads, CSV formulas, IPv4/IPv6 SSRF wrappers, multi-byte >72-byte
