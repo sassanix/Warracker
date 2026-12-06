@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.9 - Unreleased
+## 1.0.9 - 2026-12-05
 
 - **Backup ZIP export and import (#182):**
   - The Data menu now offers Backup ZIP alongside CSV export, and the Import action accepts both `.csv` and Backup `.zip` files. The ZIP contains the same warranty CSV, local invoice, manual, other document, product photo, and claim document files for the exported warranties, plus `manifest.json` with warranty, claim, archived, voided, document URL, and Paperless link metadata. Import restores warranties, local documents, and claims for the importing user; Paperless documents are relinked only when that user may link them. Backup export is owner-scoped, so warranties belonging to other users are not included.
