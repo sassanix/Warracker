@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 - Unreleased
+
+- **Invoice OCR scan-to-prefill (#329):**
+  - The Add Warranty form now includes a **Scan invoice** button next to the invoice upload that reads an uploaded invoice image or first PDF page locally on the server with Tesseract (`POST /api/warranties/ocr/invoice`) and opens a review modal before applying anything to the form. The review step shows extracted fields (product name, vendor, purchase date, purchase price, currency, model number, and serial numbers) with confidence indicators, a radio-button line-item picker for multi-item receipts, ambiguity warnings, and the raw scanned text; confirming attaches the scanned file as the warranty invoice (clearing any conflicting Paperless invoice selection) while warranty duration and expiration stay manual.
+  - **Parsing, hardening, and availability:** supports ISO, named-month, US `MM/DD/YYYY`, and `DD/MM/YYYY` dates (preferring labelled purchase/invoice/order dates over due dates), dot-decimal and European comma-decimal currencies/symbols, multi-price receipt lines, product names containing words like `Card`/`Tip`, discounted totals vs. subtotals, header-skipping vendor detection, and multiple serial numbers. Restricts uploads to images and PDFs, handles non-ASCII PDF filenames, applies EXIF orientation and 3200px bounds for images and `pdftoppm`, adds per-user scan rate limiting (20/5 min), exposes `GET /api/warranties/ocr/status` so the UI hides scanning when Tesseract is absent, translates all 10 new strings across all 20 locales, and bumps frontend asset/Service Worker versions (`warracker-cache-v20261207004`).
+  - **Dependencies & Docker:** adds `pytesseract==0.3.13`, `Pillow==13.0.0`, and runtime packages `tesseract-ocr`, `tesseract-ocr-eng`, and `poppler-utils` in `Dockerfile`. Non-Docker installs without Tesseract gracefully fall back to standard invoice upload.
+  - _Files: `Dockerfile`, `backend/invoice_ocr.py`, `backend/requirements.txt`, `backend/warranties_routes.py`, `frontend/about.html`, `frontend/auth-redirect.html`, `frontend/index.html`, `frontend/js/components/addWarrantyForm.js`, `frontend/js/i18n.js`, `frontend/login.html`, `frontend/register.html`, `frontend/reset-password-request.html`, `frontend/reset-password.html`, `frontend/settings-new.html`, `frontend/status.html`, `frontend/style.css`, `frontend/sw.js`, `locales/*/translation.json`, `tests/README.md`, `tests/test_invoice_ocr.py`_
+
 ## 1.0.9 - 2026-12-05
 
 - **Backup ZIP export and import (#182):**
