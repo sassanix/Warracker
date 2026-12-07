@@ -533,6 +533,8 @@ export function initEventListeners() {
       menu.hidden = true;
       menu.closest('.card-overflow')?.querySelector('.overflow-btn')?.setAttribute('aria-expanded', 'false');
     });
+    document.querySelectorAll('.overflow-submenu:not([hidden])').forEach((submenu) => { submenu.hidden = true; });
+    document.querySelectorAll('.export-toggle-btn[aria-expanded="true"]').forEach((toggle) => toggle.setAttribute('aria-expanded', 'false'));
   };
   const list = $('warrantiesList');
   if (list && !list._wlcDelegated) {
@@ -546,6 +548,15 @@ export function initEventListeners() {
         const willOpen = menu ? menu.hidden : false;
         closeAllOverflowMenus();
         if (menu && willOpen) { menu.hidden = false; overflowBtn.setAttribute('aria-expanded', 'true'); }
+        return;
+      }
+      const exportToggle = e.target.closest('.export-toggle-btn');
+      if (exportToggle) {
+        e.preventDefault();
+        const submenu = exportToggle.parentElement.querySelector('.overflow-submenu');
+        const willExpand = submenu ? submenu.hidden : false;
+        if (submenu) submenu.hidden = !willExpand;
+        exportToggle.setAttribute('aria-expanded', String(willExpand));
         return;
       }
       if (e.target.closest('.overflow-item')) closeAllOverflowMenus();

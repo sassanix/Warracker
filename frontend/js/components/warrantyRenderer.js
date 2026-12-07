@@ -105,6 +105,7 @@ function buildRenderContext(view, isArchivedView, isGlobalView) {
       voidWarranty: t('warranties.void_warranty', 'Void warranty'),
       duplicateWarranty: t('warranties.duplicate_warranty', 'Duplicate warranty'),
       deleteWarranty: t('warranties.delete', 'Delete Warranty'),
+      export: escapeHtml(t('actions.export', 'Export')),
       exportPdf: t('actions.export_pdf', 'Export PDF'),
       exportExcel: t('actions.export_excel', 'Export Excel'),
       exportCsv: t('actions.export_csv', 'Export CSV'),
@@ -223,10 +224,13 @@ function resolveCanEdit(w, ctx) {
 
 function buildExportItems(w, L) {
   const id = w.id;
-  return `<button class="overflow-item export-pdf-btn" data-id="${id}"><i class="fas fa-file-pdf"></i><span>${L.exportPdf}</span></button>`
+  return `<button class="overflow-item export-toggle-btn" data-id="${id}" aria-expanded="false"><i class="fas fa-download"></i><span>${L.export}</span><i class="fas fa-chevron-down export-chevron"></i></button>`
+    + `<div class="overflow-submenu" hidden>`
+    + `<button class="overflow-item export-pdf-btn" data-id="${id}"><i class="fas fa-file-pdf"></i><span>${L.exportPdf}</span></button>`
     + `<button class="overflow-item export-xlsx-btn" data-id="${id}"><i class="fas fa-file-excel"></i><span>${L.exportExcel}</span></button>`
     + `<button class="overflow-item export-csv-btn" data-id="${id}"><i class="fas fa-file-csv"></i><span>${L.exportCsv}</span></button>`
     + `<button class="overflow-item export-zip-btn" data-id="${id}"><i class="fas fa-file-archive"></i><span>${L.exportZip}</span></button>`
+    + `</div>`
     + `<button class="overflow-item qr-code-btn" data-id="${id}"><i class="fas fa-qrcode"></i><span>${L.showQrCode}</span></button>`;
 }
 
