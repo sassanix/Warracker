@@ -550,7 +550,9 @@
     "export_excel": "Excel にエクスポート",
     "export_csv": "CSV にエクスポート",
     "export_zip": "ZIP にエクスポート",
-    "show_qr_code": "QR コードを表示"
+    "show_qr_code": "QR コードを表示",
+    "scan_invoice": "請求書をスキャン",
+    "use_scanned_values": "これらの値を使用"
   },
   "filters": {
     "all_status": "すべてのステータス",
@@ -821,7 +823,15 @@
     "error_downloading_file": "ファイルのダウンロード中にエラーが発生しました。もう一度お試しいただくか、ログイン状態を確認してください。",
     "qr_code_title": "保証の QR コード",
     "qr_code_help": "このコードをスキャンすると、Warracker で保証が開きます。先にサインインが必要な場合があります。",
-    "warranty_not_found": "保証が見つかりません"
+    "warranty_not_found": "保証が見つかりません",
+    "ocr_scanning": "請求書をスキャン中...",
+    "ocr_no_fields_found": "読み取れる項目が見つかりませんでした。ファイルは請求書として添付されました。",
+    "ocr_unavailable": "このサーバーでは請求書のスキャンは利用できません",
+    "ocr_review_title": "スキャンした請求書を確認",
+    "ocr_pick_item": "保証対象の商品を選択",
+    "ocr_raw_text": "スキャンした生テキスト",
+    "ocr_failed": "請求書のスキャンに失敗しました。ファイルは請求書として添付されました。",
+    "ocr_date_ambiguous": "購入日は2通りに読めます。確認してください。"
   },
   "languages": {
     "en": "English",

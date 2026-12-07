@@ -550,7 +550,9 @@
     "export_excel": "Export Excel",
     "export_csv": "Export CSV",
     "export_zip": "Export ZIP",
-    "show_qr_code": "Show QR code"
+    "show_qr_code": "Show QR code",
+    "scan_invoice": "Scan invoice",
+    "use_scanned_values": "Use these values"
   },
   "filters": {
     "all_status": "All Status",
@@ -821,7 +823,15 @@
     "error_downloading_file": "Error downloading file. Please try again or check if you are logged in.",
     "qr_code_title": "Warranty QR code",
     "qr_code_help": "Scan this code to open the warranty in Warracker. You may need to sign in first.",
-    "warranty_not_found": "Warranty not found"
+    "warranty_not_found": "Warranty not found",
+    "ocr_scanning": "Scanning invoice...",
+    "ocr_no_fields_found": "No readable fields found. The file was attached as the invoice.",
+    "ocr_unavailable": "Invoice scanning is unavailable on this server",
+    "ocr_review_title": "Review scanned invoice",
+    "ocr_pick_item": "Pick the item being warrantied",
+    "ocr_raw_text": "Raw scanned text",
+    "ocr_failed": "Invoice scan failed. The file was attached as the invoice.",
+    "ocr_date_ambiguous": "The purchase date could be read two ways; please check it."
   },
   "languages": {
     "en": "English",

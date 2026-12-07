@@ -556,7 +556,9 @@
     "export_excel": "Eksportuj Excel",
     "export_csv": "Eksportuj CSV",
     "export_zip": "Eksportuj ZIP",
-    "show_qr_code": "Pokaż kod QR"
+    "show_qr_code": "Pokaż kod QR",
+    "scan_invoice": "Skanuj fakturę",
+    "use_scanned_values": "Użyj tych wartości"
   },
   "filters": {
     "all_status": "Wszystkie statusy",
@@ -827,7 +829,15 @@
     "error_downloading_file": "Błąd podczas pobierania pliku. Spróbuj ponownie lub sprawdź, czy jesteś zalogowany.",
     "qr_code_title": "Kod QR gwarancji",
     "qr_code_help": "Zeskanuj ten kod, aby otworzyć gwarancję w Warracker. Może być konieczne wcześniejsze zalogowanie.",
-    "warranty_not_found": "Nie znaleziono gwarancji"
+    "warranty_not_found": "Nie znaleziono gwarancji",
+    "ocr_scanning": "Skanowanie faktury...",
+    "ocr_no_fields_found": "Nie znaleziono czytelnych pól. Plik został załączony jako faktura.",
+    "ocr_unavailable": "Skanowanie faktur jest niedostępne na tym serwerze",
+    "ocr_review_title": "Sprawdź zeskanowaną fakturę",
+    "ocr_pick_item": "Wybierz artykuł objęty gwarancją",
+    "ocr_raw_text": "Surowy zeskanowany tekst",
+    "ocr_failed": "Skanowanie faktury nie powiodło się. Plik został załączony jako faktura.",
+    "ocr_date_ambiguous": "Datę zakupu można odczytać na dwa sposoby; sprawdź ją."
   },
   "languages": {
     "en": "English",

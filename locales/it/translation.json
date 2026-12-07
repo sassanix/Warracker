@@ -648,7 +648,9 @@
     "export_excel": "Esporta Excel",
     "export_csv": "Esporta CSV",
     "export_zip": "Esporta ZIP",
-    "show_qr_code": "Mostra codice QR"
+    "show_qr_code": "Mostra codice QR",
+    "scan_invoice": "Scansiona fattura",
+    "use_scanned_values": "Usa questi valori"
   },
   "filters": {
     "all_status": "Tutti gli Stati",
@@ -919,7 +921,15 @@
     "error_downloading_file": "Errore nel download del file. Riprova o verifica di aver effettuato l'accesso.",
     "qr_code_title": "Codice QR della garanzia",
     "qr_code_help": "Scansiona questo codice per aprire la garanzia in Warracker. Potrebbe essere necessario accedere prima.",
-    "warranty_not_found": "Garanzia non trovata"
+    "warranty_not_found": "Garanzia non trovata",
+    "ocr_scanning": "Scansione della fattura...",
+    "ocr_no_fields_found": "Nessun campo leggibile trovato. Il file è stato allegato come fattura.",
+    "ocr_unavailable": "La scansione delle fatture non è disponibile su questo server",
+    "ocr_review_title": "Rivedi la fattura scansionata",
+    "ocr_pick_item": "Scegli l’articolo coperto dalla garanzia",
+    "ocr_raw_text": "Testo scansionato grezzo",
+    "ocr_failed": "Scansione della fattura non riuscita. Il file è stato allegato come fattura.",
+    "ocr_date_ambiguous": "La data di acquisto può essere letta in due modi; controllala."
   },
   "claims": {
     "claims": "Reclami",

@@ -550,7 +550,9 @@
     "export_excel": "导出 Excel",
     "export_csv": "导出 CSV",
     "export_zip": "导出 ZIP",
-    "show_qr_code": "显示二维码"
+    "show_qr_code": "显示二维码",
+    "scan_invoice": "扫描发票",
+    "use_scanned_values": "使用这些值"
   },
   "filters": {
     "all_status": "所有状态",
@@ -821,7 +823,15 @@
     "error_downloading_file": "下载文件出错，请重试或检查是否已登录。",
     "qr_code_title": "保修二维码",
     "qr_code_help": "扫描此代码可在 Warracker 中打开保修。您可能需要先登录。",
-    "warranty_not_found": "未找到保修"
+    "warranty_not_found": "未找到保修",
+    "ocr_scanning": "正在扫描发票...",
+    "ocr_no_fields_found": "未找到可读字段。文件已作为发票附加。",
+    "ocr_unavailable": "此服务器上无法使用发票扫描",
+    "ocr_review_title": "检查扫描的发票",
+    "ocr_pick_item": "选择保修商品",
+    "ocr_raw_text": "扫描的原始文本",
+    "ocr_failed": "发票扫描失败。文件已作为发票附加。",
+    "ocr_date_ambiguous": "购买日期有两种读法，请检查。"
   },
   "languages": {
     "en": "English",

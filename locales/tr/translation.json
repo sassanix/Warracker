@@ -246,7 +246,15 @@
     "error_downloading_file": "Dosya indirilirken hata oluştu. Lütfen tekrar deneyin veya giriş yapıp yapmadığınızı kontrol edin.",
     "qr_code_title": "Garanti QR kodu",
     "qr_code_help": "Garantiyi Warracker'da açmak için bu kodu tarayın. Önce oturum açmanız gerekebilir.",
-    "warranty_not_found": "Garanti bulunamadı"
+    "warranty_not_found": "Garanti bulunamadı",
+    "ocr_scanning": "Fatura taranıyor...",
+    "ocr_no_fields_found": "Okunabilir alan bulunamadı. Dosya fatura olarak eklendi.",
+    "ocr_unavailable": "Fatura tarama bu sunucuda kullanılamıyor",
+    "ocr_review_title": "Taranan faturayı incele",
+    "ocr_pick_item": "Garantili ürünü seçin",
+    "ocr_raw_text": "Ham taranmış metin",
+    "ocr_failed": "Fatura tarama başarısız oldu. Dosya fatura olarak eklendi.",
+    "ocr_date_ambiguous": "Satın alma tarihi iki şekilde okunabilir; lütfen kontrol edin."
   },
   "settings": {
     "title": "Ayarlar",
@@ -811,7 +819,9 @@
     "export_excel": "Excel olarak dışa aktar",
     "export_csv": "CSV olarak dışa aktar",
     "export_zip": "ZIP olarak dışa aktar",
-    "show_qr_code": "QR kodunu göster"
+    "show_qr_code": "QR kodunu göster",
+    "scan_invoice": "Faturayı tara",
+    "use_scanned_values": "Bu değerleri kullan"
   },
   "filters": {
     "all_status": "Tüm Durumlar",

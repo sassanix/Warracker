@@ -1,0 +1,239 @@
+"""Tests for invoice OCR text parsing and API endpoints (scan-to-prefill)."""
+
+import io
+import shutil
+import subprocess
+
+from PIL import Image, ImageDraw
+import pytest
+
+from backend.invoice_ocr import parse_invoice_text
+import backend.warranties_routes as warranties_routes
+
+RECEIPT = """\
+Best Buy
+123 Main Street
+Toronto, ON
+Date: 15 Mar 2026
+Invoice # BB-88412
+
+Samsung 65in QLED TV  $1,499.00
+HDMI Cable 2m  $19.99
+
+Subtotal  $1,518.99
+Tax  $197.47
+Total  $1,716.46
+"""
+
+
+def test_receipt_parses_vendor_date_and_line_items():
+    result = parse_invoice_text(RECEIPT)
+    assert result['fields']['vendor'] == 'Best Buy'
+    assert result['fields']['purchase_date'] == '2026-03-15'
+    assert len(result['line_items']) == 2
+    assert result['line_items'][0]['description'] == 'Samsung 65in QLED TV'
+    assert result['line_items'][0]['price'] == 1499.00
+
+
+def test_picked_item_is_the_most_expensive_line():
+    result = parse_invoice_text(RECEIPT)
+    assert result['fields']['product_name'] == 'Samsung 65in QLED TV'
+    assert result['fields']['purchase_price'] == 1499.00
+    assert result['fields']['currency'] == 'USD'
+
+
+def test_iso_date_and_model_and_multiple_serials():
+    text = """\
+INVOICE
+Amazon
+Order date: 2026-01-20
+Due date: 2026-02-20
+Model Name: Dishwasher Series
+Bosch Dishwasher SMS6ZCI00E  $899.00
+Model: SMS6ZCI00E
+Serial: BSH-SMS62Z-004210
+S/N: BSH-EXTRA-998811
+Total: $899.00
+"""
+    result = parse_invoice_text(text)
+    assert result['fields']['vendor'] == 'Amazon'  # Skipped generic "INVOICE" header
+    assert result['fields']['purchase_date'] == '2026-01-20'  # Preferred Order date over Due date
+    assert result['fields']['model_number'] == 'SMS6ZCI00E'  # Did not falsely capture "Name"
+    assert result['fields']['serial_numbers'] == ['BSH-SMS62Z-004210', 'BSH-EXTRA-998811']
+
+
+def test_numeric_dates_handle_us_mmddyyyy_dmy_and_same_day_month():
+    # US MM/DD/YYYY with day > 12 must NOT be dropped
+    us_res = parse_invoice_text('Target\n03/25/2026\nAir Fryer $89.99\nTotal $89.99\n')
+    assert us_res['fields']['purchase_date'] == '2026-03-25'
+    assert 'date_ambiguous' not in us_res['warnings']
+
+    # Unambiguous DD/MM/YYYY with day > 12
+    eu_res = parse_invoice_text('MediaMarkt\n25/03/2026\nToaster 49,99 €\nTotal 49,99 €\n')
+    assert eu_res['fields']['purchase_date'] == '2026-03-25'
+    assert 'date_ambiguous' not in eu_res['warnings']
+
+    # Same day and month is unambiguous
+    same_res = parse_invoice_text('Shop\n04/04/2026\nLamp $20.00\nTotal $20.00\n')
+    assert same_res['fields']['purchase_date'] == '2026-04-04'
+    assert 'date_ambiguous' not in same_res['warnings']
+
+    # Distinct day & month <= 12 is flagged ambiguous
+    ambig_res = parse_invoice_text('Shop\n03/04/2026\nWidget $10.00\nTotal $10.00\n')
+    assert ambig_res['fields']['purchase_date'] == '2026-04-03'
+    assert 'date_ambiguous' in ambig_res['warnings']
+
+
+def test_european_comma_prices_card_products_multi_price_lines_and_discounts():
+    text = """\
+TAX INVOICE
+Saturn Electronics
+Date: 18 Jan 2026
+NVIDIA Graphics Card RTX 4070  €1.499,00
+2 x SanDisk MicroSD Card 128GB  €19,99  €39,98
+Subtotal  €1.538,98
+Discount  -€100,00
+Total  €1.438,98
+"""
+    result = parse_invoice_text(text)
+    assert result['fields']['vendor'] == 'Saturn Electronics'
+    assert len(result['line_items']) == 2
+    assert result['line_items'][0] == {
+        'description': 'NVIDIA Graphics Card RTX 4070',
+        'price': 1499.00,
+        'currency': 'EUR',
+    }
+    assert result['line_items'][1] == {
+        'description': 'SanDisk MicroSD Card 128GB',
+        'price': 39.98,
+        'currency': 'EUR',
+    }
+
+    # When no line items exist and a discount makes Total < Subtotal, Total wins over Subtotal
+    discounted_only = 'Shop\nSubtotal  $200.00\nDiscount  $40.00\nTotal  $160.00\n'
+    res_total = parse_invoice_text(discounted_only)
+    assert res_total['fields']['purchase_price'] == 160.00
+    assert res_total['fields']['currency'] == 'USD'
+
+
+def test_unreadable_text_reports_no_fields():
+    result = parse_invoice_text('asdf qwer zxcv\n')
+    assert 'no_fields_found' in result['warnings']
+    assert result['fields']['product_name'] == ''
+
+
+def test_ocr_api_status_validation_error_handling_and_non_ascii_pdf(
+    client, admin_user, user_factory, monkeypatch
+):
+    user = user_factory()
+    headers = user['headers']
+
+    # Auth required
+    assert client.get('/api/warranties/ocr/status').status_code == 401
+    assert client.post('/api/warranties/ocr/invoice').status_code == 401
+
+    # Status endpoint reflects tesseract/pdftoppm presence
+    monkeypatch.setattr(warranties_routes.shutil, 'which', lambda name: '/usr/bin/' + name)
+    status_ok = client.get('/api/warranties/ocr/status', headers=headers)
+    assert status_ok.status_code == 200
+    assert status_ok.get_json() == {'available': True, 'pdf_supported': True}
+
+    # Missing file, empty file, disallowed archive (.zip), corrupt PNG -> 400 (never 500)
+    assert client.post('/api/warranties/ocr/invoice', headers=headers).status_code == 400
+    assert client.post(
+        '/api/warranties/ocr/invoice',
+        headers=headers,
+        data={'invoice': (io.BytesIO(b''), 'empty.png')},
+        content_type='multipart/form-data',
+    ).status_code == 400
+    assert client.post(
+        '/api/warranties/ocr/invoice',
+        headers=headers,
+        data={'invoice': (io.BytesIO(b'PK\x03\x04fake'), 'archive.zip')},
+        content_type='multipart/form-data',
+    ).status_code == 400
+    bad_img = client.post(
+        '/api/warranties/ocr/invoice',
+        headers=headers,
+        data={'invoice': (io.BytesIO(b'not-a-real-png'), 'broken.png')},
+        content_type='multipart/form-data',
+    )
+    assert bad_img.status_code == 400, bad_img.get_data(as_text=True)
+
+    # Non-ASCII PDF filename (請求書.pdf) must still route through pdftoppm (not PIL!)
+    captured_cmds = []
+
+    def fake_run(cmd, **kwargs):
+        captured_cmds.append(cmd)
+        # Create expected page.png output next to source
+        out_png = cmd[-1] + '.png'
+        Image.new('RGB', (400, 200), color='white').save(out_png, format='PNG')
+        return subprocess.CompletedProcess(cmd, 0, b'', b'')
+
+    monkeypatch.setattr(warranties_routes.subprocess, 'run', fake_run)
+    monkeypatch.setattr(warranties_routes, '_ocr_image_to_text', lambda path: RECEIPT)
+
+    pdf_resp = client.post(
+        '/api/warranties/ocr/invoice',
+        headers=headers,
+        data={'invoice': (io.BytesIO(b'%PDF-1.4\nfake'), '請求書.pdf')},
+        content_type='multipart/form-data',
+    )
+    assert pdf_resp.status_code == 200, pdf_resp.get_data(as_text=True)
+    assert len(captured_cmds) == 1
+    assert captured_cmds[0][0] == 'pdftoppm'
+    assert '-scale-to' in captured_cmds[0]
+    assert '-l' in captured_cmds[0]
+    assert captured_cmds[0][-2].endswith('input.pdf')
+    assert pdf_resp.get_json()['fields']['vendor'] == 'Best Buy'
+
+    # Missing tesseract -> 503 and status available=False
+    monkeypatch.setattr(warranties_routes.shutil, 'which', lambda name: None)
+    assert client.get('/api/warranties/ocr/status', headers=headers).get_json() == {
+        'available': False,
+        'pdf_supported': False,
+    }
+    assert client.post(
+        '/api/warranties/ocr/invoice',
+        headers=headers,
+        data={'invoice': (io.BytesIO(b'x'), 'scan.png')},
+        content_type='multipart/form-data',
+    ).status_code == 503
+
+
+@pytest.mark.skipif(shutil.which('tesseract') is None, reason='tesseract binary not installed')
+def test_ocr_api_end_to_end_with_real_tesseract_and_exif_rotation(client, admin_user, user_factory):
+    user = user_factory()
+
+    # Render a crisp synthetic receipt image, rotate it 90 degrees CCW, and mark EXIF Orientation=6
+    # (90 deg CW) so exif_transpose restores it upright for Tesseract.
+    img = Image.new('RGB', (900, 420), color='white')
+    draw = ImageDraw.Draw(img)
+    lines = [
+        'ACME ELECTRONICS',
+        'Date: 2026-02-14',
+        'Sony WH1000XM5 Headphones   $349.99',
+        'Total   $349.99',
+    ]
+    y = 30
+    for line in lines:
+        draw.text((30, y), line, fill='black')
+        y += 60
+
+    rotated = img.rotate(90, expand=True)
+    exif = rotated.getexif()
+    exif[274] = 6  # Rotate 90 CW to restore upright
+    buf = io.BytesIO()
+    rotated.save(buf, format='JPEG', quality=95, exif=exif)
+    buf.seek(0)
+
+    resp = client.post(
+        '/api/warranties/ocr/invoice',
+        headers=user['headers'],
+        data={'invoice': (buf, 'camera_receipt.jpg')},
+        content_type='multipart/form-data',
+    )
+    assert resp.status_code == 200, resp.get_data(as_text=True)
+    body = resp.get_json()
+    assert '349.99' in body['text'] or body['fields']['purchase_price'] == 349.99
+    assert body['fields']['purchase_date'] == '2026-02-14'

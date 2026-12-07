@@ -624,6 +624,14 @@ input:checked + .toggle-slider:before { transform: translateX(26px); }
 .overflow-submenu[hidden] { display: none; }
 .export-toggle-btn .export-chevron { margin-inline-start: auto; transition: transform 0.15s ease; }
 .export-toggle-btn[aria-expanded="true"] .export-chevron { transform: rotate(180deg); }
+.ocr-field-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--border-color); }
+.ocr-field-row:last-child { border-bottom: none; }
+.ocr-confidence { color: var(--dark-gray); font-size: 0.8rem; }
+.ocr-confidence-high { color: var(--success-color, #2e7d32); }
+.ocr-confidence-medium { color: var(--warning-color, #b26a00); }
+.ocr-line-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; margin-bottom: 6px; cursor: pointer; }
+.ocr-line-item:hover { background-color: rgba(128, 128, 128, 0.08); }
+#ocrRawText { padding: 10px; border: 1px solid var(--border-color); border-radius: 6px; background: rgba(128, 128, 128, 0.08); font-size: 0.85rem; }
 
 /* Card Body, Status Badges & Document Links */
 .warranty-content { display: flex; padding: 15px; flex: 1; position: relative; }

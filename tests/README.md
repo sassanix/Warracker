@@ -127,6 +127,13 @@ CI runs the same suite on every pull request
   privacy redaction (`other_document`, claims, and claim documents
   withheld from non-owners), non-localhost base URL preference, and
   `auth-redirect.js` deep-link preservation across login.
+- `test_invoice_ocr.py` — invoice OCR scan-to-prefill parsing and API
+  endpoints (`/api/warranties/ocr/status`, `/api/warranties/ocr/invoice`):
+  US/EU date & comma-decimal currency parsing, labelled date preference,
+  product-name retention for card/tip items, Subtotal vs Total under
+  discounts, multi-serial extraction, strict extension/corrupt-image
+  rejection, non-ASCII PDF `pdftoppm` routing, and real Tesseract + EXIF
+  orientation end-to-end verification.
 - `property_helpers.py` — shared Hypothesis profiles (`default`, `ci`,
   `deep`), adversarial strategies (dates, Unicode whitespace, XSS
   payloads, CSV formulas, IPv4/IPv6 SSRF wrappers, multi-byte >72-byte
