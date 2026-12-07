@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 - Unreleased
+
+- **Single-warranty PDF, Excel, CSV, ZIP export and QR code (#152, #328):**
+  - Each warranty card's overflow menu (in grid, list, and table views, for owners, admins, and Global View readers) now offers a collapsible **Export** submenu with **Export PDF**, **Export Excel**, **Export CSV**, and **Export ZIP** (`GET /api/warranties/<id>/export?format=pdf|xlsx|csv|zip`), plus **Show QR code** (`GET /api/warranties/<id>/qr`).
+  - **Export formats & QR deep links:** PDF renders warranty details (with wrapped text, XML-escaped fields, single `Status` row, claims/resolutions, document list, QR code, and EXIF-corrected proportionally downscaled product photo); Excel exports `Warranty`, `Claims`, and `Documents` sheets with formula neutralization and illegal XML character stripping; CSV uses the same 17 headers and formula neutralization as bulk export; ZIP streams via temporary file with CSV, PDF, Excel, QR PNG, local documents/photos, `manifest.json`, and `README.txt` (Paperless originals are listed, not downloaded). QR codes link to `/index.html?warranty=<id>` (preferring non-localhost `FRONTEND_URL`/`APP_BASE_URL`), preserve the target warranty across local and OIDC sign-in via `sessionStorage`, and fall back to `GET /api/warranties/<id>` so archived and Global View deep links open cleanly.
+  - **Privacy, i18n, and dependencies:** Global View non-owner exports redact private `other_document_*` fields and withhold `warranty_claims` and `claim_documents`; QR modal revokes `blob:` URLs cleanly; all 8 new strings are translated across all 20 locales with RTL submenu styling and bumped asset/Service Worker versions (`warracker-cache-v20261207003`). Adds `reportlab==5.1.3`, `openpyxl==3.1.5`, `qrcode==8.2`, and `Pillow==13.0.0`.
+  - _Files: `backend/requirements.txt`, `backend/warranties_routes.py`, `backend/warranty_single_export.py`, `frontend/about.html`, `frontend/auth-redirect.html`, `frontend/auth-redirect.js`, `frontend/index.html`, `frontend/js/components/importExport.js`, `frontend/js/components/warrantyRenderer.js`, `frontend/js/controllers/warrantyListController.js`, `frontend/js/i18n.js`, `frontend/login.html`, `frontend/register.html`, `frontend/reset-password-request.html`, `frontend/reset-password.html`, `frontend/settings-new.html`, `frontend/status.html`, `frontend/style.css`, `frontend/sw.js`, `locales/*/translation.json`, `tests/README.md`, `tests/test_single_warranty_export.py`_
+
 ## 1.0.9 - 2026-12-05
 
 - **Backup ZIP export and import (#182):**
