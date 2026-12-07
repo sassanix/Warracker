@@ -6,8 +6,8 @@ the route in warranties_routes.py; this module turns raw OCR text into
 warranty fields, line items, and review flags.
 """
 
+from datetime import date, timedelta
 import re
-from datetime import date
 
 MONTHS = {
     'jan': 1, 'january': 1, 'feb': 2, 'february': 2, 'mar': 3, 'march': 3,
@@ -17,8 +17,9 @@ MONTHS = {
 }
 
 CURRENCY_SYMBOLS = {
-    '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR',
-    'C$': 'CAD', 'A$': 'AUD', 'R$': 'BRL', '₩': 'KRW', 'CHF': 'CHF',
+    'US$': 'USD', 'CA$': 'CAD', 'AU$': 'AUD', 'NZ$': 'NZD', 'HK$': 'HKD', 'S$': 'SGD',
+    'C$': 'CAD', 'A$': 'AUD', 'R$': 'BRL', 'CHF': 'CHF', 'zł': 'PLN',
+    '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₩': 'KRW',
 }
 
 CURRENCY_CODES = frozenset((
@@ -33,19 +34,56 @@ CURRENCY_CODES = frozenset((
     'FJD', 'PGK', 'SBD', 'TOP', 'VUV', 'WST', 'XPF', 'NZD',
 ))
 
-_TOTAL_KEYWORDS = ('total', 'amount due', 'amount payable', 'balance due', 'grand total', 'amount')
+_CURRENCY_SYM_PAT = r'(?:US\$|CA\$|AU\$|NZ\$|HK\$|S\$|C\$|A\$|R\$|CHF|zł|\$|€|£|¥|₹|₩)'
+_CURRENCY_CODE_PAT = r'(?:USD|EUR|GBP|JPY|CNY|INR|KRW|CHF|CAD|AUD|SEK|NOK|DKK|PLN|CZK|HUF|BGN|RON|RUB|BRL|MXN|ZAR|AED|SAR|ILS|TRY|SGD|HKD|TWD|NZD|UAH)'
+
+_SUBTOTAL_RE = re.compile(r'\bsub[\s-]*total\b', re.I)
+_TOTAL_LINE_RE = re.compile(
+    r'\b(?:grand\s+total|total(?:\s+(?:due|payable|amount|paid|usd|eur|gbp|cad|aud))?|amount\s+(?:due|payable)|balance\s+due)\b',
+    re.I,
+)
+_NON_ITEM_LINE_RE = re.compile(
+    r'\b(?:sub[\s-]*total|sales\s+tax|tax|vat|gst|hst|pst|shipping|delivery|freight|handling|'
+    r'discount|promo|coupon|savings|tip|gratuity|change\s+due|cash(?:\s+tendered)?|'
+    r'payment|paid|tendered|credit\s+card|debit\s+card|card\s+ending|visa|mastercard|amex|discover)\b',
+    re.I,
+)
 _ADDRESS_LIKE = re.compile(r'\d{3,}\s+\w|street|st\.|ave|avenue|road|rd\.|blvd|suite|unit\s+#|p\.o\. box', re.I)
 _PHONE_LIKE = re.compile(r'(\+\d[\d\s\-()]{7,})|(\(\d{3}\)\s*\d{3}[- ]\d{4})')
 _TAX_LIKE = re.compile(r'(tax|vat|gst|hst|pst|invoice|receipt|order)\s*(no\.?|#|id)?\s*[:#]?\s*[A-Z0-9\-]{3,}', re.I)
-_AMOUNT_RE = re.compile(
-    r'(C\$|A\$|R\$|CHF|\$|€|£|¥|₹|₩)?\s*(\d{1,3}(?:[,\s]\d{3})*|\d+)\.(\d{2})\s*(USD|EUR|GBP|JPY|CAD|AUD|BRL|CHF|INR|KRW)?',
+_GENERIC_HEADER_RE = re.compile(
+    r'^(?:(?:tax|commercial|sales)\s+)?(?:invoice|receipt|order(?:\s+(?:confirmation|summary|details))?|'
+    r'billing\s+statement|packing\s+slip|purchase\s+order|statement|bill|page\s+\d+(?:\s+of\s+\d+)?|'
+    r'(?:invoice|order|purchase)?\s*date\s*[:#]?.*)$',
+    re.I,
 )
+_PURCHASE_DATE_LINE_RE = re.compile(r'\b(?:purchase|order|invoice|receipt|transaction|bill|sale)\s*date\b|\bdate\s*[:#]', re.I)
+_DUE_OR_EXPIRY_DATE_LINE_RE = re.compile(r'\b(?:due\s+date|payment\s+due|valid\s+until|expir(?:es|ation|y))\b', re.I)
+
+_AMOUNT_RE = re.compile(
+    rf'(?P<pre_sym>{_CURRENCY_SYM_PAT})?\s*'
+    rf'(?:(?P<pre_code>\b{_CURRENCY_CODE_PAT})\s+)?'
+    rf'(?<![\d.,])(?:'
+    rf'(?P<eu_whole>\d{{1,3}}(?:[.\s]\d{{3}})+|\d+),(?P<eu_dec>\d{{2}})'
+    rf'|'
+    rf'(?P<us_whole>\d{{1,3}}(?:[,\s]\d{{3}})+|\d+)\.(?P<us_dec>\d{{2}})'
+    rf')(?![\d.,])'
+    rf'(?:\s*(?P<post_code>{_CURRENCY_CODE_PAT})\b|\s*(?P<post_sym>{_CURRENCY_SYM_PAT}))?',
+)
+
 _DATE_PATTERNS = (
     re.compile(r'\b(\d{4})-(\d{1,2})-(\d{1,2})\b'),
     re.compile(r'\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})\b'),
     re.compile(r'\b(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(\d{4})\b'),
     re.compile(r'\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b'),
 )
+
+_LEADING_QTY_RE = re.compile(r'^(?:\d+\s*[x×]\s+|qty\s*[:#]?\s*\d+\s+)', re.I)
+_TRAILING_QTY_RE = re.compile(r'(?:\s+(?:qty\s*[:#]?\s*\d+|\d+\s*[x×@]|x\s*\d+|ea\.?))+$', re.I)
+_LABELLED_STOPWORDS = frozenset({
+    'name', 'number', 'no', 'description', 'desc', 'type', 'date', 'price',
+    'total', 'qty', 'quantity', 'code', 'item', 'id', 'status', 'info', 'details',
+})
 
 
 def _clean_lines(text):
@@ -64,9 +102,12 @@ def _parse_date_match(match, pattern_index):
             return date(year, month, day), False
         if pattern_index == 1:
             first, second, year = int(match.group(1)), int(match.group(2)), int(match.group(3))
-            ambiguous = first <= 12 and second <= 12
-            # Default to day-first; the caller flags ambiguity for review.
-            return date(year, second, first), ambiguous
+            if first > 12 and second <= 12:
+                return date(year, second, first), False
+            if second > 12 and first <= 12:
+                return date(year, first, second), False
+            # Both <= 12: default to day-first and flag ambiguity when day != month.
+            return date(year, second, first), (first != second)
         if pattern_index == 2:
             day, month_name, year = int(match.group(1)), match.group(2).lower(), int(match.group(3))
             return date(year, MONTHS[month_name], day), False
@@ -79,75 +120,105 @@ def _parse_date_match(match, pattern_index):
 def find_dates(text):
     """Return (best_iso_date, ambiguous_flag, all_iso_dates)."""
     today = date.today()
-    candidates = []
-    for index, pattern in enumerate(_DATE_PATTERNS):
-        for match in pattern.finditer(text or ''):
-            parsed, ambiguous = _parse_date_match(match, index)
-            if parsed and date(today.year - 20, 1, 1) <= parsed <= today:
-                candidates.append((parsed, ambiguous))
-    if not candidates:
+    min_date = date(today.year - 20, 1, 1)
+    max_date = today + timedelta(days=1)  # Allow +1 day for users ahead of server UTC
+
+    labelled = []
+    unlabelled = []
+    due_only = []
+    all_parsed = set()
+
+    for line in _clean_lines(text):
+        is_due = bool(_DUE_OR_EXPIRY_DATE_LINE_RE.search(line))
+        is_labelled = bool(_PURCHASE_DATE_LINE_RE.search(line)) and not is_due
+        for index, pattern in enumerate(_DATE_PATTERNS):
+            for match in pattern.finditer(line):
+                parsed, ambiguous = _parse_date_match(match, index)
+                if parsed and min_date <= parsed <= max_date:
+                    all_parsed.add(parsed.isoformat())
+                    if is_labelled:
+                        labelled.append((parsed, ambiguous))
+                    elif is_due:
+                        due_only.append((parsed, ambiguous))
+                    else:
+                        unlabelled.append((parsed, ambiguous))
+
+    pool = labelled or unlabelled or due_only
+    if not pool:
         return None, False, []
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    best, ambiguous = candidates[0]
-    return best.isoformat(), ambiguous, sorted({item[0].isoformat() for item in candidates})
+    pool.sort(key=lambda item: item[0], reverse=True)
+    best, ambiguous = pool[0]
+    return best.isoformat(), ambiguous, sorted(all_parsed)
 
 
 def _amount_value(match):
-    whole = match.group(2).replace(',', '').replace(' ', '')
+    if match.group('eu_whole') is not None:
+        whole = match.group('eu_whole').replace('.', '').replace(' ', '')
+        dec = match.group('eu_dec')
+    else:
+        whole = match.group('us_whole').replace(',', '').replace(' ', '')
+        dec = match.group('us_dec')
     try:
-        return float(f'{whole}.{match.group(3)}')
+        return float(f'{whole}.{dec}')
     except ValueError:
         return None
 
 
 def _currency_for(match):
-    symbol = (match.group(1) or '').strip()
-    code = (match.group(4) or '').strip().upper()
-    if code in CURRENCY_CODES:
-        return code
-    return CURRENCY_SYMBOLS.get(symbol, '')
+    for key in ('pre_code', 'post_code'):
+        code = (match.group(key) or '').strip().upper()
+        if code in CURRENCY_CODES:
+            return code
+    for key in ('pre_sym', 'post_sym'):
+        symbol = (match.group(key) or '').strip()
+        if symbol in CURRENCY_SYMBOLS:
+            return CURRENCY_SYMBOLS[symbol]
+    return ''
 
-
-_NON_ITEM_KEYWORDS = ('tax', 'shipping', 'delivery', 'discount', 'tip', 'gratuity', 'change', 'cash', 'card', 'payment')
 
 def find_line_items(lines):
     """Lines ending in a price are treated as receipt line items."""
     items = []
     for line in lines:
-        lower = line.lower()
-        if any(keyword in lower for keyword in _TOTAL_KEYWORDS):
+        if _SUBTOTAL_RE.search(line) or _TOTAL_LINE_RE.search(line) or _NON_ITEM_LINE_RE.search(line):
             continue
-        if any(keyword in lower for keyword in _NON_ITEM_KEYWORDS):
+        matches = list(_AMOUNT_RE.finditer(line))
+        if not matches:
             continue
-        match = _AMOUNT_RE.search(line)
-        if not match:
-            continue
-        description = line[:match.start()].strip(' -:·•')
+        # Use the last price on the line (line total) and take description before the first price.
+        price_match = matches[-1]
+        desc_end = matches[0].start()
+        description = line[:desc_end].strip(' -:·•|')
+        description = _LEADING_QTY_RE.sub('', description)
+        description = _TRAILING_QTY_RE.sub('', description).strip(' -:·•|')
         if len(description) < 3 or len(description) > 120:
             continue
-        value = _amount_value(match)
+        value = _amount_value(price_match)
         if value is None or value <= 0:
             continue
+        currency = _currency_for(price_match) or _currency_for(matches[0])
         items.append({
             'description': description,
             'price': round(value, 2),
-            'currency': _currency_for(match),
+            'currency': currency,
         })
     return items
 
 
 def find_total(lines):
-    """Best total amount: a total-keyword line first, else the largest amount."""
+    """Best total amount: a non-subtotal total-keyword line first, else the largest amount."""
     total_lines = []
     all_amounts = []
     for line in lines:
+        is_subtotal = bool(_SUBTOTAL_RE.search(line))
+        is_total = bool(_TOTAL_LINE_RE.search(line)) and not is_subtotal
         for match in _AMOUNT_RE.finditer(line):
             value = _amount_value(match)
             if value is None or value <= 0:
                 continue
             currency = _currency_for(match)
             all_amounts.append((value, currency))
-            if any(keyword in line.lower() for keyword in _TOTAL_KEYWORDS):
+            if is_total:
                 total_lines.append((value, currency))
     if total_lines:
         value, currency = max(total_lines, key=lambda item: item[0])
@@ -159,25 +230,45 @@ def find_total(lines):
 
 
 def find_vendor(lines):
-    """Store name: the first line that is not an address, phone, or tax id."""
-    for line in lines[:6]:
+    """Store name: the first line that is not a generic header, address, phone, or tax id."""
+    for line in lines[:8]:
+        if _GENERIC_HEADER_RE.match(line):
+            continue
         if _ADDRESS_LIKE.search(line) or _PHONE_LIKE.search(line):
             continue
         if _TAX_LIKE.search(line) and len(line) < 40:
             continue
         if _AMOUNT_RE.search(line) and len(line) < 30:
             continue
-        return line
+        if not any(ch.isalpha() for ch in line):
+            continue
+        return line[:120]
     return ''
 
 
-def _find_labelled(text, labels):
+def _find_labelled_all(text, labels, *, max_items=10):
     pattern = re.compile(
-        r'(?:' + '|'.join(labels) + r')\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-_/]{3,40})',
+        r'(?:' + '|'.join(labels) + r')(?P<sep>\s*[:#]\s*|\s+)(?P<val>[A-Za-z0-9][A-Za-z0-9\-_/]{2,40})',
         re.I,
     )
-    match = pattern.search(text or '')
-    return match.group(1) if match else ''
+    results = []
+    seen = set()
+    for match in pattern.finditer(text or ''):
+        sep = match.group('sep')
+        val = match.group('val').strip('-_/')
+        if len(val) < 3 or val.lower() in _LABELLED_STOPWORDS:
+            continue
+        # Without an explicit ':' or '#' separator, require at least one digit so
+        # prose like "Model Name" or "Part Description" is not misread as a code.
+        if ':' not in sep and '#' not in sep and not any(ch.isdigit() for ch in val):
+            continue
+        key = val.lower()
+        if key not in seen:
+            seen.add(key)
+            results.append(val)
+            if len(results) >= max_items:
+                break
+    return results
 
 
 def parse_invoice_text(text):
@@ -190,8 +281,17 @@ def parse_invoice_text(text):
     line_items = find_line_items(lines)
     total_price, total_currency = find_total(lines)
     vendor = find_vendor(lines)
-    model_number = _find_labelled(text, [r'model(?:\s+no\.?|\s+number|\s+#)?', r'part(?:\s+no\.?|\s+number)?'])
-    serial_number = _find_labelled(text, [r'serial(?:\s+no\.?|\s+number)?', r's\/n', r'\bSN\b'])
+    models = _find_labelled_all(
+        text,
+        [r'\bmodel(?:\s+(?:no\.?|number|#))?', r'\bpart(?:\s+(?:no\.?|number|#))?', r'\bmfg\.?\s*(?:no\.?|#)'],
+        max_items=1,
+    )
+    model_number = models[0] if models else ''
+    serial_numbers = _find_labelled_all(
+        text,
+        [r'\bserial(?:\s+(?:no\.?|number|#))?', r'\bs/n\b', r'\bSN\b'],
+        max_items=10,
+    )
     if line_items:
         picked = max(line_items, key=lambda item: item['price'])
         product_name = picked['description']
@@ -201,8 +301,7 @@ def parse_invoice_text(text):
         product_name = ''
         purchase_price = total_price
         currency = total_currency
-        if not line_items:
-            warnings.append('no_line_items')
+        warnings.append('no_line_items')
     fields = {
         'product_name': product_name,
         'vendor': vendor,
@@ -210,7 +309,7 @@ def parse_invoice_text(text):
         'purchase_price': purchase_price,
         'currency': currency,
         'model_number': model_number,
-        'serial_numbers': [serial_number] if serial_number else [],
+        'serial_numbers': serial_numbers,
     }
     confidence = {
         'product_name': 'high' if line_items else 'low',
@@ -219,7 +318,7 @@ def parse_invoice_text(text):
         'purchase_price': 'high' if purchase_price is not None else 'low',
         'currency': 'high' if currency else 'low',
         'model_number': 'high' if model_number else 'low',
-        'serial_numbers': 'high' if serial_number else 'low',
+        'serial_numbers': 'high' if serial_numbers else 'low',
     }
     if not any((product_name, purchase_date, purchase_price is not None)):
         warnings.append('no_fields_found')

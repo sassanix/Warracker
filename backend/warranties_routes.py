@@ -101,6 +101,7 @@ try:
     from .paperless_access import user_can_link_paperless_document, record_paperless_document_owner
     from .utils import allowed_file
     from .invoice_ocr import parse_invoice_text
+    from .rate_limit import _AttemptTracker
 except ImportError:
     # Fallback for development environment
     from db_handler import get_db_connection, release_db_connection, get_site_settings
@@ -109,6 +110,7 @@ except ImportError:
     from paperless_access import user_can_link_paperless_document, record_paperless_document_owner
     from utils import allowed_file
     from invoice_ocr import parse_invoice_text
+    from rate_limit import _AttemptTracker
 
 import logging
 logger = logging.getLogger(__name__)
@@ -1105,20 +1107,70 @@ def export_backup_zip():
             release_db_connection(conn)
 
 
-def _ocr_image_to_text(image_path):
-    """Run Tesseract on a prepared image file with a fixed argument list."""
-    import pytesseract
-    from PIL import Image
+_OCR_ALLOWED_EXTENSIONS = frozenset({'.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'})
+_OCR_MAX_DIMENSION = 3200
+_OCR_MIN_DIMENSION = 1200
+_OCR_RATE_LIMIT = 20
+_OCR_RATE_WINDOW_SECONDS = 300
+_ocr_tracker = _AttemptTracker(default_window=_OCR_RATE_WINDOW_SECONDS)
 
-    with Image.open(image_path) as image:
-        if image.mode not in ('L', 'RGB'):
-            image = image.convert('RGB')
-        gray = image.convert('L')
-        width, height = gray.size
-        if max(width, height) < 1200:
-            scale = 1200 / max(width, height)
-            gray = gray.resize((round(width * scale), round(height * scale)))
-        return pytesseract.image_to_string(gray, lang='eng', config='--psm 6', timeout=60)
+
+class _OcrInvalidImageError(Exception):
+    pass
+
+
+class _OcrTimeoutError(Exception):
+    pass
+
+
+class _OcrUnavailableError(Exception):
+    pass
+
+
+def _ocr_image_to_text(image_path):
+    """Run Tesseract on a prepared image file with EXIF correction and bounded size."""
+    import pytesseract
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    try:
+        with Image.open(image_path) as raw_image:
+            image = ImageOps.exif_transpose(raw_image)
+            if image.mode not in ('L', 'RGB'):
+                image = image.convert('RGB')
+            gray = image.convert('L')
+            width, height = gray.size
+            max_side = max(width, height)
+            if width <= 0 or height <= 0:
+                raise _OcrInvalidImageError('Empty image dimensions')
+            if max_side > _OCR_MAX_DIMENSION:
+                gray.thumbnail((_OCR_MAX_DIMENSION, _OCR_MAX_DIMENSION), Image.Resampling.LANCZOS)
+            elif max_side < _OCR_MIN_DIMENSION:
+                scale = _OCR_MIN_DIMENSION / max_side
+                gray = gray.resize((round(width * scale), round(height * scale)), Image.Resampling.LANCZOS)
+            try:
+                return pytesseract.image_to_string(gray, lang='eng', config='--psm 6', timeout=60)
+            except pytesseract.TesseractNotFoundError as exc:
+                raise _OcrUnavailableError('Tesseract executable not found') from exc
+            except RuntimeError as exc:
+                if 'timeout' in str(exc).lower():
+                    raise _OcrTimeoutError('Tesseract timed out') from exc
+                raise
+    except (_OcrInvalidImageError, _OcrTimeoutError, _OcrUnavailableError):
+        raise
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
+        raise _OcrInvalidImageError('Invalid or unsupported image file') from exc
+
+
+@warranties_bp.route('/warranties/ocr/status', methods=['GET'])
+@token_required
+def ocr_invoice_status():
+    """Report whether server-side invoice OCR (and PDF rasterization) is available."""
+    has_tesseract = shutil.which('tesseract') is not None
+    has_pdftoppm = shutil.which('pdftoppm') is not None
+    return jsonify({
+        'available': has_tesseract,
+        'pdf_supported': has_tesseract and has_pdftoppm,
+    }), 200
 
 
 @warranties_bp.route('/warranties/ocr/invoice', methods=['POST'])
@@ -1133,38 +1185,59 @@ def ocr_invoice():
     """
     if shutil.which('tesseract') is None:
         return jsonify({'error': 'ocr_unavailable'}), 503
+
+    user_id = request.user['id']
+    if _ocr_tracker.is_limited(user_id, _OCR_RATE_LIMIT, _OCR_RATE_WINDOW_SECONDS):
+        return jsonify({'error': 'Too many invoice scan requests. Please wait a few minutes and try again.'}), 429
+
     upload = request.files.get('invoice')
     if upload is None or not upload.filename:
         return jsonify({'error': 'No invoice file provided'}), 400
-    if not allowed_file(upload.filename):
-        return jsonify({'error': 'Invalid file type'}), 400
+    ext = os.path.splitext(upload.filename.strip())[1].lower()
+    if ext not in _OCR_ALLOWED_EXTENSIONS:
+        return jsonify({'error': 'Invalid file type. Please upload an image or PDF.'}), 400
+
     max_bytes = current_app.config.get('MAX_CONTENT_LENGTH') or 32 * 1024 * 1024
     data = upload.read(max_bytes + 1)
     if len(data) > max_bytes:
         return jsonify({'error': 'File is too large'}), 413
     if not data:
         return jsonify({'error': 'Empty file'}), 400
-    filename = secure_filename(upload.filename)
-    is_pdf = filename.lower().endswith('.pdf')
+
+    is_pdf = ext == '.pdf'
+    if is_pdf and shutil.which('pdftoppm') is None:
+        return jsonify({'error': 'ocr_unavailable'}), 503
+
+    _ocr_tracker.record(user_id, _OCR_RATE_WINDOW_SECONDS)
     try:
         with tempfile.TemporaryDirectory(prefix='warracker-ocr-') as tmpdir:
-            source_path = os.path.join(tmpdir, filename)
+            source_path = os.path.join(tmpdir, f'input{ext}')
             with open(source_path, 'wb') as handle:
                 handle.write(data)
             if is_pdf:
-                if shutil.which('pdftoppm') is None:
-                    return jsonify({'error': 'ocr_unavailable'}), 503
-                rendered = subprocess.run(
-                    ['pdftoppm', '-png', '-r', '300', '-f', '1', '-singlefile', source_path, os.path.join(tmpdir, 'page')],
-                    capture_output=True, timeout=60, check=False,
-                )
-                if rendered.returncode != 0:
-                    return jsonify({'error': 'Failed to read PDF'}), 400
+                try:
+                    rendered = subprocess.run(
+                        [
+                            'pdftoppm', '-png', '-r', '250', '-scale-to', str(_OCR_MAX_DIMENSION),
+                            '-f', '1', '-l', '1', '-singlefile', source_path, os.path.join(tmpdir, 'page'),
+                        ],
+                        capture_output=True, timeout=60, check=False,
+                    )
+                except subprocess.TimeoutExpired:
+                    return jsonify({'error': 'ocr_timeout'}), 504
                 image_path = os.path.join(tmpdir, 'page.png')
+                if rendered.returncode != 0 or not os.path.isfile(image_path):
+                    return jsonify({'error': 'Failed to read PDF'}), 400
             else:
                 image_path = source_path
             try:
                 text = _ocr_image_to_text(image_path)
+            except _OcrUnavailableError:
+                return jsonify({'error': 'ocr_unavailable'}), 503
+            except _OcrInvalidImageError:
+                return jsonify({'error': 'Invalid or unreadable image file'}), 400
+            except _OcrTimeoutError:
+                return jsonify({'error': 'ocr_timeout'}), 504
             except Exception as exc:
                 current_app.logger.error(f'Invoice OCR failed: {exc}')
                 return jsonify({'error': 'ocr_failed'}), 500

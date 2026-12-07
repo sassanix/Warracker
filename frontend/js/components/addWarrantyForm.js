@@ -447,15 +447,41 @@ export function resetAddWarrantyWizard() {
   state.form.querySelectorAll('.validation-message').forEach((n) => n.remove());
   state.durationFields?.classList.remove('invalid-duration');
   state.currentTabIndex = 0;
+  ocrResult = null;
+  ocrFile = null;
   refreshTabs();
   switchToTab(0);
   updateCurrencyDefaults();
   updateSummary();
 }
 
+let ocrStatusChecked = false;
+
+async function syncOcrButtonAvailability() {
+  if (ocrStatusChecked) return;
+  const btn = $('scanInvoiceBtn');
+  if (!btn) return;
+  const token = localStorage.getItem('auth_token');
+  if (!token) return;
+  ocrStatusChecked = true;
+  try {
+    const res = await fetch('/api/warranties/ocr/status', { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) return;
+    const data = await res.json().catch(() => null);
+    if (!data) return;
+    if (data.available === false) {
+      btn.style.display = 'none';
+    } else if (data.pdf_supported === false) {
+      const input = $('scanInvoiceInput');
+      if (input) input.setAttribute('accept', 'image/*');
+    }
+  } catch { /* keep button visible and fall back on 503 if needed */ }
+}
+
 function openModal() {
   resetAddWarrantyWizard();
   updateCurrencyDefaults();
+  syncOcrButtonAvailability();
   state.modal?.classList.add('active');
 }
 
@@ -468,6 +494,7 @@ export function openDuplicateForm(warranty) {
   if (!warranty) return;
   resetAddWarrantyWizard();
   updateCurrencyDefaults();
+  syncOcrButtonAvailability();
   setVal('productName', warranty.product_name || '');
   setVal('productUrl', warranty.product_url || '');
   setVal('modelNumber', warranty.model_number || '');
@@ -571,6 +598,13 @@ async function handleScanInvoiceFile(event) {
       $('scanInvoiceBtn')?.remove();
       return showToast(tr('messages.ocr_unavailable', 'Invoice scanning is unavailable on this server'), 'warning');
     }
+    if (res.status === 413) {
+      ocrFile = null;
+      return showToast(result.error || tr('messages.file_too_large', 'File is too large'), 'error');
+    }
+    if (res.status === 429) {
+      return showToast(result.error || tr('messages.ocr_failed', 'Invoice scan failed. The file was attached as the invoice.'), 'warning');
+    }
     if (!res.ok) throw new Error(result.error || `HTTP ${res.status}`);
     if ((result.warnings || []).includes('no_fields_found')) {
       attachScannedInvoice();
@@ -591,6 +625,7 @@ async function handleScanInvoiceFile(event) {
 function attachScannedInvoice() {
   if (!ocrFile || !state.fileInputs.invoice?.input) return;
   try {
+    clearPaperlessSelection('invoice');
     const dt = new DataTransfer();
     dt.items.add(ocrFile);
     state.fileInputs.invoice.input.files = dt.files;
@@ -598,11 +633,13 @@ function attachScannedInvoice() {
   } catch { /* file stays unattached; user can pick it manually */ }
 }
 
-function ocrFieldRow(label, value, confidence) {
+function ocrFieldRow(label, value, confidence, fieldKey = '') {
   const row = el('div', 'ocr-field-row');
+  if (fieldKey) row.dataset.ocrField = fieldKey;
   const labelEl = el('strong', '', `${label}: `);
-  const valueEl = el('span', '', value || '-');
-  const confEl = el('small', 'ocr-confidence', confidence ? ` (${confidence})` : '');
+  const valueEl = el('span', 'ocr-field-value', value || '-');
+  const confCls = confidence ? `ocr-confidence ocr-confidence-${confidence}` : 'ocr-confidence';
+  const confEl = el('small', confCls, confidence ? `(${confidence})` : '');
   row.append(labelEl, valueEl, confEl);
   return row;
 }
@@ -621,28 +658,34 @@ function showOcrReview(result) {
     vendor: tr('warranties.vendor', 'Vendor'),
     purchase_date: tr('warranties.purchase_date', 'Purchase date'),
     purchase_price: tr('warranties.purchase_price', 'Purchase price'),
-    currency: tr('warranties.currency', 'Currency'),
     model_number: tr('warranties.model_number', 'Model number'),
   };
   for (const [key, label] of Object.entries(labels)) {
     let value = fields[key] ?? '';
     if (key === 'purchase_price' && value !== '' && value != null) value = `${value} ${fields.currency || ''}`.trim();
-    if (key === 'currency') continue;
-    fieldsEl.appendChild(ocrFieldRow(label, String(value), result.confidence?.[key]));
+    fieldsEl.appendChild(ocrFieldRow(label, String(value), result.confidence?.[key], key));
   }
   if (Array.isArray(fields.serial_numbers) && fields.serial_numbers.length) {
-    fieldsEl.appendChild(ocrFieldRow(tr('warranties.serial_numbers', 'Serial numbers'), fields.serial_numbers.join(', '), result.confidence?.serial_numbers));
+    fieldsEl.appendChild(ocrFieldRow(tr('warranties.serial_numbers', 'Serial numbers'), fields.serial_numbers.join(', '), result.confidence?.serial_numbers, 'serial_numbers'));
   }
   itemsEl.innerHTML = '';
   const items = Array.isArray(result.line_items) ? result.line_items : [];
   $('ocrLineItemsSection').style.display = items.length ? '' : 'none';
+  let defaultIdx = items.findIndex((item) => item.description === fields.product_name && item.price === fields.purchase_price);
+  if (defaultIdx < 0 && items.length) defaultIdx = 0;
   items.forEach((item, index) => {
     const label = el('label', 'ocr-line-item');
     const radio = document.createElement('input');
     radio.type = 'radio';
     radio.name = 'ocrLineItem';
     radio.value = String(index);
-    radio.checked = item.description === fields.product_name;
+    radio.checked = index === defaultIdx;
+    radio.addEventListener('change', () => {
+      const prodVal = fieldsEl.querySelector('[data-ocr-field="product_name"] .ocr-field-value');
+      const priceVal = fieldsEl.querySelector('[data-ocr-field="purchase_price"] .ocr-field-value');
+      if (prodVal) prodVal.textContent = item.description || '-';
+      if (priceVal) priceVal.textContent = `${item.price} ${item.currency || fields.currency || ''}`.trim();
+    });
     const text = el('span', '', `${item.description} — ${item.price}${item.currency ? ` ${item.currency}` : ''}`);
     label.append(radio, text);
     itemsEl.appendChild(label);
@@ -678,12 +721,18 @@ function applyOcrValues() {
   if (fields.purchase_price != null && fields.purchase_price !== '') setVal('purchasePrice', String(fields.purchase_price));
   if (fields.currency) {
     const currencySelect = $('currency');
-    if (currencySelect && Array.from(currencySelect.options).some((o) => o.value === fields.currency)) currencySelect.value = fields.currency;
+    if (currencySelect && Array.from(currencySelect.options).some((o) => o.value === fields.currency)) {
+      currencySelect.value = fields.currency;
+      currencySelect.dispatchEvent(new Event('change', { bubbles: true }));
+    }
   }
   if (fields.model_number) setVal('modelNumber', fields.model_number);
-  if (Array.isArray(fields.serial_numbers) && fields.serial_numbers.length) {
-    const firstInput = state.serialContainer?.querySelector('input[name="serial_numbers[]"]');
-    if (firstInput) firstInput.value = fields.serial_numbers[0];
+  if (Array.isArray(fields.serial_numbers) && fields.serial_numbers.length && state.serialContainer) {
+    const cleanSerials = fields.serial_numbers.map((sn) => String(sn || '').trim()).filter(Boolean);
+    if (cleanSerials.length) {
+      state.serialContainer.innerHTML = '';
+      cleanSerials.forEach(addSerialNumberInput);
+    }
   }
   attachScannedInvoice();
   closeOcrReviewModal();
