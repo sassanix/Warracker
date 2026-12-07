@@ -545,7 +545,12 @@
     "add_note": "添加备注",
     "ok": "确定",
     "export_warranties": "导出保修",
-    "import_warranties_csv": "从 CSV 导入保修"
+    "import_warranties_csv": "从 CSV 导入保修",
+    "export_pdf": "导出 PDF",
+    "export_excel": "导出 Excel",
+    "export_csv": "导出 CSV",
+    "export_zip": "导出 ZIP",
+    "show_qr_code": "显示二维码"
   },
   "filters": {
     "all_status": "所有状态",
@@ -813,7 +818,10 @@
     "login_required_access_files": "您必须登录才能访问文件",
     "error_opening_file": "打开文件出错，请重试或检查是否已登录。",
     "login_required_download_files": "您必须登录才能下载文件",
-    "error_downloading_file": "下载文件出错，请重试或检查是否已登录。"
+    "error_downloading_file": "下载文件出错，请重试或检查是否已登录。",
+    "qr_code_title": "保修二维码",
+    "qr_code_help": "扫描此代码可在 Warracker 中打开保修。您可能需要先登录。",
+    "warranty_not_found": "未找到保修"
   },
   "languages": {
     "en": "English",

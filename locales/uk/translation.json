@@ -551,7 +551,12 @@
     "add_note": "Додати нотатку",
     "ok": "ОК",
     "export_warranties": "Експортувати гарантії",
-    "import_warranties_csv": "Імпортувати гарантії з CSV"
+    "import_warranties_csv": "Імпортувати гарантії з CSV",
+    "export_pdf": "Експорт у PDF",
+    "export_excel": "Експорт у Excel",
+    "export_csv": "Експорт у CSV",
+    "export_zip": "Експорт у ZIP",
+    "show_qr_code": "Показати QR-код"
   },
   "filters": {
     "all_status": "Всі статуси",
@@ -819,7 +824,10 @@
     "login_required_access_files": "Ви повинні увійти в систему для доступу до файлів",
     "error_opening_file": "Помилка відкриття файлу. Спробуйте ще раз або перевірте, чи ви увійшли в систему.",
     "login_required_download_files": "Ви повинні увійти в систему для завантаження файлів",
-    "error_downloading_file": "Помилка завантаження файлу. Спробуйте ще раз або перевірте, чи ви увійшли в систему."
+    "error_downloading_file": "Помилка завантаження файлу. Спробуйте ще раз або перевірте, чи ви увійшли в систему.",
+    "qr_code_title": "QR-код гарантії",
+    "qr_code_help": "Відскануйте цей код, щоб відкрити гарантію у Warracker. Можливо, спочатку потрібно увійти.",
+    "warranty_not_found": "Гарантію не знайдено"
   },
   "languages": {
     "en": "English",

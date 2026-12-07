@@ -1,7 +1,7 @@
 import authService from '../services/authService.js';
 import { listWarranties, saveUserPreferences, getGlobalViewStatus } from '../services/apiService.js';
 import {
-  getFilters, updateFilter, setFilters, getWarranties as storeGetWarranties, getWarrantiesRef,
+  getFilters, updateFilter, setFilters, getWarranties as storeGetWarranties, getWarrantyById, getWarrantiesRef,
   setWarranties, areWarrantiesLoaded, getIsGlobalView, setIsGlobalView, getCurrentView, setCurrentView,
   getUserPreferencePrefix, setUserPreferencePrefix, getAllTags, wasLastLoadedArchived, didLastLoadIncludeArchived, StoreEvents,
 } from '../store.js';
@@ -9,7 +9,7 @@ import { showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showT
 import { loadTags as loadTagsModule, openTagManagementModal } from '../components/tagManager.js';
 import { renderWarrantiesList } from '../components/warrantyRenderer.js';
 import { processWarrantyData } from '../lib/warrantyProcessing.js';
-import { exportBackupZip, exportWarranties, handleImport as importCsv } from '../components/importExport.js';
+import { exportBackupZip, exportSingleWarranty, exportWarranties, handleImport as importCsv, showWarrantyQr } from '../components/importExport.js';
 import { deleteWarranty as deleteWarrantyAction, toggleArchiveStatus as toggleArchive, toggleVoidStatus as toggleVoid, confirmArchive as confirmArchiveAction } from '../components/warrantyActions.js';
 import { openEditModal } from '../components/editModal.js';
 
@@ -80,6 +80,24 @@ function commitLoadedWarranties(isGlobal, list, meta) {
   }
 }
 
+let deepLinkHandled = false;
+
+function openDeepLinkedWarranty() {
+  if (deepLinkHandled) return;
+  const id = Number.parseInt(new URLSearchParams(window.location.search).get('warranty'), 10);
+  if (!Number.isFinite(id)) return;
+  deepLinkHandled = true;
+  const warranty = getWarrantyById(id);
+  if (!warranty) {
+    showToast(tr('messages.warranty_not_found', 'Warranty not found'), 'error');
+    return;
+  }
+  const user = authService.getCurrentUser();
+  const canEdit = Boolean(user?.is_admin) || (warranty.user_id != null && user?.id != null && Number(warranty.user_id) === Number(user.id));
+  if (canEdit) openEditModal(warranty);
+  else window.showNotesModal?.(warranty.notes, warranty);
+}
+
 export async function loadWarranties(isAuthenticatedOverride, options = {}) {
   const isAuthenticated = typeof isAuthenticatedOverride === 'boolean' ? isAuthenticatedOverride : authService.isAuthenticated();
   const filters = getFilters();
@@ -140,6 +158,7 @@ export async function loadWarranties(isAuthenticatedOverride, options = {}) {
       }
       populateAllFilters();
       applyFilters();
+      openDeepLinkedWarranty();
     } catch (error) {
       if (error?.name === 'AbortError' || myLoadSeq !== loadRequestSeq) return;
       console.error('[controller.loadWarranties] Error:', error);
@@ -531,14 +550,19 @@ export function initEventListeners() {
       }
       if (e.target.closest('.overflow-item')) closeAllOverflowMenus();
 
-      const btn = e.target.closest('.claims-link,.expiry-history-badge,.edit-btn,.duplicate-btn,.delete-btn,.notes-link,.archive-btn,.unarchive-btn,.void-btn,.unvoid-btn');
+      const btn = e.target.closest('.claims-link,.expiry-history-badge,.edit-btn,.duplicate-btn,.delete-btn,.notes-link,.archive-btn,.unarchive-btn,.void-btn,.unvoid-btn,.export-pdf-btn,.export-xlsx-btn,.export-csv-btn,.export-zip-btn,.qr-code-btn');
       if (!btn) return;
       e.preventDefault();
       if (btn.classList.contains('edit-btn') && btn.disabled) return;
       const id = parseInt(btn.dataset?.id, 10);
       if (!Number.isFinite(id)) return;
 
-      if (btn.classList.contains('claims-link')) window.openClaimsModal?.(id);
+      if (btn.classList.contains('export-pdf-btn')) exportSingleWarranty(id, 'pdf');
+      else if (btn.classList.contains('export-xlsx-btn')) exportSingleWarranty(id, 'xlsx');
+      else if (btn.classList.contains('export-csv-btn')) exportSingleWarranty(id, 'csv');
+      else if (btn.classList.contains('export-zip-btn')) exportSingleWarranty(id, 'zip');
+      else if (btn.classList.contains('qr-code-btn')) showWarrantyQr(id);
+      else if (btn.classList.contains('claims-link')) window.openClaimsModal?.(id);
       else if (btn.classList.contains('expiry-history-badge')) window.openExpiryHistoryModal?.(findWarranty(id) || id);
       else if (btn.classList.contains('edit-btn')) { const w = findWarranty(id); if (w) openEditModal(w); }
       else if (btn.classList.contains('duplicate-btn')) { const w = findWarranty(id); if (w) window.openDuplicateForm?.(w); }

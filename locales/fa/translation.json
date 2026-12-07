@@ -545,7 +545,12 @@
     "add_note": "افزودن یادداشت",
     "ok": "تأیید",
     "export_warranties": "برون‌ریزی گارانتی‌ها",
-    "import_warranties_csv": "درون‌ریزی گارانتی‌ها از CSV"
+    "import_warranties_csv": "درون‌ریزی گارانتی‌ها از CSV",
+    "export_pdf": "خروجی PDF",
+    "export_excel": "خروجی Excel",
+    "export_csv": "خروجی CSV",
+    "export_zip": "خروجی ZIP",
+    "show_qr_code": "نمایش کد QR"
   },
   "filters": {
     "all_status": "همه وضعیت‌ها",
@@ -813,7 +818,10 @@
     "login_required_access_files": "برای دسترسی به فایل‌ها باید وارد شوید",
     "error_opening_file": "خطا در باز کردن فایل. لطفاً دوباره تلاش کنید یا بررسی کنید که وارد شده‌اید.",
     "login_required_download_files": "برای دانلود فایل‌ها باید وارد شوید",
-    "error_downloading_file": "خطا در دانلود فایل. لطفاً دوباره تلاش کنید یا بررسی کنید که وارد شده‌اید."
+    "error_downloading_file": "خطا در دانلود فایل. لطفاً دوباره تلاش کنید یا بررسی کنید که وارد شده‌اید.",
+    "qr_code_title": "کد QR گارانتی",
+    "qr_code_help": "این کد را اسکن کنید تا گارانتی در Warracker باز شود. ممکن است ابتدا نیاز به ورود داشته باشید.",
+    "warranty_not_found": "گارانتی یافت نشد"
   },
   "languages": {
     "en": "انگلیسی",

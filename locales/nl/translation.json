@@ -545,7 +545,12 @@
     "add_note": "Notitie toevoegen",
     "ok": "OK",
     "export_warranties": "Garanties exporteren",
-    "import_warranties_csv": "Garanties importeren uit CSV"
+    "import_warranties_csv": "Garanties importeren uit CSV",
+    "export_pdf": "PDF exporteren",
+    "export_excel": "Excel exporteren",
+    "export_csv": "CSV exporteren",
+    "export_zip": "ZIP exporteren",
+    "show_qr_code": "QR-code weergeven"
   },
   "filters": {
     "all_status": "Alle statussen",
@@ -813,7 +818,10 @@
     "login_required_access_files": "Je moet ingelogd zijn om bestanden te bekijken",
     "error_opening_file": "Fout bij openen van bestand. Probeer het opnieuw of controleer of je bent ingelogd.",
     "login_required_download_files": "Je moet ingelogd zijn om bestanden te downloaden",
-    "error_downloading_file": "Fout bij downloaden van bestand. Probeer het opnieuw of controleer of je bent ingelogd."
+    "error_downloading_file": "Fout bij downloaden van bestand. Probeer het opnieuw of controleer of je bent ingelogd.",
+    "qr_code_title": "QR-code van de garantie",
+    "qr_code_help": "Scan deze code om de garantie in Warracker te openen. Mogelijk moet u zich eerst aanmelden.",
+    "warranty_not_found": "Garantie niet gevonden"
   },
   "languages": {
     "en": "Engels",

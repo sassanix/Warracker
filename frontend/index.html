@@ -760,6 +760,24 @@
         </div>
     </div>
 
+    <!-- QR Code Modal -->
+    <div id="qrModal" class="modal-backdrop">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" data-i18n="messages.qr_code_title">Warranty QR code</h3>
+                <button class="close-btn" data-dismiss="modal">&times;</button>
+            </div>
+            <div class="modal-body" style="text-align: center;">
+                <img id="qrCodeImage" alt="Warranty QR code" style="max-width: 240px; width: 100%; height: auto;" />
+                <p><a id="qrCodeLink" href="#" target="_blank" rel="noopener"></a></p>
+                <p data-i18n="messages.qr_code_help">Scan this code to open the warranty in Warracker. You may need to sign in first.</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.close">Close</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Claim Form Modal -->
     <div id="claimFormModal" class="modal-backdrop">
         <div class="modal">

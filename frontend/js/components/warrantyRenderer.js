@@ -105,6 +105,11 @@ function buildRenderContext(view, isArchivedView, isGlobalView) {
       voidWarranty: t('warranties.void_warranty', 'Void warranty'),
       duplicateWarranty: t('warranties.duplicate_warranty', 'Duplicate warranty'),
       deleteWarranty: t('warranties.delete', 'Delete Warranty'),
+      exportPdf: t('actions.export_pdf', 'Export PDF'),
+      exportExcel: t('actions.export_excel', 'Export Excel'),
+      exportCsv: t('actions.export_csv', 'Export CSV'),
+      exportZip: t('actions.export_zip', 'Export ZIP'),
+      showQrCode: t('actions.show_qr_code', 'Show QR code'),
       moreActions: t('warranties.more_actions', 'More actions'),
       clickFullImage: escapeHtml(t('warranties.click_to_view_full_image', 'Click to view full size image')),
       age: t('warranties.age', 'Age'),
@@ -216,6 +221,15 @@ function resolveCanEdit(w, ctx) {
   return ctx.isAdmin || (w.user_id != null && ctx.currentUserId !== null && Number(w.user_id) === Number(ctx.currentUserId));
 }
 
+function buildExportItems(w, L) {
+  const id = w.id;
+  return `<button class="overflow-item export-pdf-btn" data-id="${id}"><i class="fas fa-file-pdf"></i><span>${L.exportPdf}</span></button>`
+    + `<button class="overflow-item export-xlsx-btn" data-id="${id}"><i class="fas fa-file-excel"></i><span>${L.exportExcel}</span></button>`
+    + `<button class="overflow-item export-csv-btn" data-id="${id}"><i class="fas fa-file-csv"></i><span>${L.exportCsv}</span></button>`
+    + `<button class="overflow-item export-zip-btn" data-id="${id}"><i class="fas fa-file-archive"></i><span>${L.exportZip}</span></button>`
+    + `<button class="overflow-item qr-code-btn" data-id="${id}"><i class="fas fa-qrcode"></i><span>${L.showQrCode}</span></button>`;
+}
+
 function buildActionButtons(w, canEdit, ctx) {
   const L = ctx.labels;
   const id = w.id;
@@ -224,7 +238,7 @@ function buildActionButtons(w, canEdit, ctx) {
   const claimsBtn = `<button class="${claimsCls}" title="${claimsTitle}" data-id="${id}"><i class="fas fa-clipboard-list"></i></button>`;
 
   if (!canEdit) {
-    return `${claimsBtn}<span class="action-btn-placeholder" title="${L.viewOnly}"><i class="fas fa-eye" style="color: #666;"></i></span>`;
+    return `${claimsBtn}<span class="action-btn-placeholder" title="${L.viewOnly}"><i class="fas fa-eye" style="color: #666;"></i></span><div class="card-overflow"><button class="action-btn overflow-btn" title="${L.moreActions}" data-id="${id}" aria-haspopup="true" aria-expanded="false"><i class="fas fa-ellipsis-v"></i></button><div class="overflow-menu" role="menu" hidden>${buildExportItems(w, L)}</div></div>`;
   }
   const archived = ctx.isArchivedView || w.is_archived;
   if (ctx.view === 'grid') {
@@ -236,6 +250,7 @@ function buildActionButtons(w, canEdit, ctx) {
           ? `<button class="overflow-item unvoid-btn" data-id="${id}"><i class="fas fa-undo"></i><span>${L.unvoidWarranty}</span></button>`
           : `<button class="overflow-item void-btn" data-id="${id}"><i class="fas fa-ban"></i><span>${L.voidWarranty}</span></button>`))
       + `<button class="overflow-item duplicate-btn" data-id="${id}"><i class="fas fa-copy"></i><span>${L.duplicateWarranty}</span></button>`
+      + buildExportItems(w, L)
       + `<button class="overflow-item delete-btn" data-id="${id}"><i class="fas fa-trash"></i><span>${L.deleteWarranty}</span></button>`;
     return `${claimsBtn}${editBtn}<div class="card-overflow"><button class="action-btn overflow-btn" title="${L.moreActions}" data-id="${id}" aria-haspopup="true" aria-expanded="false"><i class="fas fa-ellipsis-v"></i></button><div class="overflow-menu" role="menu" hidden>${items}</div></div>`;
   }
@@ -245,7 +260,7 @@ function buildActionButtons(w, canEdit, ctx) {
       w.is_voided
         ? `<button class="action-btn unvoid-btn" title="${L.unvoidWarranty}" data-id="${id}"><i class="fas fa-undo"></i></button>`
         : `<button class="action-btn void-btn" title="${L.voidWarranty}" data-id="${id}"><i class="fas fa-ban"></i></button>`}`;
-  return `${claimsBtn}${middle}<button class="action-btn duplicate-btn" title="${L.duplicateWarranty}" data-id="${id}"><i class="fas fa-copy"></i></button><button class="action-btn delete-btn" title="${L.deleteAction}" data-id="${id}"><i class="fas fa-trash"></i></button>`;
+  return `${claimsBtn}${middle}<button class="action-btn duplicate-btn" title="${L.duplicateWarranty}" data-id="${id}"><i class="fas fa-copy"></i></button><button class="action-btn delete-btn" title="${L.deleteAction}" data-id="${id}"><i class="fas fa-trash"></i></button><div class="card-overflow"><button class="action-btn overflow-btn" title="${L.moreActions}" data-id="${id}" aria-haspopup="true" aria-expanded="false"><i class="fas fa-ellipsis-v"></i></button><div class="overflow-menu" role="menu" hidden>${buildExportItems(w, L)}</div></div>`;
 }
 
 function cardClassName(warranty, view, statusClass) {

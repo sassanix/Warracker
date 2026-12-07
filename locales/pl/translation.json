@@ -551,7 +551,12 @@
     "add_note": "Dodaj notatkę",
     "ok": "OK",
     "export_warranties": "Eksportuj gwarancje",
-    "import_warranties_csv": "Importuj gwarancje z CSV"
+    "import_warranties_csv": "Importuj gwarancje z CSV",
+    "export_pdf": "Eksportuj PDF",
+    "export_excel": "Eksportuj Excel",
+    "export_csv": "Eksportuj CSV",
+    "export_zip": "Eksportuj ZIP",
+    "show_qr_code": "Pokaż kod QR"
   },
   "filters": {
     "all_status": "Wszystkie statusy",
@@ -819,7 +824,10 @@
     "login_required_access_files": "Musisz być zalogowany, aby uzyskać dostęp do plików",
     "error_opening_file": "Błąd podczas otwierania pliku. Spróbuj ponownie lub sprawdź, czy jesteś zalogowany.",
     "login_required_download_files": "Musisz być zalogowany, aby pobierać pliki",
-    "error_downloading_file": "Błąd podczas pobierania pliku. Spróbuj ponownie lub sprawdź, czy jesteś zalogowany."
+    "error_downloading_file": "Błąd podczas pobierania pliku. Spróbuj ponownie lub sprawdź, czy jesteś zalogowany.",
+    "qr_code_title": "Kod QR gwarancji",
+    "qr_code_help": "Zeskanuj ten kod, aby otworzyć gwarancję w Warracker. Może być konieczne wcześniejsze zalogowanie.",
+    "warranty_not_found": "Nie znaleziono gwarancji"
   },
   "languages": {
     "en": "English",

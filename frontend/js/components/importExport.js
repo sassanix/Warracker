@@ -118,6 +118,64 @@ export async function exportBackupZip() {
   }
 }
 
+export async function exportSingleWarranty(warrantyId, format = 'pdf') {
+  const id = Number.parseInt(warrantyId, 10);
+  if (!Number.isFinite(id)) return showToast(tr('messages.export_failed', 'Export failed'), 'error');
+  const safeFormat = ['pdf', 'xlsx', 'csv', 'zip'].includes(format) ? format : 'pdf';
+  showLoadingSpinner();
+  try {
+    const token = localStorage.getItem('auth_token');
+    if (!token) throw new Error('Authentication required');
+    const res = await fetch(`/api/warranties/${id}/export?format=${safeFormat}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) {
+      const result = await res.json().catch(() => ({}));
+      return showToast(result.error || tr('messages.export_failed', 'Export failed'), 'error');
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const filename = disposition.match(/filename="?([^";]+)"?/)?.[1] || `warranty-${id}.${safeFormat}`;
+    const url = URL.createObjectURL(blob);
+    const link = Object.assign(document.createElement('a'), { href: url, download: filename });
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showToast(tr('messages.exported_warranties_successfully', 'Exported 1 warranty', { count: 1 }), 'success');
+  } catch (error) {
+    console.error('[importExport] Single warranty export error', error);
+    showToast(tr('messages.export_failed', 'Export failed'), 'error');
+  } finally {
+    hideLoadingSpinner();
+  }
+}
+
+export async function showWarrantyQr(warrantyId) {
+  const id = Number.parseInt(warrantyId, 10);
+  if (!Number.isFinite(id)) return;
+  const modal = document.getElementById('qrModal');
+  const img = document.getElementById('qrCodeImage');
+  const link = document.getElementById('qrCodeLink');
+  if (!modal || !img || !link) return;
+  const deepLink = `${window.location.origin}/index.html?warranty=${id}`;
+  link.textContent = deepLink;
+  link.href = deepLink;
+  modal.classList.add('active');
+  try {
+    const token = localStorage.getItem('auth_token');
+    if (!token) throw new Error('Authentication required');
+    const res = await fetch(`/api/warranties/${id}/qr`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error('QR code failed');
+    img.src = URL.createObjectURL(await res.blob());
+  } catch (error) {
+    console.error('[importExport] QR code error', error);
+    showToast(tr('messages.export_failed', 'Export failed'), 'error');
+  }
+}
+
+export function closeQrModal() {
+  document.getElementById('qrModal')?.classList.remove('active');
+}
+
 export async function handleImport(file) {
   if (!file) return showToast(tr('messages.no_file_selected', 'No file selected'), 'warning');
   const isZip = file.name.toLowerCase().endsWith('.zip');
@@ -162,5 +220,8 @@ export async function handleImport(file) {
 if (typeof window !== 'undefined') {
   window.exportWarranties = exportWarranties;
   window.exportBackupZip = exportBackupZip;
+  window.exportSingleWarranty = exportSingleWarranty;
+  window.showWarrantyQr = showWarrantyQr;
+  window.closeQrModal = closeQrModal;
   window.handleImport = handleImport;
 }

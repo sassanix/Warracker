@@ -545,7 +545,12 @@
     "add_note": "Add Note",
     "ok": "OK",
     "export_warranties": "Export warranties",
-    "import_warranties_csv": "Import warranties from CSV"
+    "import_warranties_csv": "Import warranties from CSV",
+    "export_pdf": "Export PDF",
+    "export_excel": "Export Excel",
+    "export_csv": "Export CSV",
+    "export_zip": "Export ZIP",
+    "show_qr_code": "Show QR code"
   },
   "filters": {
     "all_status": "All Status",
@@ -813,7 +818,10 @@
     "login_required_access_files": "You must be logged in to access files",
     "error_opening_file": "Error opening file. Please try again or check if you are logged in.",
     "login_required_download_files": "You must be logged in to download files",
-    "error_downloading_file": "Error downloading file. Please try again or check if you are logged in."
+    "error_downloading_file": "Error downloading file. Please try again or check if you are logged in.",
+    "qr_code_title": "Warranty QR code",
+    "qr_code_help": "Scan this code to open the warranty in Warracker. You may need to sign in first.",
+    "warranty_not_found": "Warranty not found"
   },
   "languages": {
     "en": "English",

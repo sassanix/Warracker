@@ -600,7 +600,12 @@
     "add_note": "Adicionar nota",
     "ok": "OK",
     "export_warranties": "Exportar garantias",
-    "import_warranties_csv": "Importar garantias de CSV"
+    "import_warranties_csv": "Importar garantias de CSV",
+    "export_pdf": "Exportar PDF",
+    "export_excel": "Exportar Excel",
+    "export_csv": "Exportar CSV",
+    "export_zip": "Exportar ZIP",
+    "show_qr_code": "Mostrar código QR"
   },
   "filters": {
     "all_status": "Todos os Status",
@@ -868,7 +873,10 @@
     "login_required_access_files": "Você precisa estar logado para acessar arquivos",
     "error_opening_file": "Erro ao abrir arquivo. Tente novamente ou verifique se está logado.",
     "login_required_download_files": "Você precisa estar logado para baixar arquivos",
-    "error_downloading_file": "Erro ao baixar arquivo. Tente novamente ou verifique se está logado."
+    "error_downloading_file": "Erro ao baixar arquivo. Tente novamente ou verifique se está logado.",
+    "qr_code_title": "Código QR da garantia",
+    "qr_code_help": "Digitalize este código para abrir a garantia no Warracker. Talvez seja necessário iniciar sessão primeiro.",
+    "warranty_not_found": "Garantia não encontrada"
   },
   "languages": {
     "en": "English",
