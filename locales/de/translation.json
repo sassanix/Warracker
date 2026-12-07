@@ -545,7 +545,14 @@
     "add_note": "Notiz hinzufügen",
     "ok": "OK",
     "export_warranties": "Garantien exportieren",
-    "import_warranties_csv": "Garantien aus CSV importieren"
+    "import_warranties_csv": "Garantien aus CSV importieren",
+    "export_pdf": "PDF exportieren",
+    "export_excel": "Excel exportieren",
+    "export_csv": "CSV exportieren",
+    "export_zip": "ZIP exportieren",
+    "show_qr_code": "QR-Code anzeigen",
+    "scan_invoice": "Rechnung scannen",
+    "use_scanned_values": "Diese Werte übernehmen"
   },
   "filters": {
     "all_status": "Alle Status",
@@ -813,7 +820,18 @@
     "login_required_access_files": "Du musst angemeldet sein, um auf Dateien zuzugreifen",
     "error_opening_file": "Fehler beim Öffnen der Datei. Bitte versuche es erneut oder prüfe deine Anmeldung.",
     "login_required_download_files": "Du musst angemeldet sein, um Dateien herunterzuladen",
-    "error_downloading_file": "Fehler beim Herunterladen der Datei. Bitte versuche es erneut oder prüfe deine Anmeldung."
+    "error_downloading_file": "Fehler beim Herunterladen der Datei. Bitte versuche es erneut oder prüfe deine Anmeldung.",
+    "qr_code_title": "QR-Code der Garantie",
+    "qr_code_help": "Scannen Sie diesen Code, um die Garantie in Warracker zu öffnen. Möglicherweise müssen Sie sich zuerst anmelden.",
+    "warranty_not_found": "Garantie nicht gefunden",
+    "ocr_scanning": "Rechnung wird gescannt...",
+    "ocr_no_fields_found": "Keine lesbaren Felder gefunden. Die Datei wurde als Rechnung angehängt.",
+    "ocr_unavailable": "Rechnungsscan ist auf diesem Server nicht verfügbar",
+    "ocr_review_title": "Gescannte Rechnung prüfen",
+    "ocr_pick_item": "Wählen Sie den Artikel mit Garantie aus",
+    "ocr_raw_text": "Gescannter Rohtext",
+    "ocr_failed": "Rechnungsscan fehlgeschlagen. Die Datei wurde als Rechnung angehängt.",
+    "ocr_date_ambiguous": "Das Kaufdatum kann auf zwei Arten gelesen werden; bitte prüfen Sie es."
   },
   "languages": {
     "en": "Englisch",

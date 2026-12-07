@@ -545,7 +545,14 @@
     "add_note": "Añadir nota",
     "ok": "Aceptar",
     "export_warranties": "Exportar garantías",
-    "import_warranties_csv": "Importar garantías desde CSV"
+    "import_warranties_csv": "Importar garantías desde CSV",
+    "export_pdf": "Exportar PDF",
+    "export_excel": "Exportar Excel",
+    "export_csv": "Exportar CSV",
+    "export_zip": "Exportar ZIP",
+    "show_qr_code": "Mostrar código QR",
+    "scan_invoice": "Escanear factura",
+    "use_scanned_values": "Usar estos valores"
   },
   "filters": {
     "all_status": "Todos los Estados",
@@ -813,7 +820,18 @@
     "login_required_access_files": "Debes iniciar sesión para acceder a los archivos",
     "error_opening_file": "Error al abrir el archivo. Inténtalo de nuevo o comprueba si has iniciado sesión.",
     "login_required_download_files": "Debes iniciar sesión para descargar archivos",
-    "error_downloading_file": "Error al descargar el archivo. Inténtalo de nuevo o comprueba si has iniciado sesión."
+    "error_downloading_file": "Error al descargar el archivo. Inténtalo de nuevo o comprueba si has iniciado sesión.",
+    "qr_code_title": "Código QR de la garantía",
+    "qr_code_help": "Escanee este código para abrir la garantía en Warracker. Es posible que primero deba iniciar sesión.",
+    "warranty_not_found": "Garantía no encontrada",
+    "ocr_scanning": "Escaneando factura...",
+    "ocr_no_fields_found": "No se encontraron campos legibles. El archivo se adjuntó como factura.",
+    "ocr_unavailable": "El escaneo de facturas no está disponible en este servidor",
+    "ocr_review_title": "Revisar factura escaneada",
+    "ocr_pick_item": "Elija el artículo cubierto por la garantía",
+    "ocr_raw_text": "Texto escaneado sin procesar",
+    "ocr_failed": "Error al escanear la factura. El archivo se adjuntó como factura.",
+    "ocr_date_ambiguous": "La fecha de compra puede leerse de dos maneras; revísela."
   },
   "languages": {
     "en": "English",

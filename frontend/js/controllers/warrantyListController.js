@@ -1,7 +1,7 @@
 import authService from '../services/authService.js';
 import { listWarranties, saveUserPreferences, getGlobalViewStatus } from '../services/apiService.js';
 import {
-  getFilters, updateFilter, setFilters, getWarranties as storeGetWarranties, getWarrantiesRef,
+  getFilters, updateFilter, setFilters, getWarranties as storeGetWarranties, getWarrantyById, getWarrantiesRef,
   setWarranties, areWarrantiesLoaded, getIsGlobalView, setIsGlobalView, getCurrentView, setCurrentView,
   getUserPreferencePrefix, setUserPreferencePrefix, getAllTags, wasLastLoadedArchived, didLastLoadIncludeArchived, StoreEvents,
 } from '../store.js';
@@ -9,7 +9,7 @@ import { showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showT
 import { loadTags as loadTagsModule, openTagManagementModal } from '../components/tagManager.js';
 import { renderWarrantiesList } from '../components/warrantyRenderer.js';
 import { processWarrantyData } from '../lib/warrantyProcessing.js';
-import { exportBackupZip, exportWarranties, handleImport as importCsv } from '../components/importExport.js';
+import { exportBackupZip, exportSingleWarranty, exportWarranties, handleImport as importCsv, showWarrantyQr, closeQrModal } from '../components/importExport.js';
 import { deleteWarranty as deleteWarrantyAction, toggleArchiveStatus as toggleArchive, toggleVoidStatus as toggleVoid, confirmArchive as confirmArchiveAction } from '../components/warrantyActions.js';
 import { openEditModal } from '../components/editModal.js';
 
@@ -80,6 +80,47 @@ function commitLoadedWarranties(isGlobal, list, meta) {
   }
 }
 
+let deepLinkHandled = false;
+
+async function openDeepLinkedWarranty() {
+  if (deepLinkHandled) return;
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('warranty');
+  if (!raw || !/^\d+$/.test(raw)) return;
+  const id = Number.parseInt(raw, 10);
+  if (!Number.isFinite(id)) return;
+  deepLinkHandled = true;
+  try {
+    params.delete('warranty');
+    const qs = params.toString();
+    window.history.replaceState({}, document.title, qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+  } catch {}
+
+  let warranty = getWarrantyById(id);
+  if (!warranty) {
+    try {
+      const token = authService.getToken?.() || localStorage.getItem('auth_token');
+      if (token) {
+        const res = await fetch(`/api/warranties/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+        if (res.ok) {
+          const fetched = await res.json();
+          if (fetched && fetched.id) warranty = processWarrantyData(fetched.is_archived ? { ...fetched, __isArchived: true } : fetched);
+        }
+      }
+    } catch (err) {
+      console.error('[controller.openDeepLinkedWarranty] Fetch fallback error:', err);
+    }
+  }
+  if (!warranty) {
+    showToast(tr('messages.warranty_not_found', 'Warranty not found'), 'error');
+    return;
+  }
+  const user = authService.getCurrentUser();
+  const canEdit = Boolean(user?.is_admin) || (warranty.user_id != null && user?.id != null && Number(warranty.user_id) === Number(user.id));
+  if (canEdit) openEditModal(warranty);
+  else window.showNotesModal?.(warranty.notes, warranty);
+}
+
 export async function loadWarranties(isAuthenticatedOverride, options = {}) {
   const isAuthenticated = typeof isAuthenticatedOverride === 'boolean' ? isAuthenticatedOverride : authService.isAuthenticated();
   const filters = getFilters();
@@ -136,10 +177,12 @@ export async function loadWarranties(isAuthenticatedOverride, options = {}) {
 
       if (!processed.length) {
         renderEmptyState($('warrantiesList'), tr('messages.no_warranties_found_add_first', 'No warranties yet. Add your first warranty to get started.'));
+        openDeepLinkedWarranty();
         return;
       }
       populateAllFilters();
       applyFilters();
+      openDeepLinkedWarranty();
     } catch (error) {
       if (error?.name === 'AbortError' || myLoadSeq !== loadRequestSeq) return;
       console.error('[controller.loadWarranties] Error:', error);
@@ -426,6 +469,7 @@ export function initEventListeners() {
       if (e.target !== node && !e.target.matches('[data-dismiss="modal"]')) return;
       const modal = e.target.closest('.modal-backdrop');
       if (!modal || (nonBackdropClosable.has(modal.id) && e.target === modal)) return;
+      if (modal.id === 'qrModal') { closeQrModal(); return; }
       modal.classList.remove('active');
       if (modal.id === 'addWarrantyModal') window.resetAddWarrantyWizard?.();
     });
@@ -514,6 +558,8 @@ export function initEventListeners() {
       menu.hidden = true;
       menu.closest('.card-overflow')?.querySelector('.overflow-btn')?.setAttribute('aria-expanded', 'false');
     });
+    document.querySelectorAll('.overflow-submenu:not([hidden])').forEach((submenu) => { submenu.hidden = true; });
+    document.querySelectorAll('.export-toggle-btn[aria-expanded="true"]').forEach((toggle) => toggle.setAttribute('aria-expanded', 'false'));
   };
   const list = $('warrantiesList');
   if (list && !list._wlcDelegated) {
@@ -529,16 +575,30 @@ export function initEventListeners() {
         if (menu && willOpen) { menu.hidden = false; overflowBtn.setAttribute('aria-expanded', 'true'); }
         return;
       }
+      const exportToggle = e.target.closest('.export-toggle-btn');
+      if (exportToggle) {
+        e.preventDefault();
+        const submenu = exportToggle.parentElement.querySelector('.overflow-submenu');
+        const willExpand = submenu ? submenu.hidden : false;
+        if (submenu) submenu.hidden = !willExpand;
+        exportToggle.setAttribute('aria-expanded', String(willExpand));
+        return;
+      }
       if (e.target.closest('.overflow-item')) closeAllOverflowMenus();
 
-      const btn = e.target.closest('.claims-link,.expiry-history-badge,.edit-btn,.duplicate-btn,.delete-btn,.notes-link,.archive-btn,.unarchive-btn,.void-btn,.unvoid-btn');
+      const btn = e.target.closest('.claims-link,.expiry-history-badge,.edit-btn,.duplicate-btn,.delete-btn,.notes-link,.archive-btn,.unarchive-btn,.void-btn,.unvoid-btn,.export-pdf-btn,.export-xlsx-btn,.export-csv-btn,.export-zip-btn,.qr-code-btn');
       if (!btn) return;
       e.preventDefault();
       if (btn.classList.contains('edit-btn') && btn.disabled) return;
       const id = parseInt(btn.dataset?.id, 10);
       if (!Number.isFinite(id)) return;
 
-      if (btn.classList.contains('claims-link')) window.openClaimsModal?.(id);
+      if (btn.classList.contains('export-pdf-btn')) exportSingleWarranty(id, 'pdf');
+      else if (btn.classList.contains('export-xlsx-btn')) exportSingleWarranty(id, 'xlsx');
+      else if (btn.classList.contains('export-csv-btn')) exportSingleWarranty(id, 'csv');
+      else if (btn.classList.contains('export-zip-btn')) exportSingleWarranty(id, 'zip');
+      else if (btn.classList.contains('qr-code-btn')) showWarrantyQr(id);
+      else if (btn.classList.contains('claims-link')) window.openClaimsModal?.(id);
       else if (btn.classList.contains('expiry-history-badge')) window.openExpiryHistoryModal?.(findWarranty(id) || id);
       else if (btn.classList.contains('edit-btn')) { const w = findWarranty(id); if (w) openEditModal(w); }
       else if (btn.classList.contains('duplicate-btn')) { const w = findWarranty(id); if (w) window.openDuplicateForm?.(w); }

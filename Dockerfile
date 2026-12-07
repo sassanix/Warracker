@@ -69,7 +69,10 @@ RUN apt-get update && \
         cron \
         systemd-standalone-sysusers \
         ca-certificates \
-        libpq5 && \
+        libpq5 \
+        tesseract-ocr \
+        tesseract-ocr-eng \
+        poppler-utils && \
     rm -f /etc/nginx/sites-enabled/default /etc/logrotate.d/nginx && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/apt/* /var/log/dpkg.log /tmp/* /var/tmp/*

@@ -545,7 +545,14 @@
     "add_note": "Notitie toevoegen",
     "ok": "OK",
     "export_warranties": "Garanties exporteren",
-    "import_warranties_csv": "Garanties importeren uit CSV"
+    "import_warranties_csv": "Garanties importeren uit CSV",
+    "export_pdf": "PDF exporteren",
+    "export_excel": "Excel exporteren",
+    "export_csv": "CSV exporteren",
+    "export_zip": "ZIP exporteren",
+    "show_qr_code": "QR-code weergeven",
+    "scan_invoice": "Factuur scannen",
+    "use_scanned_values": "Deze waarden gebruiken"
   },
   "filters": {
     "all_status": "Alle statussen",
@@ -813,7 +820,18 @@
     "login_required_access_files": "Je moet ingelogd zijn om bestanden te bekijken",
     "error_opening_file": "Fout bij openen van bestand. Probeer het opnieuw of controleer of je bent ingelogd.",
     "login_required_download_files": "Je moet ingelogd zijn om bestanden te downloaden",
-    "error_downloading_file": "Fout bij downloaden van bestand. Probeer het opnieuw of controleer of je bent ingelogd."
+    "error_downloading_file": "Fout bij downloaden van bestand. Probeer het opnieuw of controleer of je bent ingelogd.",
+    "qr_code_title": "QR-code van de garantie",
+    "qr_code_help": "Scan deze code om de garantie in Warracker te openen. Mogelijk moet u zich eerst aanmelden.",
+    "warranty_not_found": "Garantie niet gevonden",
+    "ocr_scanning": "Factuur scannen...",
+    "ocr_no_fields_found": "Geen leesbare velden gevonden. Het bestand is als factuur bijgevoegd.",
+    "ocr_unavailable": "Factuurscannen is niet beschikbaar op deze server",
+    "ocr_review_title": "Gescande factuur controleren",
+    "ocr_pick_item": "Kies het artikel met garantie",
+    "ocr_raw_text": "Onbewerkte gescande tekst",
+    "ocr_failed": "Factuurscan mislukt. Het bestand is als factuur bijgevoegd.",
+    "ocr_date_ambiguous": "De aankoopdatum kan op twee manieren worden gelezen; controleer deze."
   },
   "languages": {
     "en": "Engels",

@@ -24,7 +24,15 @@
                 clearAuth();
             }
         }
-        if (isProtected && !isAuthenticated) window.location.href = 'login.html';
+        if (isProtected && !isAuthenticated) {
+            try {
+                if (typeof sessionStorage !== 'undefined' && typeof URLSearchParams !== 'undefined') {
+                    const wid = new URLSearchParams(window.location.search || '').get('warranty');
+                    if (wid && /^\d+$/.test(wid)) sessionStorage.setItem('warracker_pending_warranty', wid);
+                }
+            } catch {}
+            window.location.href = 'login.html';
+        }
         else if (!isProtected && isAuthenticated) window.location.href = 'index.html';
     } catch (e) {
         console.error('Error in auth-redirect.js:', e);

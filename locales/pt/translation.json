@@ -600,7 +600,14 @@
     "add_note": "Adicionar nota",
     "ok": "OK",
     "export_warranties": "Exportar garantias",
-    "import_warranties_csv": "Importar garantias de CSV"
+    "import_warranties_csv": "Importar garantias de CSV",
+    "export_pdf": "Exportar PDF",
+    "export_excel": "Exportar Excel",
+    "export_csv": "Exportar CSV",
+    "export_zip": "Exportar ZIP",
+    "show_qr_code": "Mostrar código QR",
+    "scan_invoice": "Digitalizar fatura",
+    "use_scanned_values": "Usar estes valores"
   },
   "filters": {
     "all_status": "Todos os Status",
@@ -868,7 +875,18 @@
     "login_required_access_files": "Você precisa estar logado para acessar arquivos",
     "error_opening_file": "Erro ao abrir arquivo. Tente novamente ou verifique se está logado.",
     "login_required_download_files": "Você precisa estar logado para baixar arquivos",
-    "error_downloading_file": "Erro ao baixar arquivo. Tente novamente ou verifique se está logado."
+    "error_downloading_file": "Erro ao baixar arquivo. Tente novamente ou verifique se está logado.",
+    "qr_code_title": "Código QR da garantia",
+    "qr_code_help": "Digitalize este código para abrir a garantia no Warracker. Talvez seja necessário iniciar sessão primeiro.",
+    "warranty_not_found": "Garantia não encontrada",
+    "ocr_scanning": "A digitalizar fatura...",
+    "ocr_no_fields_found": "Não foram encontrados campos legíveis. O ficheiro foi anexado como fatura.",
+    "ocr_unavailable": "A digitalização de faturas não está disponível neste servidor",
+    "ocr_review_title": "Rever fatura digitalizada",
+    "ocr_pick_item": "Escolha o item coberto pela garantia",
+    "ocr_raw_text": "Texto digitalizado em bruto",
+    "ocr_failed": "Falha ao digitalizar a fatura. O ficheiro foi anexado como fatura.",
+    "ocr_date_ambiguous": "A data de compra pode ser lida de duas formas; verifique-a."
   },
   "languages": {
     "en": "English",
