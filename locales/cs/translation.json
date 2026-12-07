@@ -552,7 +552,12 @@
     "add_note": "Přidat poznámku",
     "ok": "OK",
     "export_warranties": "Exportovat záruky",
-    "import_warranties_csv": "Importovat záruky z CSV"
+    "import_warranties_csv": "Importovat záruky z CSV",
+    "export_pdf": "Exportovat PDF",
+    "export_excel": "Exportovat Excel",
+    "export_csv": "Exportovat CSV",
+    "export_zip": "Exportovat ZIP",
+    "show_qr_code": "Zobrazit QR kód"
   },
   "filters": {
     "all_status": "Všechny stavy",
@@ -820,7 +825,10 @@
     "login_required_access_files": "Pro přístup k souborům musíte být přihlášeni",
     "error_opening_file": "Chyba při otevírání souboru. Zkuste to prosím znovu nebo ověřte přihlášení.",
     "login_required_download_files": "Pro stažení souborů musíte být přihlášeni",
-    "error_downloading_file": "Chyba při stahování souboru. Zkuste to prosím znovu nebo ověřte přihlášení."
+    "error_downloading_file": "Chyba při stahování souboru. Zkuste to prosím znovu nebo ověřte přihlášení.",
+    "qr_code_title": "QR kód záruky",
+    "qr_code_help": "Naskenováním tohoto kódu otevřete záruku ve Warrackeru. Možná se budete muset nejprve přihlásit.",
+    "warranty_not_found": "Záruka nenalezena"
   },
   "languages": {
     "en": "Angličtina",

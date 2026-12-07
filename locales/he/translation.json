@@ -555,7 +555,12 @@
     "add_note": "הוסף הערה",
     "ok": "אישור",
     "export_warranties": "ייצוא אחריות",
-    "import_warranties_csv": "ייבוא אחריות מ-CSV"
+    "import_warranties_csv": "ייבוא אחריות מ-CSV",
+    "export_pdf": "ייצוא PDF",
+    "export_excel": "ייצוא Excel",
+    "export_csv": "ייצוא CSV",
+    "export_zip": "ייצוא ZIP",
+    "show_qr_code": "הצגת קוד QR"
   },
   "filters": {
     "all_status": "כל המצבים",
@@ -823,7 +828,10 @@
     "login_required_access_files": "יש להתחבר כדי לגשת לקבצים",
     "error_opening_file": "שגיאה בפתיחת הקובץ. נא לנסות שוב או לבדוק אם הנך מחובר.",
     "login_required_download_files": "יש להתחבר כדי להוריד קבצים",
-    "error_downloading_file": "שגיאה בהורדת הקובץ. נא לנסות שוב או לבדוק אם הנך מחובר."
+    "error_downloading_file": "שגיאה בהורדת הקובץ. נא לנסות שוב או לבדוק אם הנך מחובר.",
+    "qr_code_title": "קוד QR של האחריות",
+    "qr_code_help": "סרקו את הקוד כדי לפתוח את האחריות ב-Warracker. ייתכן שתצטרכו להתחבר קודם.",
+    "warranty_not_found": "האחריות לא נמצאה"
   },
   "languages": {
     "en": "אנגלית",

@@ -555,7 +555,12 @@
     "add_note": "إضافة ملاحظة",
     "ok": "حسناً",
     "export_warranties": "تصدير الضمانات",
-    "import_warranties_csv": "استيراد الضمانات من CSV"
+    "import_warranties_csv": "استيراد الضمانات من CSV",
+    "export_pdf": "تصدير PDF",
+    "export_excel": "تصدير Excel",
+    "export_csv": "تصدير CSV",
+    "export_zip": "تصدير ZIP",
+    "show_qr_code": "عرض رمز QR"
   },
   "filters": {
     "all_status": "كل الحالات",
@@ -823,7 +828,10 @@
     "login_required_access_files": "يجب تسجيل الدخول للوصول إلى الملفات",
     "error_opening_file": "خطأ في فتح الملف. يرجى المحاولة مرة أخرى أو التحقق من تسجيل الدخول.",
     "login_required_download_files": "يجب تسجيل الدخول لتنزيل الملفات",
-    "error_downloading_file": "خطأ في تنزيل الملف. يرجى المحاولة مرة أخرى أو التحقق من تسجيل الدخول."
+    "error_downloading_file": "خطأ في تنزيل الملف. يرجى المحاولة مرة أخرى أو التحقق من تسجيل الدخول.",
+    "qr_code_title": "رمز QR للضمان",
+    "qr_code_help": "امسح هذا الرمز لفتح الضمان في Warracker. قد تحتاج إلى تسجيل الدخول أولاً.",
+    "warranty_not_found": "تعذّر العثور على الضمان"
   },
   "languages": {
     "en": "English",

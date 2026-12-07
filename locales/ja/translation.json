@@ -545,7 +545,12 @@
     "add_note": "メモを追加",
     "ok": "OK",
     "export_warranties": "保証をエクスポート",
-    "import_warranties_csv": "CSVから保証をインポート"
+    "import_warranties_csv": "CSVから保証をインポート",
+    "export_pdf": "PDF にエクスポート",
+    "export_excel": "Excel にエクスポート",
+    "export_csv": "CSV にエクスポート",
+    "export_zip": "ZIP にエクスポート",
+    "show_qr_code": "QR コードを表示"
   },
   "filters": {
     "all_status": "すべてのステータス",
@@ -813,7 +818,10 @@
     "login_required_access_files": "ファイルにアクセスするにはログインが必要です",
     "error_opening_file": "ファイルを開く際にエラーが発生しました。もう一度お試しいただくか、ログイン状態を確認してください。",
     "login_required_download_files": "ファイルをダウンロードするにはログインが必要です",
-    "error_downloading_file": "ファイルのダウンロード中にエラーが発生しました。もう一度お試しいただくか、ログイン状態を確認してください。"
+    "error_downloading_file": "ファイルのダウンロード中にエラーが発生しました。もう一度お試しいただくか、ログイン状態を確認してください。",
+    "qr_code_title": "保証の QR コード",
+    "qr_code_help": "このコードをスキャンすると、Warracker で保証が開きます。先にサインインが必要な場合があります。",
+    "warranty_not_found": "保証が見つかりません"
   },
   "languages": {
     "en": "English",
