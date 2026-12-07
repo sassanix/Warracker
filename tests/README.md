@@ -120,6 +120,13 @@ CI runs the same suite on every pull request
   spoofed-size budget enforcement; Paperless link ownership checks;
   `SAVEPOINT` rollback isolation; and locale translation coverage across
   all 20 languages.
+- `test_single_warranty_export.py` — single-warranty PDF, Excel, CSV,
+  ZIP, QR code, and `?warranty=<id>` deep links (#152): ReportLab XML
+  escaping, Excel formula neutralization and illegal-char stripping,
+  portrait/EXIF photo scaling, single `Status` row parity, Global View
+  privacy redaction (`other_document`, claims, and claim documents
+  withheld from non-owners), non-localhost base URL preference, and
+  `auth-redirect.js` deep-link preservation across login.
 - `test_invoice_ocr.py` — invoice OCR scan-to-prefill parsing and API
   endpoints (`/api/warranties/ocr/status`, `/api/warranties/ocr/invoice`):
   US/EU date & comma-decimal currency parsing, labelled date preference,

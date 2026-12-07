@@ -95,22 +95,38 @@ from zoneinfo import available_timezones
 
 # Use relative imports for project modules
 try:
-    from .db_handler import get_db_connection, release_db_connection, get_site_settings
+    from .db_handler import get_db_connection, release_db_connection, get_site_settings, check_global_view_access
     from .auth_utils import token_required, admin_required
     from .paperless_handler import get_paperless_handler
     from .paperless_access import user_can_link_paperless_document, record_paperless_document_owner
     from .utils import allowed_file
     from .invoice_ocr import parse_invoice_text
     from .rate_limit import _AttemptTracker
+    from .warranty_single_export import (
+        build_qr_png,
+        build_single_csv,
+        build_single_pdf,
+        build_single_xlsx,
+        write_single_zip,
+        warranty_deep_link,
+    )
 except ImportError:
     # Fallback for development environment
-    from db_handler import get_db_connection, release_db_connection, get_site_settings
+    from db_handler import get_db_connection, release_db_connection, get_site_settings, check_global_view_access
     from auth_utils import token_required, admin_required
     from paperless_handler import get_paperless_handler
     from paperless_access import user_can_link_paperless_document, record_paperless_document_owner
     from utils import allowed_file
     from invoice_ocr import parse_invoice_text
     from rate_limit import _AttemptTracker
+    from warranty_single_export import (
+        build_qr_png,
+        build_single_csv,
+        build_single_pdf,
+        build_single_xlsx,
+        write_single_zip,
+        warranty_deep_link,
+    )
 
 import logging
 logger = logging.getLogger(__name__)
@@ -1246,6 +1262,287 @@ def ocr_invoice():
     except Exception as exc:
         current_app.logger.error(f'Invoice OCR error: {exc}')
         return jsonify({'error': 'ocr_failed'}), 500
+
+
+def _single_export_base_url():
+    """Resolve the public base URL, preferring a non-localhost FRONTEND_URL/APP_BASE_URL."""
+    candidates = []
+    for raw in (os.environ.get('FRONTEND_URL') or '', os.environ.get('APP_BASE_URL') or ''):
+        cleaned = raw.strip().rstrip('/')
+        parsed = urllib.parse.urlparse(cleaned)
+        if parsed.scheme in ('http', 'https') and parsed.netloc:
+            candidates.append((cleaned, (parsed.hostname or '').lower()))
+    for url, host in candidates:
+        if host not in ('localhost', '127.0.0.1', '::1'):
+            return url
+    if candidates:
+        return candidates[0][0]
+    return request.host_url.rstrip('/')
+
+
+def _load_single_warranty(warranty_id, *, include_claims=True):
+    """Load one warranty with the access rules for single exports/QR.
+
+    Returns (warranty, claims, claim_documents, status, error_response).
+    Owners and admins always have full access including private documents
+    and claims. Other users have access only when global view is enabled
+    for non-admins, and never receive private `other_document_*` metadata,
+    claims, or claim documents (matching GHSA-w3rm-8qhv-w3f5).
+    """
+    user_id = request.user['id']
+    is_admin = bool(request.user.get('is_admin'))
+    conn = None
+    try:
+        conn = get_db_connection()
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute(
+                'SELECT COALESCE(expiring_soon_days, 30) FROM user_preferences WHERE user_id = %s',
+                (user_id,),
+            )
+            pref_row = cur.fetchone()
+            expiring_soon_days = pref_row[0] if pref_row else 30
+            cur.execute(
+                '''
+                SELECT
+                    w.id, w.product_name, w.purchase_date, w.expiration_date, w.invoice_path, w.manual_path, w.other_document_path, w.product_url, w.notes,
+                    w.purchase_price, w.user_id, w.created_at, w.updated_at, w.is_lifetime, w.vendor, w.warranty_type,
+                    w.warranty_duration_years, w.warranty_duration_months, w.warranty_duration_days, w.product_photo_path, w.currency,
+                    w.paperless_invoice_id, w.paperless_manual_id, w.paperless_photo_id, w.paperless_other_id,
+                    w.invoice_url, w.manual_url, w.other_document_url, w.model_number, w.voided_at, w.archived_at,
+                    (w.archived_at IS NOT NULL) AS is_archived
+                FROM warranties w
+                WHERE w.id = %s
+                ''',
+                (warranty_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None, None, None, '', (jsonify({'error': 'Warranty not found'}), 404)
+            columns = [desc[0] for desc in cur.description]
+            warranty = _hydrate_warranty_rows(
+                cur,
+                [row],
+                columns,
+                viewer_user_id=user_id,
+                viewer_is_admin=is_admin,
+                redact_non_owner_private=True,
+            )[0]
+            is_owner_or_admin = (warranty.get('user_id') == user_id) or is_admin
+            if not is_owner_or_admin:
+                if check_global_view_access(is_admin, cur=cur) is not None:
+                    return None, None, None, '', (jsonify({'error': 'Warranty not found'}), 404)
+            claims = []
+            claim_documents = []
+            if include_claims and is_owner_or_admin:
+                cur.execute(
+                    '''
+                    SELECT id, warranty_id, claim_date, status, claim_number, description, resolution, resolution_date
+                    FROM warranty_claims
+                    WHERE warranty_id = %s
+                    ORDER BY id
+                    ''',
+                    (warranty_id,),
+                )
+                claim_rows = cur.fetchall()
+                claims = [
+                    {
+                        'id': claim_id,
+                        'warranty_id': claim_warranty_id,
+                        'claim_date': claim_date.isoformat() if claim_date else None,
+                        'status': status,
+                        'claim_number': claim_number,
+                        'description': description,
+                        'resolution': resolution,
+                        'resolution_date': resolution_date.isoformat() if resolution_date else None,
+                    }
+                    for claim_id, claim_warranty_id, claim_date, status, claim_number, description, resolution, resolution_date in claim_rows
+                ]
+                cur.execute(
+                    '''
+                    SELECT c.warranty_id, d.id, d.claim_id, d.original_filename, d.file_path, d.paperless_document_id
+                    FROM claim_documents d
+                    JOIN warranty_claims c ON d.claim_id = c.id
+                    WHERE c.warranty_id = %s
+                    ORDER BY c.warranty_id, d.claim_id, d.id
+                    ''',
+                    (warranty_id,),
+                )
+                claim_documents = cur.fetchall()
+        status = _backup_warranty_status(warranty, expiring_soon_days)
+        return warranty, claims, claim_documents, status, None
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
+def _single_export_documents(warranty, claim_documents):
+    documents = []
+    for doc_type, path_key, url_key, paperless_key in (
+        ('invoice', 'invoice_path', 'invoice_url', 'paperless_invoice_id'),
+        ('manual', 'manual_path', 'manual_url', 'paperless_manual_id'),
+        ('photo', 'product_photo_path', None, 'paperless_photo_id'),
+        ('other', 'other_document_path', 'other_document_url', 'paperless_other_id'),
+    ):
+        stored_path = warranty.get(path_key)
+        paperless_id = warranty.get(paperless_key)
+        doc_url = warranty.get(url_key) if url_key else None
+        if stored_path or paperless_id or doc_url:
+            documents.append({
+                'document_type': doc_type,
+                'name': os.path.basename(str(stored_path)) if stored_path else '',
+                'stored_path': stored_path,
+                'url': doc_url,
+                'paperless_document_id': paperless_id,
+            })
+    for _, document_id, claim_id, original_filename, file_path, paperless_document_id in claim_documents:
+        documents.append({
+            'document_type': 'claim',
+            'name': original_filename,
+            'original_filename': original_filename,
+            'stored_path': file_path,
+            'claim_id': claim_id,
+            'document_id': document_id,
+            'paperless_document_id': paperless_document_id,
+        })
+    return documents
+
+
+def _single_export_local_files(warranty, claim_documents):
+    local_files = []
+    missing = []
+    for doc_type, stored_path in (
+        ('invoice', warranty.get('invoice_path')),
+        ('manual', warranty.get('manual_path')),
+        ('other', warranty.get('other_document_path')),
+        ('photo', warranty.get('product_photo_path')),
+    ):
+        if not stored_path:
+            continue
+        disk_path = _resolve_backup_file_path(stored_path)
+        member = f"documents/warranty-{warranty['id']}/{doc_type}-{_safe_backup_filename(os.path.basename(stored_path))}"
+        if disk_path is None:
+            missing.append({'document_type': doc_type, 'stored_path': stored_path, 'zip_path': member})
+        else:
+            local_files.append((member, disk_path))
+    for _, document_id, claim_id, original_filename, file_path, _paperless_id in claim_documents:
+        if not file_path:
+            continue
+        disk_path = _resolve_backup_file_path(file_path)
+        member = (
+            f"documents/warranty-{warranty['id']}/claims/claim-{claim_id}-document-{document_id}-"
+            f"{_safe_backup_filename(original_filename or os.path.basename(file_path))}"
+        )
+        if disk_path is None:
+            missing.append({'document_type': 'claim', 'stored_path': file_path, 'zip_path': member, 'claim_id': claim_id})
+        else:
+            local_files.append((member, disk_path))
+    return local_files, missing
+
+
+@warranties_bp.route('/warranties/<int:warranty_id>', methods=['GET'])
+@token_required
+def get_single_warranty(warranty_id):
+    """Fetch one warranty by ID (used for QR deep links, including archived/global)."""
+    warranty, _, _, _, error = _load_single_warranty(warranty_id, include_claims=False)
+    if error:
+        return error
+    return jsonify(warranty), 200
+
+
+@warranties_bp.route('/warranties/<int:warranty_id>/qr', methods=['GET'])
+@token_required
+def warranty_qr_code(warranty_id):
+    warranty, _, _, _, error = _load_single_warranty(warranty_id, include_claims=False)
+    if error:
+        return error
+    url = warranty_deep_link(_single_export_base_url(), warranty_id)
+    response = send_file(io.BytesIO(build_qr_png(url)), mimetype='image/png', as_attachment=False, download_name=f'warranty-{warranty_id}-qr.png')
+    response.headers['X-Warracker-Deep-Link'] = url
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@warranties_bp.route('/warranties/<int:warranty_id>/export', methods=['GET'])
+@token_required
+def export_single_warranty(warranty_id):
+    export_format = (request.args.get('format') or 'pdf').lower()
+    if export_format not in ('pdf', 'xlsx', 'csv', 'zip'):
+        return jsonify({'error': 'Invalid format. Use pdf, xlsx, csv, or zip.'}), 400
+    warranty, claims, claim_documents, status, error = _load_single_warranty(
+        warranty_id,
+        include_claims=(export_format != 'csv'),
+    )
+    if error:
+        return error
+    safe_name = re.sub(r'[^A-Za-z0-9._-]+', '_', (warranty.get('product_name') or 'warranty').strip()).strip('._-')[:80] or 'warranty'
+    zip_buffer = None
+    try:
+        if export_format == 'csv':
+            return Response(
+                build_single_csv(warranty, status),
+                mimetype='text/csv; charset=utf-8',
+                headers={'Content-Disposition': f'attachment; filename="{safe_name}-{warranty_id}.csv"'},
+            )
+        documents = _single_export_documents(warranty, claim_documents)
+        if export_format == 'xlsx':
+            return send_file(
+                io.BytesIO(build_single_xlsx(warranty, claims, documents, status)),
+                mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                as_attachment=True,
+                download_name=f'{safe_name}-{warranty_id}.xlsx',
+            )
+        deep_link = warranty_deep_link(_single_export_base_url(), warranty_id)
+        qr_png = build_qr_png(deep_link)
+        photo_path = _resolve_backup_file_path(warranty.get('product_photo_path')) if warranty.get('product_photo_path') else None
+        if export_format == 'zip':
+            local_files, missing = _single_export_local_files(warranty, claim_documents)
+            manifest = {
+                'format': 'warracker-single-warranty-export',
+                'version': 1,
+                'exported_at': datetime.now(UTC).isoformat(),
+                'warranty_id': warranty_id,
+                'product_name': warranty.get('product_name'),
+                'deep_link': deep_link,
+                'csv_file': 'warranties.csv',
+                'documents': [
+                    {'document_type': doc.get('document_type'), 'name': doc.get('name'), 'paperless_document_id': doc.get('paperless_document_id'), 'url': doc.get('url')}
+                    for doc in documents
+                ],
+                'missing_documents': missing,
+                'external_documents': [
+                    {'document_type': doc.get('document_type'), 'source': 'paperless', 'paperless_document_id': doc.get('paperless_document_id')}
+                    for doc in documents if doc.get('paperless_document_id')
+                ],
+            }
+            zip_buffer = tempfile.TemporaryFile()
+            write_single_zip(
+                zip_buffer,
+                csv_text=build_single_csv(warranty, status),
+                manifest=manifest,
+                local_files=local_files,
+                qr_png=qr_png,
+                pdf_bytes=build_single_pdf(warranty, claims, documents, qr_png, status, photo_path),
+                xlsx_bytes=build_single_xlsx(warranty, claims, documents, status),
+            )
+            zip_buffer.seek(0)
+            response = send_file(zip_buffer, mimetype='application/zip', as_attachment=True, download_name=f'{safe_name}-{warranty_id}.zip')
+            zip_buffer = None  # Ownership transferred to Flask/Werkzeug response stream
+            return response
+        return send_file(
+            io.BytesIO(build_single_pdf(warranty, claims, documents, qr_png, status, photo_path)),
+            mimetype='application/pdf',
+            as_attachment=True,
+            download_name=f'{safe_name}-{warranty_id}.pdf',
+        )
+    except Exception as exc:
+        if zip_buffer is not None:
+            try:
+                zip_buffer.close()
+            except OSError:
+                pass
+        current_app.logger.error(f'Error exporting warranty {warranty_id}: {exc}')
+        return jsonify({'error': 'Failed to export warranty'}), 500
 
 
 def _parse_csv_list_field(raw):

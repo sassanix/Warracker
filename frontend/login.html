@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <script src="auth-redirect.js?v=20261205003" data-protected="false"></script>
+    <script src="auth-redirect.js?v=20261207003" data-protected="false"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title data-i18n="auth.login_title">Login - Warracker</title>
@@ -227,7 +227,15 @@
                     localStorage.setItem('auth_token', data.token);
                     localStorage.setItem('user_info', JSON.stringify(data.user));
                     showMessage(tLogin('auth.login_success_redirecting', 'Login successful! Redirecting...'), 'success');
-                    setTimeout(() => { window.location.href = 'index.html'; }, 1000);
+                    let targetUrl = 'index.html';
+                    try {
+                        const pendingWid = sessionStorage.getItem('warracker_pending_warranty');
+                        if (pendingWid && /^\d+$/.test(pendingWid)) {
+                            sessionStorage.removeItem('warracker_pending_warranty');
+                            targetUrl = `index.html?warranty=${pendingWid}`;
+                        }
+                    } catch (_) {}
+                    setTimeout(() => { window.location.href = targetUrl; }, 1000);
                 } catch (error) {
                     console.error('Login error:', error);
                     showMessage(error.message || 'Login failed. Please check your credentials.', 'error');

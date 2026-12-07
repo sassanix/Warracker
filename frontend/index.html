@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <script src="auth-redirect.js?v=20261205003" data-protected="true"></script>
+    <script src="auth-redirect.js?v=20261207003" data-protected="true"></script>
     <script src="file-utils.js?v=20261127001"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -788,6 +788,24 @@
             <div class="modal-footer">
                 <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.cancel">Cancel</button>
                 <button id="ocrUseValuesBtn" class="btn btn-primary" data-i18n="actions.use_scanned_values">Use these values</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- QR Code Modal -->
+    <div id="qrModal" class="modal-backdrop">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" data-i18n="messages.qr_code_title">Warranty QR code</h3>
+                <button class="close-btn" data-dismiss="modal">&times;</button>
+            </div>
+            <div class="modal-body" style="text-align: center;">
+                <img id="qrCodeImage" alt="Warranty QR code" style="max-width: 240px; width: 100%; height: auto;" />
+                <p><a id="qrCodeLink" href="#" target="_blank" rel="noopener noreferrer"></a></p>
+                <p data-i18n="messages.qr_code_help">Scan this code to open the warranty in Warracker. You may need to sign in first.</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.close">Close</button>
             </div>
         </div>
     </div>
