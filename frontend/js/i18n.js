@@ -6,7 +6,7 @@ window.i18n = {};
 const SUPPORTED_LANGUAGES = ['en', 'fr', 'es', 'de', 'it', 'cs', 'nl', 'hi', 'fa', 'ar', 'ru', 'uk', 'zh_CN', 'zh_HK', 'ja', 'pt', 'ko', 'tr', 'pl', 'he'];
 const DEFAULT_LANGUAGE = 'en';
 const RTL_LANGUAGES = ['ar', 'fa', 'he'];
-const TRANSLATION_CACHE_VERSION = '20261205003';
+const TRANSLATION_CACHE_VERSION = '20261207003';
 const _translationMemoryCache = Object.create(null);
 let _isInitialI18nTranslate = false;
 

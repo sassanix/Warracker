@@ -149,6 +149,16 @@ export async function exportSingleWarranty(warrantyId, format = 'pdf') {
   }
 }
 
+let currentQrObjectUrl = null;
+let qrRequestSeq = 0;
+
+function revokeCurrentQrUrl() {
+  if (currentQrObjectUrl) {
+    URL.revokeObjectURL(currentQrObjectUrl);
+    currentQrObjectUrl = null;
+  }
+}
+
 export async function showWarrantyQr(warrantyId) {
   const id = Number.parseInt(warrantyId, 10);
   if (!Number.isFinite(id)) return;
@@ -156,23 +166,39 @@ export async function showWarrantyQr(warrantyId) {
   const img = document.getElementById('qrCodeImage');
   const link = document.getElementById('qrCodeLink');
   if (!modal || !img || !link) return;
-  const deepLink = `${window.location.origin}/index.html?warranty=${id}`;
-  link.textContent = deepLink;
-  link.href = deepLink;
+
+  const mySeq = ++qrRequestSeq;
+  revokeCurrentQrUrl();
+  img.removeAttribute('src');
+  const fallbackLink = `${window.location.origin}/index.html?warranty=${id}`;
+  link.textContent = fallbackLink;
+  link.href = fallbackLink;
   modal.classList.add('active');
   try {
     const token = localStorage.getItem('auth_token');
     if (!token) throw new Error('Authentication required');
     const res = await fetch(`/api/warranties/${id}/qr`, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) throw new Error('QR code failed');
-    img.src = URL.createObjectURL(await res.blob());
+    const headerLink = (res.headers.get('X-Warracker-Deep-Link') || '').trim();
+    const blob = await res.blob();
+    if (mySeq !== qrRequestSeq || !modal.classList.contains('active')) return;
+    if (headerLink && (/^https?:\/\//i.test(headerLink) || headerLink.startsWith('/index.html?warranty='))) {
+      link.textContent = headerLink;
+      link.href = headerLink;
+    }
+    currentQrObjectUrl = URL.createObjectURL(blob);
+    img.src = currentQrObjectUrl;
   } catch (error) {
+    if (mySeq !== qrRequestSeq) return;
     console.error('[importExport] QR code error', error);
     showToast(tr('messages.export_failed', 'Export failed'), 'error');
   }
 }
 
 export function closeQrModal() {
+  qrRequestSeq += 1;
+  revokeCurrentQrUrl();
+  document.getElementById('qrCodeImage')?.removeAttribute('src');
   document.getElementById('qrModal')?.classList.remove('active');
 }
 

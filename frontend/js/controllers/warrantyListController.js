@@ -9,7 +9,7 @@ import { showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showT
 import { loadTags as loadTagsModule, openTagManagementModal } from '../components/tagManager.js';
 import { renderWarrantiesList } from '../components/warrantyRenderer.js';
 import { processWarrantyData } from '../lib/warrantyProcessing.js';
-import { exportBackupZip, exportSingleWarranty, exportWarranties, handleImport as importCsv, showWarrantyQr } from '../components/importExport.js';
+import { exportBackupZip, exportSingleWarranty, exportWarranties, handleImport as importCsv, showWarrantyQr, closeQrModal } from '../components/importExport.js';
 import { deleteWarranty as deleteWarrantyAction, toggleArchiveStatus as toggleArchive, toggleVoidStatus as toggleVoid, confirmArchive as confirmArchiveAction } from '../components/warrantyActions.js';
 import { openEditModal } from '../components/editModal.js';
 
@@ -82,12 +82,35 @@ function commitLoadedWarranties(isGlobal, list, meta) {
 
 let deepLinkHandled = false;
 
-function openDeepLinkedWarranty() {
+async function openDeepLinkedWarranty() {
   if (deepLinkHandled) return;
-  const id = Number.parseInt(new URLSearchParams(window.location.search).get('warranty'), 10);
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('warranty');
+  if (!raw || !/^\d+$/.test(raw)) return;
+  const id = Number.parseInt(raw, 10);
   if (!Number.isFinite(id)) return;
   deepLinkHandled = true;
-  const warranty = getWarrantyById(id);
+  try {
+    params.delete('warranty');
+    const qs = params.toString();
+    window.history.replaceState({}, document.title, qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+  } catch {}
+
+  let warranty = getWarrantyById(id);
+  if (!warranty) {
+    try {
+      const token = authService.getToken?.() || localStorage.getItem('auth_token');
+      if (token) {
+        const res = await fetch(`/api/warranties/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+        if (res.ok) {
+          const fetched = await res.json();
+          if (fetched && fetched.id) warranty = processWarrantyData(fetched.is_archived ? { ...fetched, __isArchived: true } : fetched);
+        }
+      }
+    } catch (err) {
+      console.error('[controller.openDeepLinkedWarranty] Fetch fallback error:', err);
+    }
+  }
   if (!warranty) {
     showToast(tr('messages.warranty_not_found', 'Warranty not found'), 'error');
     return;
@@ -154,6 +177,7 @@ export async function loadWarranties(isAuthenticatedOverride, options = {}) {
 
       if (!processed.length) {
         renderEmptyState($('warrantiesList'), tr('messages.no_warranties_found_add_first', 'No warranties yet. Add your first warranty to get started.'));
+        openDeepLinkedWarranty();
         return;
       }
       populateAllFilters();
@@ -445,6 +469,7 @@ export function initEventListeners() {
       if (e.target !== node && !e.target.matches('[data-dismiss="modal"]')) return;
       const modal = e.target.closest('.modal-backdrop');
       if (!modal || (nonBackdropClosable.has(modal.id) && e.target === modal)) return;
+      if (modal.id === 'qrModal') { closeQrModal(); return; }
       modal.classList.remove('active');
       if (modal.id === 'addWarrantyModal') window.resetAddWarrantyWizard?.();
     });

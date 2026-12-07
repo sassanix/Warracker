@@ -6,15 +6,19 @@ without the application stack.
 """
 
 import csv
+from decimal import Decimal
 import io
 import json
-import zipfile
+import math
+import re
 from urllib.parse import urlparse
+from xml.sax.saxutils import escape as xml_escape
+import zipfile
 
 import qrcode
 from openpyxl import Workbook
-from openpyxl.styles import Font
-from PIL import Image as PilImage
+from openpyxl.styles import Alignment, Font
+from PIL import Image as PilImage, ImageOps
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import inch
@@ -27,6 +31,8 @@ CSV_HEADERS = [
     'Status', 'PurchasePrice', 'SerialNumber', 'ProductURL', 'Tags',
     'Vendor', 'Notes', 'Currency', 'ModelNumber', 'WarrantyType',
 ]
+
+_XLSX_ILLEGAL_CHARS_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
 
 
 def warranty_deep_link(base_url, warranty_id):
@@ -54,10 +60,29 @@ def build_qr_png(url):
     return buffer.getvalue()
 
 
-def warranty_detail_rows(warranty):
+def _format_export_price(value):
+    if value is None or value == '':
+        return ''
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            return ''
+        normalized = format(value.normalize(), 'f')
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        if not math.isfinite(value):
+            return ''
+        normalized = format(Decimal(str(value)).normalize(), 'f')
+    else:
+        return str(value)
+    if '.' in normalized:
+        normalized = normalized.rstrip('0').rstrip('.')
+    return '0' if normalized in ('', '-0') else normalized
+
+
+def warranty_detail_rows(warranty, status=None):
     """Return the ordered (label, value) rows used by PDF and Excel."""
-    tags = ', '.join(t.get('name') for t in warranty.get('tags', []) if t.get('name'))
-    serials = ', '.join(warranty.get('serial_numbers', []) or [])
+    tags = ', '.join(t.get('name') for t in (warranty.get('tags') or []) if t.get('name'))
+    serials = ', '.join(str(sn) for sn in (warranty.get('serial_numbers') or []) if sn)
+    resolved_status = status if status is not None else (warranty.get('status') or '')
     return [
         ('Product', warranty.get('product_name') or ''),
         ('Vendor', warranty.get('vendor') or ''),
@@ -71,8 +96,8 @@ def warranty_detail_rows(warranty):
             f"{warranty.get('warranty_duration_days') or 0} days"
         )),
         ('Warranty type', warranty.get('warranty_type') or ''),
-        ('Status', warranty.get('status') or ''),
-        ('Purchase price', '' if warranty.get('purchase_price') in (None, '') else str(warranty.get('purchase_price'))),
+        ('Status', resolved_status),
+        ('Purchase price', _format_export_price(warranty.get('purchase_price'))),
         ('Currency', warranty.get('currency') or ''),
         ('Serial numbers', serials),
         ('Tags', tags),
@@ -90,12 +115,26 @@ def _neutralize_csv_formula(value):
     return text
 
 
+def _safe_xlsx_cell(value):
+    """Sanitize a spreadsheet cell against openpyxl illegal XML chars and formula injection."""
+    if value is None or value == '':
+        return ''
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value if math.isfinite(value) else ''
+    cleaned = _XLSX_ILLEGAL_CHARS_RE.sub('', str(value))
+    return _neutralize_csv_formula(cleaned)
+
+
+def _pdf_markup(value):
+    """Escape text for ReportLab Paragraph XML and preserve line breaks."""
+    cleaned = _XLSX_ILLEGAL_CHARS_RE.sub('', str(value or ''))
+    return xml_escape(cleaned).replace('\r\n', '\n').replace('\r', '\n').replace('\n', '<br/>')
+
+
 def build_single_csv(warranty, status=''):
     output = io.StringIO()
     writer = csv.writer(output, quoting=csv.QUOTE_ALL, lineterminator='\n')
     writer.writerow(CSV_HEADERS)
-    price = warranty.get('purchase_price')
-    price_text = '' if price in (None, '') else str(price)
     row = [
         warranty.get('product_name') or '',
         str(warranty.get('purchase_date') or '')[:10],
@@ -105,10 +144,10 @@ def build_single_csv(warranty, status=''):
         warranty.get('warranty_duration_days') or 0,
         str(warranty.get('expiration_date') or '')[:10],
         status,
-        price_text,
-        json.dumps([sn for sn in warranty.get('serial_numbers', []) if sn], separators=(',', ':')),
+        _format_export_price(warranty.get('purchase_price')),
+        json.dumps([sn for sn in (warranty.get('serial_numbers') or []) if sn], separators=(',', ':')),
         warranty.get('product_url') or '',
-        json.dumps([t.get('name') for t in warranty.get('tags', []) if t.get('name')], separators=(',', ':')),
+        json.dumps([t.get('name') for t in (warranty.get('tags') or []) if t.get('name')], separators=(',', ':')),
         warranty.get('vendor') or '',
         warranty.get('notes') or '',
         warranty.get('currency') or '',
@@ -121,14 +160,18 @@ def build_single_csv(warranty, status=''):
 
 def build_single_xlsx(warranty, claims, documents, status=''):
     workbook = Workbook()
+    wrap_top = Alignment(vertical='top', wrap_text=True)
+
     details = workbook.active
     details.title = 'Warranty'
     details.append(['Field', 'Value'])
     details['A1'].font = Font(bold=True)
     details['B1'].font = Font(bold=True)
-    for label, value in warranty_detail_rows(warranty):
-        details.append([label, value])
-    details.append(['Status', status])
+    for label, value in warranty_detail_rows(warranty, status=status):
+        details.append([label, _safe_xlsx_cell(value)])
+    for row in details.iter_rows(min_row=2, max_col=2):
+        for cell in row:
+            cell.alignment = wrap_top
     details.column_dimensions['A'].width = 22
     details.column_dimensions['B'].width = 90
 
@@ -139,13 +182,18 @@ def build_single_xlsx(warranty, claims, documents, status=''):
             cell.font = Font(bold=True)
     for claim in claims or []:
         claims_sheet.append([
-            str(claim.get('claim_date') or '')[:10],
-            claim.get('status') or '',
-            claim.get('claim_number') or '',
-            claim.get('description') or '',
-            claim.get('resolution') or '',
-            str(claim.get('resolution_date') or '')[:10],
+            _safe_xlsx_cell(str(claim.get('claim_date') or '')[:10]),
+            _safe_xlsx_cell(claim.get('status') or ''),
+            _safe_xlsx_cell(claim.get('claim_number') or ''),
+            _safe_xlsx_cell(claim.get('description') or ''),
+            _safe_xlsx_cell(claim.get('resolution') or ''),
+            _safe_xlsx_cell(str(claim.get('resolution_date') or '')[:10]),
         ])
+    for row in claims_sheet.iter_rows(min_row=2, max_col=6):
+        for cell in row:
+            cell.alignment = wrap_top
+    for col, width in (('A', 14), ('B', 14), ('C', 22), ('D', 45), ('E', 45), ('F', 16)):
+        claims_sheet.column_dimensions[col].width = width
 
     docs_sheet = workbook.create_sheet('Documents')
     docs_sheet.append(['Type', 'File', 'Paperless document ID', 'URL'])
@@ -154,11 +202,17 @@ def build_single_xlsx(warranty, claims, documents, status=''):
             cell.font = Font(bold=True)
     for doc in documents or []:
         docs_sheet.append([
-            doc.get('document_type') or '',
-            doc.get('original_filename') or doc.get('name') or '',
-            doc.get('paperless_document_id') or '',
-            doc.get('url') or '',
+            _safe_xlsx_cell(doc.get('document_type') or ''),
+            _safe_xlsx_cell(doc.get('original_filename') or doc.get('name') or ''),
+            _safe_xlsx_cell(doc.get('paperless_document_id') if doc.get('paperless_document_id') is not None else ''),
+            _safe_xlsx_cell(doc.get('url') or ''),
         ])
+    for row in docs_sheet.iter_rows(min_row=2, max_col=4):
+        for cell in row:
+            cell.alignment = wrap_top
+    for col, width in (('A', 14), ('B', 40), ('C', 22), ('D', 50)):
+        docs_sheet.column_dimensions[col].width = width
+
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
@@ -166,66 +220,93 @@ def build_single_xlsx(warranty, claims, documents, status=''):
 
 def build_single_pdf(warranty, claims, documents, qr_png, status='', photo_path=None):
     buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=LETTER, title=f"Warranty: {warranty.get('product_name') or ''}")
+    product_name = str(warranty.get('product_name') or '')
+    doc = SimpleDocTemplate(buffer, pagesize=LETTER, title=f"Warranty: {_XLSX_ILLEGAL_CHARS_RE.sub('', product_name)}")
     styles = getSampleStyleSheet()
-    story = [Paragraph(f"Warranty: {warranty.get('product_name') or ''}", styles['Title']), Spacer(1, 0.15 * inch)]
+    label_style = styles['Normal'].clone('TableLabel')
+    label_style.fontName = 'Helvetica-Bold'
+    body_style = styles['Normal']
+
+    story = [Paragraph(f"Warranty: {_pdf_markup(product_name)}", styles['Title']), Spacer(1, 0.15 * inch)]
     if qr_png:
         story.append(PdfImage(io.BytesIO(qr_png), width=1.25 * inch, height=1.25 * inch))
         story.append(Spacer(1, 0.1 * inch))
     if photo_path:
         try:
-            with PilImage.open(photo_path) as image:
+            with PilImage.open(photo_path) as raw_image:
+                image = ImageOps.exif_transpose(raw_image)
                 image.thumbnail((1200, 1200))
                 photo_buffer = io.BytesIO()
                 image.convert('RGB').save(photo_buffer, format='JPEG', quality=80)
                 photo_buffer.seek(0)
                 width, height = image.size
-            display_width = 3.0 * inch
-            display_height = display_width * height / max(width, 1)
-            story.append(PdfImage(photo_buffer, width=display_width, height=min(display_height, 3.0 * inch)))
+            max_box = 3.0 * inch
+            scale = min(max_box / max(width, 1), max_box / max(height, 1))
+            story.append(PdfImage(photo_buffer, width=width * scale, height=height * scale))
             story.append(Spacer(1, 0.15 * inch))
         except Exception:
             pass
-    rows = [[label, value] for label, value in warranty_detail_rows(warranty)]
-    rows.append(['Status', status])
-    table = Table(rows, colWidths=[1.6 * inch, 5.4 * inch])
+
+    rows = [
+        [Paragraph(_pdf_markup(label), label_style), Paragraph(_pdf_markup(value), body_style)]
+        for label, value in warranty_detail_rows(warranty, status=status)
+    ]
+    table = Table(rows, colWidths=[1.6 * inch, 5.4 * inch], repeatRows=0)
     table.setStyle(TableStyle([
-        ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
         ('GRID', (0, 0), (-1, -1), 0.25, '#cccccc'),
         ('BACKGROUND', (0, 0), (0, -1), '#f2f2f2'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 6),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+        ('TOPPADDING', (0, 0), (-1, -1), 4),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
     ]))
     story.append(table)
+
     if claims:
         story.append(Spacer(1, 0.2 * inch))
         story.append(Paragraph('Claims', styles['Heading2']))
         for claim in claims:
-            story.append(Paragraph(
-                f"{str(claim.get('claim_date') or '')[:10]} - {claim.get('status') or ''}"
-                f"{' - ' + str(claim.get('claim_number') or '') if claim.get('claim_number') else ''}",
-                styles['Normal'],
-            ))
+            parts = [str(claim.get('claim_date') or '')[:10], str(claim.get('status') or '')]
+            if claim.get('claim_number'):
+                parts.append(str(claim.get('claim_number')))
+            header = ' - '.join(p for p in parts if p)
+            details_lines = [f"<b>{_pdf_markup(header)}</b>"]
+            if claim.get('description'):
+                details_lines.append(f"Description: {_pdf_markup(claim.get('description'))}")
+            if claim.get('resolution'):
+                res_date = str(claim.get('resolution_date') or '')[:10]
+                suffix = f" ({_pdf_markup(res_date)})" if res_date else ''
+                details_lines.append(f"Resolution{suffix}: {_pdf_markup(claim.get('resolution'))}")
+            story.append(Paragraph('<br/>'.join(details_lines), body_style))
+            story.append(Spacer(1, 0.08 * inch))
+
     if documents:
-        story.append(Spacer(1, 0.2 * inch))
+        story.append(Spacer(1, 0.15 * inch))
         story.append(Paragraph('Documents', styles['Heading2']))
         for document in documents:
-            story.append(Paragraph(
-                f"{document.get('document_type') or ''}: "
-                f"{document.get('original_filename') or document.get('name') or ''}",
-                styles['Normal'],
-            ))
+            doc_type = _pdf_markup(document.get('document_type') or '')
+            label_parts = []
+            name = document.get('original_filename') or document.get('name')
+            if name:
+                label_parts.append(_pdf_markup(name))
+            if document.get('paperless_document_id'):
+                label_parts.append(_pdf_markup(f"Paperless #{document['paperless_document_id']}"))
+            if document.get('url'):
+                label_parts.append(_pdf_markup(document['url']))
+            story.append(Paragraph(f"<b>{doc_type}:</b> {' | '.join(label_parts)}", body_style))
+
     doc.build(story)
     return buffer.getvalue()
 
 
-def build_single_zip(*, csv_text, manifest, local_files, qr_png=None, pdf_bytes=None, xlsx_bytes=None):
-    """Build a one-warranty ZIP.
+def write_single_zip(fileobj, *, csv_text, manifest, local_files, qr_png=None, pdf_bytes=None, xlsx_bytes=None):
+    """Write a one-warranty ZIP archive to fileobj.
 
     local_files is a list of (zip_member, disk_path). Missing local
     files are skipped by the caller and recorded in the manifest.
     """
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(fileobj, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr('warranties.csv', csv_text)
         if pdf_bytes:
             archive.writestr('warranty.pdf', pdf_bytes)
@@ -242,4 +323,18 @@ def build_single_zip(*, csv_text, manifest, local_files, qr_png=None, pdf_bytes=
             'This ZIP contains one warranty, its local documents and product photo, '
             'and a QR code that links back to the warranty in Warracker.\n',
         )
+
+
+def build_single_zip(*, csv_text, manifest, local_files, qr_png=None, pdf_bytes=None, xlsx_bytes=None):
+    """Build a one-warranty ZIP in memory and return its bytes."""
+    buffer = io.BytesIO()
+    write_single_zip(
+        buffer,
+        csv_text=csv_text,
+        manifest=manifest,
+        local_files=local_files,
+        qr_png=qr_png,
+        pdf_bytes=pdf_bytes,
+        xlsx_bytes=xlsx_bytes,
+    )
     return buffer.getvalue()

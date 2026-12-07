@@ -620,9 +620,9 @@ input:checked + .toggle-slider:before { transform: translateX(26px); }
 .overflow-item i { width: 16px; text-align: center; color: var(--dark-gray); }
 .overflow-item:hover { background-color: rgba(128, 128, 128, 0.12); }
 .overflow-item.delete-btn, .overflow-item.delete-btn i { color: var(--danger-color); }
-.overflow-submenu { display: flex; flex-direction: column; padding-left: 14px; }
+.overflow-submenu { display: flex; flex-direction: column; padding-inline-start: 14px; }
 .overflow-submenu[hidden] { display: none; }
-.export-toggle-btn .export-chevron { margin-left: auto; transition: transform 0.15s ease; }
+.export-toggle-btn .export-chevron { margin-inline-start: auto; transition: transform 0.15s ease; }
 .export-toggle-btn[aria-expanded="true"] .export-chevron { transform: rotate(180deg); }
 
 /* Card Body, Status Badges & Document Links */
