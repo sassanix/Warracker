@@ -16,3 +16,5 @@ gevent==26.9.0
 psycogreen==1.0.2
 supervisor==4.3.0
 apprise==2.3.0
+Pillow==13.0.0
+pytesseract==0.3.13

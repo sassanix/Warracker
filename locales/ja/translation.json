@@ -545,7 +545,9 @@
     "add_note": "メモを追加",
     "ok": "OK",
     "export_warranties": "保証をエクスポート",
-    "import_warranties_csv": "CSVから保証をインポート"
+    "import_warranties_csv": "CSVから保証をインポート",
+    "scan_invoice": "請求書をスキャン",
+    "use_scanned_values": "これらの値を使用"
   },
   "filters": {
     "all_status": "すべてのステータス",
@@ -813,7 +815,15 @@
     "login_required_access_files": "ファイルにアクセスするにはログインが必要です",
     "error_opening_file": "ファイルを開く際にエラーが発生しました。もう一度お試しいただくか、ログイン状態を確認してください。",
     "login_required_download_files": "ファイルをダウンロードするにはログインが必要です",
-    "error_downloading_file": "ファイルのダウンロード中にエラーが発生しました。もう一度お試しいただくか、ログイン状態を確認してください。"
+    "error_downloading_file": "ファイルのダウンロード中にエラーが発生しました。もう一度お試しいただくか、ログイン状態を確認してください。",
+    "ocr_scanning": "請求書をスキャン中...",
+    "ocr_no_fields_found": "読み取れる項目が見つかりませんでした。ファイルは請求書として添付されました。",
+    "ocr_unavailable": "このサーバーでは請求書のスキャンは利用できません",
+    "ocr_review_title": "スキャンした請求書を確認",
+    "ocr_pick_item": "保証対象の商品を選択",
+    "ocr_raw_text": "スキャンした生テキスト",
+    "ocr_failed": "請求書のスキャンに失敗しました。ファイルは請求書として添付されました。",
+    "ocr_date_ambiguous": "購入日は2通りに読めます。確認してください。"
   },
   "languages": {
     "en": "English",

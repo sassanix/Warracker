@@ -555,7 +555,9 @@
     "add_note": "הוסף הערה",
     "ok": "אישור",
     "export_warranties": "ייצוא אחריות",
-    "import_warranties_csv": "ייבוא אחריות מ-CSV"
+    "import_warranties_csv": "ייבוא אחריות מ-CSV",
+    "scan_invoice": "סריקת חשבונית",
+    "use_scanned_values": "שימוש בערכים אלה"
   },
   "filters": {
     "all_status": "כל המצבים",
@@ -823,7 +825,15 @@
     "login_required_access_files": "יש להתחבר כדי לגשת לקבצים",
     "error_opening_file": "שגיאה בפתיחת הקובץ. נא לנסות שוב או לבדוק אם הנך מחובר.",
     "login_required_download_files": "יש להתחבר כדי להוריד קבצים",
-    "error_downloading_file": "שגיאה בהורדת הקובץ. נא לנסות שוב או לבדוק אם הנך מחובר."
+    "error_downloading_file": "שגיאה בהורדת הקובץ. נא לנסות שוב או לבדוק אם הנך מחובר.",
+    "ocr_scanning": "סורק חשבונית...",
+    "ocr_no_fields_found": "לא נמצאו שדות קריאים. הקובץ צורף כחשבונית.",
+    "ocr_unavailable": "סריקת חשבוניות אינה זמינה בשרת זה",
+    "ocr_review_title": "בדיקת החשבונית הסרוקה",
+    "ocr_pick_item": "בחרו את הפריט המכוסה באחריות",
+    "ocr_raw_text": "טקסט גולמי שנסרק",
+    "ocr_failed": "סריקת החשבונית נכשלה. הקובץ צורף כחשבונית.",
+    "ocr_date_ambiguous": "ניתן לקרוא את תאריך הרכישה בשתי דרכים; אנא בדקו אותו."
   },
   "languages": {
     "en": "אנגלית",

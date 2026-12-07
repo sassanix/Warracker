@@ -551,7 +551,9 @@
     "add_note": "Dodaj notatkę",
     "ok": "OK",
     "export_warranties": "Eksportuj gwarancje",
-    "import_warranties_csv": "Importuj gwarancje z CSV"
+    "import_warranties_csv": "Importuj gwarancje z CSV",
+    "scan_invoice": "Skanuj fakturę",
+    "use_scanned_values": "Użyj tych wartości"
   },
   "filters": {
     "all_status": "Wszystkie statusy",
@@ -819,7 +821,15 @@
     "login_required_access_files": "Musisz być zalogowany, aby uzyskać dostęp do plików",
     "error_opening_file": "Błąd podczas otwierania pliku. Spróbuj ponownie lub sprawdź, czy jesteś zalogowany.",
     "login_required_download_files": "Musisz być zalogowany, aby pobierać pliki",
-    "error_downloading_file": "Błąd podczas pobierania pliku. Spróbuj ponownie lub sprawdź, czy jesteś zalogowany."
+    "error_downloading_file": "Błąd podczas pobierania pliku. Spróbuj ponownie lub sprawdź, czy jesteś zalogowany.",
+    "ocr_scanning": "Skanowanie faktury...",
+    "ocr_no_fields_found": "Nie znaleziono czytelnych pól. Plik został załączony jako faktura.",
+    "ocr_unavailable": "Skanowanie faktur jest niedostępne na tym serwerze",
+    "ocr_review_title": "Sprawdź zeskanowaną fakturę",
+    "ocr_pick_item": "Wybierz artykuł objęty gwarancją",
+    "ocr_raw_text": "Surowy zeskanowany tekst",
+    "ocr_failed": "Skanowanie faktury nie powiodło się. Plik został załączony jako faktura.",
+    "ocr_date_ambiguous": "Datę zakupu można odczytać na dwa sposoby; sprawdź ją."
   },
   "languages": {
     "en": "English",

@@ -545,7 +545,9 @@
     "add_note": "Ajouter une note",
     "ok": "OK",
     "export_warranties": "Exporter les garanties",
-    "import_warranties_csv": "Importer des garanties depuis un CSV"
+    "import_warranties_csv": "Importer des garanties depuis un CSV",
+    "scan_invoice": "Scanner la facture",
+    "use_scanned_values": "Utiliser ces valeurs"
   },
   "filters": {
     "all_status": "Tous les Statuts",
@@ -813,7 +815,15 @@
     "login_required_access_files": "Vous devez être connecté pour accéder aux fichiers",
     "error_opening_file": "Erreur lors de l'ouverture du fichier. Veuillez réessayer ou vérifier que vous êtes connecté.",
     "login_required_download_files": "Vous devez être connecté pour télécharger des fichiers",
-    "error_downloading_file": "Erreur lors du téléchargement du fichier. Veuillez réessayer ou vérifier que vous êtes connecté."
+    "error_downloading_file": "Erreur lors du téléchargement du fichier. Veuillez réessayer ou vérifier que vous êtes connecté.",
+    "ocr_scanning": "Numérisation de la facture...",
+    "ocr_no_fields_found": "Aucun champ lisible trouvé. Le fichier a été joint comme facture.",
+    "ocr_unavailable": "La numérisation des factures n’est pas disponible sur ce serveur",
+    "ocr_review_title": "Vérifier la facture numérisée",
+    "ocr_pick_item": "Choisissez l’article couvert par la garantie",
+    "ocr_raw_text": "Texte brut numérisé",
+    "ocr_failed": "Échec de la numérisation de la facture. Le fichier a été joint comme facture.",
+    "ocr_date_ambiguous": "La date d’achat peut se lire de deux façons ; veuillez la vérifier."
   },
   "languages": {
     "en": "English",

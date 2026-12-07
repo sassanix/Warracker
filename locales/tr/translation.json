@@ -243,7 +243,15 @@
     "login_required_access_files": "Dosyalara erişmek için giriş yapmalısınız",
     "error_opening_file": "Dosya açılırken hata oluştu. Lütfen tekrar deneyin veya giriş yapıp yapmadığınızı kontrol edin.",
     "login_required_download_files": "Dosya indirmek için giriş yapmalısınız",
-    "error_downloading_file": "Dosya indirilirken hata oluştu. Lütfen tekrar deneyin veya giriş yapıp yapmadığınızı kontrol edin."
+    "error_downloading_file": "Dosya indirilirken hata oluştu. Lütfen tekrar deneyin veya giriş yapıp yapmadığınızı kontrol edin.",
+    "ocr_scanning": "Fatura taranıyor...",
+    "ocr_no_fields_found": "Okunabilir alan bulunamadı. Dosya fatura olarak eklendi.",
+    "ocr_unavailable": "Fatura tarama bu sunucuda kullanılamıyor",
+    "ocr_review_title": "Taranan faturayı incele",
+    "ocr_pick_item": "Garantili ürünü seçin",
+    "ocr_raw_text": "Ham taranmış metin",
+    "ocr_failed": "Fatura tarama başarısız oldu. Dosya fatura olarak eklendi.",
+    "ocr_date_ambiguous": "Satın alma tarihi iki şekilde okunabilir; lütfen kontrol edin."
   },
   "settings": {
     "title": "Ayarlar",
@@ -803,7 +811,9 @@
     "add_note": "Not Ekle",
     "ok": "Tamam",
     "export_warranties": "Garantileri dışa aktar",
-    "import_warranties_csv": "CSV'den garanti içe aktar"
+    "import_warranties_csv": "CSV'den garanti içe aktar",
+    "scan_invoice": "Faturayı tara",
+    "use_scanned_values": "Bu değerleri kullan"
   },
   "filters": {
     "all_status": "Tüm Durumlar",

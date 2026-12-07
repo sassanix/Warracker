@@ -552,7 +552,9 @@
     "add_note": "Přidat poznámku",
     "ok": "OK",
     "export_warranties": "Exportovat záruky",
-    "import_warranties_csv": "Importovat záruky z CSV"
+    "import_warranties_csv": "Importovat záruky z CSV",
+    "scan_invoice": "Naskenovat fakturu",
+    "use_scanned_values": "Použít tyto hodnoty"
   },
   "filters": {
     "all_status": "Všechny stavy",
@@ -820,7 +822,15 @@
     "login_required_access_files": "Pro přístup k souborům musíte být přihlášeni",
     "error_opening_file": "Chyba při otevírání souboru. Zkuste to prosím znovu nebo ověřte přihlášení.",
     "login_required_download_files": "Pro stažení souborů musíte být přihlášeni",
-    "error_downloading_file": "Chyba při stahování souboru. Zkuste to prosím znovu nebo ověřte přihlášení."
+    "error_downloading_file": "Chyba při stahování souboru. Zkuste to prosím znovu nebo ověřte přihlášení.",
+    "ocr_scanning": "Skenování faktury...",
+    "ocr_no_fields_found": "Nebyla nalezena žádná čitelná pole. Soubor byl připojen jako faktura.",
+    "ocr_unavailable": "Skenování faktur není na tomto serveru k dispozici",
+    "ocr_review_title": "Zkontrolovat naskenovanou fakturu",
+    "ocr_pick_item": "Vyberte položku, na kterou se vztahuje záruka",
+    "ocr_raw_text": "Nezpracovaný naskenovaný text",
+    "ocr_failed": "Skenování faktury se nezdařilo. Soubor byl připojen jako faktura.",
+    "ocr_date_ambiguous": "Datum nákupu lze přečíst dvěma způsoby; zkontrolujte ho."
   },
   "languages": {
     "en": "Angličtina",

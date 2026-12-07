@@ -643,7 +643,9 @@
     "add_note": "Aggiungi nota",
     "ok": "OK",
     "export_warranties": "Esporta garanzie",
-    "import_warranties_csv": "Importa garanzie da CSV"
+    "import_warranties_csv": "Importa garanzie da CSV",
+    "scan_invoice": "Scansiona fattura",
+    "use_scanned_values": "Usa questi valori"
   },
   "filters": {
     "all_status": "Tutti gli Stati",
@@ -911,7 +913,15 @@
     "login_required_access_files": "Devi effettuare l'accesso per accedere ai file",
     "error_opening_file": "Errore nell'apertura del file. Riprova o verifica di aver effettuato l'accesso.",
     "login_required_download_files": "Devi effettuare l'accesso per scaricare i file",
-    "error_downloading_file": "Errore nel download del file. Riprova o verifica di aver effettuato l'accesso."
+    "error_downloading_file": "Errore nel download del file. Riprova o verifica di aver effettuato l'accesso.",
+    "ocr_scanning": "Scansione della fattura...",
+    "ocr_no_fields_found": "Nessun campo leggibile trovato. Il file è stato allegato come fattura.",
+    "ocr_unavailable": "La scansione delle fatture non è disponibile su questo server",
+    "ocr_review_title": "Rivedi la fattura scansionata",
+    "ocr_pick_item": "Scegli l’articolo coperto dalla garanzia",
+    "ocr_raw_text": "Testo scansionato grezzo",
+    "ocr_failed": "Scansione della fattura non riuscita. Il file è stato allegato come fattura.",
+    "ocr_date_ambiguous": "La data di acquisto può essere letta in due modi; controllala."
   },
   "claims": {
     "claims": "Reclami",

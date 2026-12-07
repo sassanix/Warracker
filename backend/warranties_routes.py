@@ -10,6 +10,8 @@ import re
 import json
 import csv
 import io
+import shutil
+import subprocess
 import tempfile
 import zipfile
 import zlib
@@ -98,6 +100,7 @@ try:
     from .paperless_handler import get_paperless_handler
     from .paperless_access import user_can_link_paperless_document, record_paperless_document_owner
     from .utils import allowed_file
+    from .invoice_ocr import parse_invoice_text
 except ImportError:
     # Fallback for development environment
     from db_handler import get_db_connection, release_db_connection, get_site_settings
@@ -105,6 +108,7 @@ except ImportError:
     from paperless_handler import get_paperless_handler
     from paperless_access import user_can_link_paperless_document, record_paperless_document_owner
     from utils import allowed_file
+    from invoice_ocr import parse_invoice_text
 
 import logging
 logger = logging.getLogger(__name__)
@@ -1099,6 +1103,76 @@ def export_backup_zip():
     finally:
         if conn:
             release_db_connection(conn)
+
+
+def _ocr_image_to_text(image_path):
+    """Run Tesseract on a prepared image file with a fixed argument list."""
+    import pytesseract
+    from PIL import Image
+
+    with Image.open(image_path) as image:
+        if image.mode not in ('L', 'RGB'):
+            image = image.convert('RGB')
+        gray = image.convert('L')
+        width, height = gray.size
+        if max(width, height) < 1200:
+            scale = 1200 / max(width, height)
+            gray = gray.resize((round(width * scale), round(height * scale)))
+        return pytesseract.image_to_string(gray, lang='eng', config='--psm 6', timeout=60)
+
+
+@warranties_bp.route('/warranties/ocr/invoice', methods=['POST'])
+@token_required
+def ocr_invoice():
+    """OCR an invoice image or PDF (first page) and suggest warranty fields.
+
+    The scanned file is returned to the caller as the invoice document;
+    this endpoint never creates a warranty. If Tesseract is not
+    installed, the endpoint reports unavailable and the UI falls back
+    to plain invoice upload.
+    """
+    if shutil.which('tesseract') is None:
+        return jsonify({'error': 'ocr_unavailable'}), 503
+    upload = request.files.get('invoice')
+    if upload is None or not upload.filename:
+        return jsonify({'error': 'No invoice file provided'}), 400
+    if not allowed_file(upload.filename):
+        return jsonify({'error': 'Invalid file type'}), 400
+    max_bytes = current_app.config.get('MAX_CONTENT_LENGTH') or 32 * 1024 * 1024
+    data = upload.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        return jsonify({'error': 'File is too large'}), 413
+    if not data:
+        return jsonify({'error': 'Empty file'}), 400
+    filename = secure_filename(upload.filename)
+    is_pdf = filename.lower().endswith('.pdf')
+    try:
+        with tempfile.TemporaryDirectory(prefix='warracker-ocr-') as tmpdir:
+            source_path = os.path.join(tmpdir, filename)
+            with open(source_path, 'wb') as handle:
+                handle.write(data)
+            if is_pdf:
+                if shutil.which('pdftoppm') is None:
+                    return jsonify({'error': 'ocr_unavailable'}), 503
+                rendered = subprocess.run(
+                    ['pdftoppm', '-png', '-r', '300', '-f', '1', '-singlefile', source_path, os.path.join(tmpdir, 'page')],
+                    capture_output=True, timeout=60, check=False,
+                )
+                if rendered.returncode != 0:
+                    return jsonify({'error': 'Failed to read PDF'}), 400
+                image_path = os.path.join(tmpdir, 'page.png')
+            else:
+                image_path = source_path
+            try:
+                text = _ocr_image_to_text(image_path)
+            except Exception as exc:
+                current_app.logger.error(f'Invoice OCR failed: {exc}')
+                return jsonify({'error': 'ocr_failed'}), 500
+        result = parse_invoice_text(text)
+        return jsonify(result), 200
+    except Exception as exc:
+        current_app.logger.error(f'Invoice OCR error: {exc}')
+        return jsonify({'error': 'ocr_failed'}), 500
 
 
 def _parse_csv_list_field(raw):

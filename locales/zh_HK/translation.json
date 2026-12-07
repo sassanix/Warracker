@@ -545,7 +545,9 @@
     "add_note": "新增備註",
     "ok": "確定",
     "export_warranties": "匯出保養記錄",
-    "import_warranties_csv": "從 CSV 匯入保養記錄"
+    "import_warranties_csv": "從 CSV 匯入保養記錄",
+    "scan_invoice": "掃描發票",
+    "use_scanned_values": "使用這些值"
   },
   "filters": {
     "all_status": "所有狀態",
@@ -813,7 +815,15 @@
     "login_required_access_files": "您必須登入才可存取檔案",
     "error_opening_file": "開啟檔案時發生錯誤，請再試或檢查是否已登入。",
     "login_required_download_files": "您必須登入才可下載檔案",
-    "error_downloading_file": "下載檔案時發生錯誤，請再試或檢查是否已登入。"
+    "error_downloading_file": "下載檔案時發生錯誤，請再試或檢查是否已登入。",
+    "ocr_scanning": "正在掃描發票...",
+    "ocr_no_fields_found": "找不到可讀欄位。檔案已作為發票附加。",
+    "ocr_unavailable": "此伺服器上無法使用發票掃描",
+    "ocr_review_title": "檢查掃描的發票",
+    "ocr_pick_item": "選擇保修商品",
+    "ocr_raw_text": "掃描的原始文字",
+    "ocr_failed": "發票掃描失敗。檔案已作為發票附加。",
+    "ocr_date_ambiguous": "購買日期有兩種讀法，請檢查。"
   },
   "languages": {
     "en": "English",
