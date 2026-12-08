@@ -552,7 +552,15 @@
     "export_zip": "Export ZIP",
     "show_qr_code": "Show QR code",
     "scan_invoice": "Scan invoice",
-    "use_scanned_values": "Use these values"
+    "use_scanned_values": "Use these values",
+    "keep_existing": "Keep existing",
+    "overwrite_existing": "Overwrite existing",
+    "choose_fields": "Choose fields",
+    "keep_both": "Keep both",
+    "skip_duplicate": "Skip duplicate",
+    "confirm_import": "Confirm import",
+    "show_all_fields": "Show all fields",
+    "show_differences_only": "Show differences only"
   },
   "filters": {
     "all_status": "All Status",
@@ -831,7 +839,22 @@
     "ocr_pick_item": "Pick the item being warrantied",
     "ocr_raw_text": "Raw scanned text",
     "ocr_failed": "Invoice scan failed. The file was attached as the invoice.",
-    "ocr_date_ambiguous": "The purchase date could be read two ways; please check it."
+    "ocr_date_ambiguous": "The purchase date could be read two ways; please check it.",
+    "import_merge_title": "Resolve duplicate warranties",
+    "import_merge_summary": "{{newCount}} new, {{conflicts}} duplicate(s), {{errors}} error(s)",
+    "import_merge_apply_all": "Apply to all duplicates:",
+    "import_merge_existing_col": "Existing (current)",
+    "import_merge_incoming_col": "Incoming (import)",
+    "import_merge_field_col": "Field",
+    "import_merge_matches_existing": "Matches existing warranty",
+    "import_merge_identical": "Identical to existing",
+    "import_merge_intra_file": "Duplicate of row {{row}} in file",
+    "import_merge_errors_heading": "{{count}} row(s) have validation errors and will be skipped",
+    "import_merge_footer_summary": "Will add {{add}}, update {{update}}, skip {{skip}}",
+    "import_merge_result": "{{imported}} imported, {{updated}} updated, {{skipped}} skipped, {{failure}} failed.",
+    "import_merge_field_coverage": "Warranty coverage",
+    "import_merge_field_status": "Archive / void status",
+    "import_merge_field_attachments": "Documents & claims"
   },
   "languages": {
     "en": "English",

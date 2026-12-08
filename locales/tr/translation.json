@@ -254,7 +254,22 @@
     "ocr_pick_item": "Garantili ürünü seçin",
     "ocr_raw_text": "Ham taranmış metin",
     "ocr_failed": "Fatura tarama başarısız oldu. Dosya fatura olarak eklendi.",
-    "ocr_date_ambiguous": "Satın alma tarihi iki şekilde okunabilir; lütfen kontrol edin."
+    "ocr_date_ambiguous": "Satın alma tarihi iki şekilde okunabilir; lütfen kontrol edin.",
+    "import_merge_title": "Yinelenen garantileri çözümle",
+    "import_merge_summary": "{{newCount}} yeni, {{conflicts}} yinelenen, {{errors}} hata",
+    "import_merge_apply_all": "Tüm yinelenenlere uygula:",
+    "import_merge_existing_col": "Mevcut (güncel)",
+    "import_merge_incoming_col": "Gelen (içe aktarma)",
+    "import_merge_field_col": "Alan",
+    "import_merge_matches_existing": "Mevcut garantiyle eşleşiyor",
+    "import_merge_identical": "Mevcut kayıtla aynı",
+    "import_merge_intra_file": "Dosyadaki {{row}}. satırın kopyası",
+    "import_merge_errors_heading": "{{count}} satırda doğrulama hatası var ve atlanacak",
+    "import_merge_footer_summary": "{{add}} eklenecek, {{update}} güncellenecek, {{skip}} atlanacak",
+    "import_merge_result": "{{imported}} içe aktarıldı, {{updated}} güncellendi, {{skipped}} atlandı, {{failure}} başarısız.",
+    "import_merge_field_coverage": "Garanti kapsamı",
+    "import_merge_field_status": "Arşiv / iptal durumu",
+    "import_merge_field_attachments": "Belgeler ve talepler"
   },
   "settings": {
     "title": "Ayarlar",
@@ -821,7 +836,15 @@
     "export_zip": "ZIP olarak dışa aktar",
     "show_qr_code": "QR kodunu göster",
     "scan_invoice": "Faturayı tara",
-    "use_scanned_values": "Bu değerleri kullan"
+    "use_scanned_values": "Bu değerleri kullan",
+    "keep_existing": "Mevcut olanı koru",
+    "overwrite_existing": "Mevcut olanın üzerine yaz",
+    "choose_fields": "Alanları seç",
+    "keep_both": "İkisini de koru",
+    "skip_duplicate": "Yineleneni atla",
+    "confirm_import": "İçe aktarmayı onayla",
+    "show_all_fields": "Tüm alanları göster",
+    "show_differences_only": "Yalnızca farkları göster"
   },
   "filters": {
     "all_status": "Tüm Durumlar",

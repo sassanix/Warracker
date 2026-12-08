@@ -650,7 +650,15 @@
     "export_zip": "Esporta ZIP",
     "show_qr_code": "Mostra codice QR",
     "scan_invoice": "Scansiona fattura",
-    "use_scanned_values": "Usa questi valori"
+    "use_scanned_values": "Usa questi valori",
+    "keep_existing": "Mantieni esistente",
+    "overwrite_existing": "Sovrascrivi esistente",
+    "choose_fields": "Scegli campi",
+    "keep_both": "Mantieni entrambi",
+    "skip_duplicate": "Salta duplicato",
+    "confirm_import": "Conferma importazione",
+    "show_all_fields": "Mostra tutti i campi",
+    "show_differences_only": "Mostra solo differenze"
   },
   "filters": {
     "all_status": "Tutti gli Stati",
@@ -929,7 +937,22 @@
     "ocr_pick_item": "Scegli l’articolo coperto dalla garanzia",
     "ocr_raw_text": "Testo scansionato grezzo",
     "ocr_failed": "Scansione della fattura non riuscita. Il file è stato allegato come fattura.",
-    "ocr_date_ambiguous": "La data di acquisto può essere letta in due modi; controllala."
+    "ocr_date_ambiguous": "La data di acquisto può essere letta in due modi; controllala.",
+    "import_merge_title": "Risolvi garanzie duplicate",
+    "import_merge_summary": "{{newCount}} nuove, {{conflicts}} duplicato/i, {{errors}} errore/i",
+    "import_merge_apply_all": "Applica a tutti i duplicati:",
+    "import_merge_existing_col": "Esistente (attuale)",
+    "import_merge_incoming_col": "In ingresso (import)",
+    "import_merge_field_col": "Campo",
+    "import_merge_matches_existing": "Corrisponde a una garanzia esistente",
+    "import_merge_identical": "Identica all'esistente",
+    "import_merge_intra_file": "Duplicato della riga {{row}} nel file",
+    "import_merge_errors_heading": "{{count}} riga/he presentano errori di convalida e verranno saltate",
+    "import_merge_footer_summary": "Aggiunti: {{add}}, aggiornati: {{update}}, saltati: {{skip}}",
+    "import_merge_result": "{{imported}} importate, {{updated}} aggiornate, {{skipped}} saltate, {{failure}} non riuscite.",
+    "import_merge_field_coverage": "Copertura garanzia",
+    "import_merge_field_status": "Stato archiviazione / annullamento",
+    "import_merge_field_attachments": "Documenti e reclami"
   },
   "claims": {
     "claims": "Reclami",

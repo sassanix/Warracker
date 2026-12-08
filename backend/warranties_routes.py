@@ -110,6 +110,14 @@ try:
         write_single_zip,
         warranty_deep_link,
     )
+    from .import_merge import (
+        build_merged_fields,
+        compute_differing_fields,
+        match_existing_warranty,
+        normalize_warranty_snapshot,
+        parse_default_duplicate_action,
+        parse_resolutions_payload,
+    )
 except ImportError:
     # Fallback for development environment
     from db_handler import get_db_connection, release_db_connection, get_site_settings, check_global_view_access
@@ -126,6 +134,14 @@ except ImportError:
         build_single_xlsx,
         write_single_zip,
         warranty_deep_link,
+    )
+    from import_merge import (
+        build_merged_fields,
+        compute_differing_fields,
+        match_existing_warranty,
+        normalize_warranty_snapshot,
+        parse_default_duplicate_action,
+        parse_resolutions_payload,
     )
 
 import logging
@@ -1653,6 +1669,568 @@ def _parse_backup_datetime(value):
         return None
 
 
+def _fetch_user_warranties_for_merge(cur, user_id, *, include_backup_extras=False):
+    """Pre-fetch all existing warranties for user_id as merge snapshots (3-4 bulk queries)."""
+    cur.execute('''
+        SELECT
+            id, product_name, purchase_date, expiration_date, is_lifetime,
+            warranty_duration_years, warranty_duration_months, warranty_duration_days,
+            purchase_price, currency, vendor, warranty_type, model_number, product_url, notes,
+            archived_at, voided_at,
+            invoice_path, manual_path, other_document_path, product_photo_path,
+            invoice_url, manual_url, other_document_url,
+            paperless_invoice_id, paperless_manual_id, paperless_photo_id, paperless_other_id
+        FROM warranties
+        WHERE user_id = %s
+        ORDER BY (archived_at IS NOT NULL) ASC, id ASC
+    ''', (user_id,))
+    rows = cur.fetchall()
+    if not rows:
+        return {}, {}, {}
+
+    serials_by_wid = {}
+    cur.execute('''
+        SELECT sn.warranty_id, sn.serial_number
+        FROM serial_numbers sn
+        JOIN warranties w ON w.id = sn.warranty_id
+        WHERE w.user_id = %s
+        ORDER BY sn.id ASC
+    ''', (user_id,))
+    for wid, sn in cur.fetchall():
+        if sn and str(sn).strip():
+            serials_by_wid.setdefault(wid, []).append(str(sn).strip())
+
+    tags_by_wid = {}
+    cur.execute('''
+        SELECT wt.warranty_id, t.name
+        FROM warranty_tags wt
+        JOIN tags t ON t.id = wt.tag_id
+        JOIN warranties w ON w.id = wt.warranty_id
+        WHERE w.user_id = %s
+        ORDER BY t.name ASC
+    ''', (user_id,))
+    for wid, tag_name in cur.fetchall():
+        if tag_name and str(tag_name).strip():
+            tags_by_wid.setdefault(wid, []).append(str(tag_name).strip())
+
+    claims_count_by_wid = {}
+    if include_backup_extras:
+        cur.execute('''
+            SELECT wc.warranty_id, COUNT(*)
+            FROM warranty_claims wc
+            JOIN warranties w ON w.id = wc.warranty_id
+            WHERE w.user_id = %s
+            GROUP BY wc.warranty_id
+        ''', (user_id,))
+        for wid, cnt in cur.fetchall():
+            claims_count_by_wid[wid] = int(cnt or 0)
+
+    by_id = {}
+    by_exact = {}
+    by_lower = {}
+    for row in rows:
+        wid = row[0]
+        raw_data = {
+            'id': wid,
+            'product_name': row[1],
+            'purchase_date': row[2],
+            'expiration_date': row[3],
+            'is_lifetime': row[4],
+            'warranty_duration_years': row[5],
+            'warranty_duration_months': row[6],
+            'warranty_duration_days': row[7],
+            'purchase_price': row[8],
+            'currency': row[9],
+            'vendor': row[10],
+            'warranty_type': row[11],
+            'model_number': row[12],
+            'product_url': row[13],
+            'notes': row[14],
+            'serial_numbers': serials_by_wid.get(wid, []),
+            'tags': tags_by_wid.get(wid, []),
+        }
+        if include_backup_extras:
+            local_docs = sum(1 for col in row[17:21] if col)
+            doc_urls = sum(1 for col in row[21:24] if col)
+            paperless_links = sum(1 for col in row[24:28] if col)
+            raw_data['archived_at'] = row[15]
+            raw_data['voided_at'] = row[16]
+            raw_data['attachments'] = {
+                'documents': local_docs,
+                'claims': claims_count_by_wid.get(wid, 0),
+                'document_urls': doc_urls,
+                'paperless_links': paperless_links,
+            }
+        snap = normalize_warranty_snapshot(raw_data, include_backup_extras=include_backup_extras)
+        by_id[wid] = snap
+        exact_key = (snap['product_name'], snap['purchase_date'])
+        lower_key = (snap['product_name'].lower(), snap['purchase_date'])
+        by_exact.setdefault(exact_key, snap)
+        by_lower.setdefault(lower_key, snap)
+
+    return by_id, by_exact, by_lower
+
+
+def _apply_warranty_merge_update(
+    cur,
+    user_id,
+    target_id,
+    existing_snapshot,
+    incoming_snapshot,
+    action,
+    selected_fields,
+    resolve_tag_id_fn,
+    *,
+    include_backup_extras=False,
+    reason='Updated via CSV import merge',
+):
+    """Apply an overwrite or field-level merge update onto an existing user-owned warranty."""
+    merged = build_merged_fields(
+        existing_snapshot,
+        incoming_snapshot,
+        action,
+        selected_fields,
+        include_backup_extras=include_backup_extras,
+    )
+    cur.execute('''
+        UPDATE warranties
+        SET product_name = %s,
+            expiration_date = %s,
+            is_lifetime = %s,
+            warranty_duration_years = %s,
+            warranty_duration_months = %s,
+            warranty_duration_days = %s,
+            purchase_price = %s,
+            currency = %s,
+            vendor = %s,
+            warranty_type = %s,
+            model_number = %s,
+            product_url = %s,
+            notes = %s
+        WHERE id = %s AND user_id = %s
+        RETURNING id
+    ''', (
+        merged['product_name'],
+        merged['expiration_date'],
+        merged['is_lifetime'],
+        merged['warranty_duration_years'],
+        merged['warranty_duration_months'],
+        merged['warranty_duration_days'],
+        merged['purchase_price'],
+        merged['currency'],
+        merged['vendor'],
+        merged['warranty_type'],
+        merged['model_number'],
+        merged['product_url'],
+        merged['notes'],
+        target_id,
+        user_id,
+    ))
+    updated_row = cur.fetchone()
+    if not updated_row:
+        return None
+
+    if merged['expiry_changed']:
+        old_cov = existing_snapshot['warranty_coverage']
+        old_life = bool(old_cov.get('is_lifetime'))
+        old_exp_str = old_cov.get('expiration_date') or ''
+        old_exp = date.fromisoformat(old_exp_str) if (old_exp_str and not old_life) else None
+        cur.execute('''
+            INSERT INTO warranty_expiry_history (
+                warranty_id,
+                previous_expiration_date,
+                new_expiration_date,
+                previous_is_lifetime,
+                new_is_lifetime,
+                reason,
+                changed_by_user_id
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ''', (
+            target_id,
+            old_exp,
+            merged['expiration_date'],
+            old_life,
+            merged['is_lifetime'],
+            reason,
+            user_id,
+        ))
+
+    if merged['replace_serial_numbers']:
+        cur.execute('DELETE FROM serial_numbers WHERE warranty_id = %s', (target_id,))
+        if merged['serial_numbers']:
+            execute_values(
+                cur,
+                'INSERT INTO serial_numbers (warranty_id, serial_number) VALUES %s',
+                [(target_id, sn) for sn in merged['serial_numbers']],
+            )
+
+    if merged['replace_tags']:
+        cur.execute('DELETE FROM warranty_tags WHERE warranty_id = %s', (target_id,))
+        tag_ids = []
+        seen_tids = set()
+        for name in merged['tags']:
+            tid = resolve_tag_id_fn(name)
+            if tid is not None and tid not in seen_tids:
+                seen_tids.add(tid)
+                tag_ids.append(tid)
+        if tag_ids:
+            execute_values(
+                cur,
+                'INSERT INTO warranty_tags (warranty_id, tag_id) VALUES %s ON CONFLICT (warranty_id, tag_id) DO NOTHING',
+                [(target_id, tid) for tid in tag_ids],
+            )
+
+    return merged
+
+
+@warranties_bp.route('/warranties/import/preview', methods=['POST'])
+@token_required
+def preview_import():
+    """Analyze a CSV or Backup ZIP upload for duplicate conflicts without modifying data."""
+    conn = None
+    try:
+        upload = request.files.get('backup_file') or request.files.get('csv_file') or request.files.get('file')
+        if upload is None or not upload.filename:
+            return jsonify({'error': 'No file provided'}), 400
+        filename_lower = upload.filename.lower()
+        is_zip = filename_lower.endswith('.zip')
+        if not is_zip and not filename_lower.endswith('.csv'):
+            return jsonify({'error': 'Invalid file type. Please upload a .csv or .zip file'}), 400
+
+        warranty_by_row = {}
+        documents_by_warranty = {}
+        claims_by_warranty = {}
+        external_by_warranty = {}
+
+        if is_zip:
+            try:
+                archive = zipfile.ZipFile(upload.stream)
+            except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, OSError):
+                return jsonify({'error': 'Backup file is not a valid ZIP file'}), 400
+
+            max_total_bytes = int(current_app.config.get('BACKUP_MAX_TOTAL_BYTES') or _BACKUP_MAX_TOTAL_BYTES)
+            remaining_bytes = [max_total_bytes]
+            with archive:
+                infos = [info for info in archive.infolist() if not info.is_dir()]
+                if len(infos) > _BACKUP_MAX_MEMBERS:
+                    return jsonify({'error': 'Backup ZIP contains too many files'}), 400
+                total_header_size = 0
+                members = {}
+                for info in infos:
+                    if not _backup_member_is_safe(info.filename):
+                        return jsonify({'error': 'Backup ZIP contains an unsafe file path'}), 400
+                    if info.filename in members:
+                        return jsonify({'error': 'Backup ZIP contains duplicate file paths'}), 400
+                    total_header_size += info.file_size
+                    if total_header_size > max_total_bytes:
+                        return jsonify({'error': 'Backup ZIP is too large'}), 400
+                    members[info.filename] = info
+
+                if 'warranties.csv' not in members or 'manifest.json' not in members:
+                    return jsonify({'error': 'Backup ZIP must contain warranties.csv and manifest.json'}), 400
+
+                try:
+                    manifest = json.loads(
+                        _read_backup_member(archive, members['manifest.json'], _BACKUP_MAX_MANIFEST_BYTES, total_budget=remaining_bytes).decode('utf-8')
+                    )
+                    csv_text = _read_backup_member(archive, members['warranties.csv'], _BACKUP_MAX_CSV_BYTES, total_budget=remaining_bytes).decode('utf-8-sig')
+                except _BackupZipTooLargeError:
+                    return jsonify({'error': 'Backup ZIP is too large'}), 400
+                except _BackupMemberTooLargeError:
+                    return jsonify({'error': 'Backup ZIP manifest or CSV is too large'}), 400
+                except _BackupZipCorruptError:
+                    return jsonify({'error': 'Backup ZIP is corrupted or encrypted'}), 400
+                except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                    return jsonify({'error': 'Backup ZIP manifest or CSV could not be read'}), 400
+
+                if not isinstance(manifest, dict) or manifest.get('format') != 'warracker-backup-zip':
+                    return jsonify({'error': 'Backup ZIP format is not supported'}), 400
+                for list_key in ('warranties', 'documents', 'claims', 'external_documents'):
+                    val = manifest.get(list_key)
+                    if val is not None and not isinstance(val, list):
+                        return jsonify({'error': 'Backup ZIP manifest is malformed'}), 400
+                manifest_warranties = manifest.get('warranties') or []
+                manifest_documents = manifest.get('documents') or []
+                manifest_claims = manifest.get('claims') or []
+                manifest_external = manifest.get('external_documents') or []
+                if len(manifest_documents) > _BACKUP_MAX_MANIFEST_DOCUMENTS or len(manifest_claims) > _BACKUP_MAX_MANIFEST_CLAIMS:
+                    return jsonify({'error': 'Backup ZIP manifest contains too many entries'}), 400
+
+                for item in manifest_warranties:
+                    if not isinstance(item, dict) or isinstance(item.get('csv_row_number'), bool):
+                        continue
+                    try:
+                        warranty_by_row[int(item['csv_row_number'])] = item
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                for item in manifest_documents:
+                    if isinstance(item, dict):
+                        wid_key = _hashable_manifest_id(item.get('warranty_id'))
+                        if wid_key is not None:
+                            documents_by_warranty.setdefault(wid_key, []).append(item)
+                for item in manifest_claims:
+                    if isinstance(item, dict):
+                        wid_key = _hashable_manifest_id(item.get('source_warranty_id'))
+                        if wid_key is not None:
+                            claims_by_warranty.setdefault(wid_key, []).append(item)
+                for item in manifest_external:
+                    if isinstance(item, dict):
+                        wid_key = _hashable_manifest_id(item.get('warranty_id'))
+                        if wid_key is not None:
+                            external_by_warranty.setdefault(wid_key, []).append(item)
+        else:
+            try:
+                csv_text = upload.stream.read().decode('utf-8-sig')
+            except UnicodeDecodeError:
+                return jsonify({'error': 'CSV file must be UTF-8 encoded'}), 400
+
+        csv_reader = csv.DictReader(io.StringIO(csv_text, newline=None))
+        canonical = {h.lower(): h for h in BACKUP_CSV_HEADERS}
+        csv_reader.fieldnames = [canonical.get((h or '').strip().lower(), (h or '').strip()) for h in (csv_reader.fieldnames or [])]
+        missing_required = [h for h in ('ProductName', 'PurchaseDate') if h not in (csv_reader.fieldnames or [])]
+        if missing_required:
+            return jsonify({'error': f"Missing required CSV columns: {', '.join(missing_required)}"}), 400
+
+        user_id = request.user['id']
+        conn = get_db_connection()
+        with conn.cursor() as cur:
+            cur.execute('SELECT currency_symbol FROM user_preferences WHERE user_id = %s', (user_id,))
+            currency_result = cur.fetchone()
+            user_currency_code = symbol_to_currency_map.get(currency_result[0], 'USD') if (currency_result and currency_result[0]) else 'USD'
+
+            cur.execute('SELECT id, LOWER(name) FROM tags WHERE user_id = %s', (user_id,))
+            existing_tags = {name_lower: tag_id for tag_id, name_lower in cur.fetchall()}
+
+            _, existing_by_exact, existing_by_lower = _fetch_user_warranties_for_merge(
+                cur, user_id, include_backup_extras=is_zip
+            )
+
+        max_rows = _BACKUP_MAX_ROWS if is_zip else 10000
+        row_number = 1
+        total_rows = 0
+        new_count = 0
+        existing_duplicate_count = 0
+        intra_file_duplicate_count = 0
+        failed_rows = []
+        conflicts = []
+        seen_in_file = {}
+        matched_existing_ids = set()
+
+        for row in csv_reader:
+            row_number += 1
+            total_rows += 1
+            if total_rows > max_rows:
+                return jsonify({'error': f'CSV import exceeds maximum of {max_rows} rows.'}), 400
+
+            errors = []
+            product_name = (row.get('ProductName') or '').strip()
+            purchase_date_str = (row.get('PurchaseDate') or '').strip()
+            is_lifetime = (row.get('IsLifetime') or 'false').strip().lower() == 'true'
+            vendor = (row.get('Vendor') or '').strip()
+            warranty_type = (row.get('WarrantyType') or '').strip()
+            model_number = (row.get('ModelNumber') or '').strip() or None
+            notes = (row.get('Notes') or '').strip() or None
+            product_url = (row.get('ProductURL') or '').strip()
+            expiration_date_str = (row.get('ExpirationDate') or '').strip()
+            currency_str = (row.get('Currency') or '').strip().upper()
+
+            if not product_name:
+                errors.append('ProductName is required.')
+            if len(product_name) > 255:
+                errors.append('ProductName must be 255 characters or less.')
+            if len(vendor) > 255:
+                errors.append('Vendor must be 255 characters or less.')
+            if len(warranty_type) > 255:
+                errors.append('WarrantyType must be 255 characters or less.')
+            if model_number and len(model_number) > 255:
+                errors.append('ModelNumber must be 255 characters or less.')
+            if not purchase_date_str:
+                errors.append('PurchaseDate is required.')
+            if product_url:
+                try:
+                    product_url = _validate_http_url(product_url, 'ProductURL')
+                except ValueError as url_err:
+                    errors.append(str(url_err))
+
+            purchase_date = None
+            if purchase_date_str:
+                try:
+                    purchase_date = parse_unambiguous_date(purchase_date_str)
+                except ValueError as date_err:
+                    errors.append(f'Invalid PurchaseDate format. {date_err}')
+
+            warranty_duration_years = warranty_duration_months = warranty_duration_days = 0
+            expiration_date = None
+            if not is_lifetime:
+                try:
+                    warranty_duration_years = int((row.get('WarrantyDurationYears') or '0').strip() or 0)
+                    warranty_duration_months = int((row.get('WarrantyDurationMonths') or '0').strip() or 0)
+                    warranty_duration_days = int((row.get('WarrantyDurationDays') or '0').strip() or 0)
+                    if min(warranty_duration_years, warranty_duration_months, warranty_duration_days) < 0:
+                        errors.append('Warranty duration components cannot be negative.')
+                    if warranty_duration_years > 999:
+                        errors.append('WarrantyDurationYears must be 999 or less.')
+                except ValueError:
+                    errors.append('WarrantyDurationYears, WarrantyDurationMonths, WarrantyDurationDays must be valid numbers.')
+                if not errors and purchase_date:
+                    if warranty_duration_years or warranty_duration_months or warranty_duration_days:
+                        try:
+                            expiration_date = _add_warranty_duration(
+                                purchase_date,
+                                warranty_duration_years,
+                                warranty_duration_months,
+                                warranty_duration_days,
+                            )
+                        except (ValueError, OverflowError):
+                            errors.append('Failed to calculate expiration date from duration components.')
+                    elif expiration_date_str:
+                        try:
+                            expiration_date = parse_unambiguous_date(expiration_date_str)
+                            if expiration_date < purchase_date:
+                                errors.append('ExpirationDate cannot be before PurchaseDate.')
+                        except ValueError as date_err:
+                            errors.append(f'Invalid ExpirationDate format. {date_err}')
+                    else:
+                        errors.append('Either duration (Years, Months, Days) or an ExpirationDate is required unless IsLifetime is TRUE.')
+
+            purchase_price = None
+            purchase_price_str = (row.get('PurchasePrice') or '').strip()
+            if purchase_price_str:
+                try:
+                    purchase_price = float(purchase_price_str)
+                    if not math.isfinite(purchase_price) or purchase_price < 0:
+                        errors.append('PurchasePrice cannot be negative.')
+                    elif purchase_price >= 1e8:
+                        errors.append('PurchasePrice exceeds maximum supported amount.')
+                except ValueError:
+                    errors.append('PurchasePrice must be a valid number.')
+
+            serial_numbers = _parse_csv_list_field(row.get('SerialNumber'))
+            if any(len(sn) > 255 for sn in serial_numbers):
+                errors.append('SerialNumber entries must be 255 characters or less.')
+            tag_names = _parse_csv_list_field(row.get('Tags'))
+            if any(name.lower() not in existing_tags and len(name) > 50 for name in tag_names):
+                errors.append('A tag name exceeds 50 characters.')
+
+            if errors:
+                failed_rows.append({'row': row_number, 'errors': errors})
+                continue
+
+            row_currency = currency_str if currency_str in _VALID_CURRENCIES else user_currency_code
+            raw_incoming = {
+                'id': None,
+                'product_name': product_name,
+                'purchase_date': purchase_date,
+                'expiration_date': expiration_date,
+                'is_lifetime': is_lifetime,
+                'warranty_duration_years': warranty_duration_years,
+                'warranty_duration_months': warranty_duration_months,
+                'warranty_duration_days': warranty_duration_days,
+                'purchase_price': purchase_price,
+                'currency': row_currency,
+                'vendor': vendor,
+                'warranty_type': warranty_type,
+                'model_number': model_number,
+                'serial_numbers': serial_numbers,
+                'tags': tag_names,
+                'product_url': product_url,
+                'notes': notes,
+            }
+            if is_zip:
+                manifest_warranty = warranty_by_row.get(row_number) or {}
+                source_wid = _hashable_manifest_id(manifest_warranty.get('source_warranty_id'))
+                row_docs = documents_by_warranty.get(source_wid, []) if source_wid is not None else []
+                row_claims = claims_by_warranty.get(source_wid, []) if source_wid is not None else []
+                row_external = external_by_warranty.get(source_wid, []) if source_wid is not None else []
+                doc_urls = sum(1 for k in ('invoice_url', 'manual_url', 'other_document_url') if manifest_warranty.get(k))
+                paperless_links = sum(
+                    1 for k in ('paperless_invoice_id', 'paperless_manual_id', 'paperless_photo_id', 'paperless_other_id')
+                    if _parse_positive_pg_int(manifest_warranty.get(k)) is not None
+                ) + sum(
+                    1 for entry in row_external
+                    if entry.get('document_type') == 'claim' and _parse_positive_pg_int(entry.get('paperless_document_id')) is not None
+                )
+                raw_incoming['is_archived'] = bool(manifest_warranty.get('is_archived') and _parse_backup_datetime(manifest_warranty.get('archived_at')))
+                raw_incoming['is_voided'] = bool(_parse_backup_datetime(manifest_warranty.get('voided_at')))
+                raw_incoming['attachments'] = {
+                    'documents': len(row_docs),
+                    'claims': len(row_claims),
+                    'document_urls': doc_urls,
+                    'paperless_links': paperless_links,
+                }
+
+            incoming_snap = normalize_warranty_snapshot(raw_incoming, include_backup_extras=is_zip)
+            lower_key = (incoming_snap['product_name'].lower(), incoming_snap['purchase_date'])
+
+            if lower_key in seen_in_file:
+                earlier_row, earlier_snap = seen_in_file[lower_key]
+                diff_fields = compute_differing_fields(earlier_snap, incoming_snap, include_backup_extras=is_zip)
+                intra_file_duplicate_count += 1
+                conflicts.append({
+                    'row': row_number,
+                    'conflict_type': 'intra_file',
+                    'earlier_row': earlier_row,
+                    'existing_warranty_id': None,
+                    'product_name': incoming_snap['product_name'],
+                    'purchase_date': incoming_snap['purchase_date'],
+                    'identical': len(diff_fields) == 0,
+                    'differing_fields': diff_fields,
+                    'existing': earlier_snap,
+                    'incoming': incoming_snap,
+                })
+            else:
+                seen_in_file[lower_key] = (row_number, incoming_snap)
+                existing_match = match_existing_warranty(
+                    incoming_snap['product_name'],
+                    purchase_date,
+                    existing_by_exact,
+                    existing_by_lower,
+                )
+                if existing_match is not None and existing_match['id'] not in matched_existing_ids:
+                    matched_existing_ids.add(existing_match['id'])
+                    diff_fields = compute_differing_fields(existing_match, incoming_snap, include_backup_extras=is_zip)
+                    existing_duplicate_count += 1
+                    conflicts.append({
+                        'row': row_number,
+                        'conflict_type': 'existing',
+                        'earlier_row': None,
+                        'existing_warranty_id': existing_match['id'],
+                        'product_name': incoming_snap['product_name'],
+                        'purchase_date': incoming_snap['purchase_date'],
+                        'identical': len(diff_fields) == 0,
+                        'differing_fields': diff_fields,
+                        'existing': existing_match,
+                        'incoming': incoming_snap,
+                    })
+                else:
+                    new_count += 1
+
+        return jsonify({
+            'file_type': 'zip' if is_zip else 'csv',
+            'total_rows': total_rows,
+            'new_count': new_count,
+            'conflict_count': len(conflicts),
+            'existing_duplicate_count': existing_duplicate_count,
+            'intra_file_duplicate_count': intra_file_duplicate_count,
+            'error_count': len(failed_rows),
+            'errors': failed_rows[:200],
+            'conflicts': conflicts,
+        }), 200
+    except csv.Error as e:
+        logger.error(f'CSV parsing error during import preview: {e}')
+        return jsonify({
+            'error': 'CSV file could not be parsed: a field exceeds the maximum allowed size.',
+            'code': 'csv_field_too_large',
+        }), 400
+    except Exception as e:
+        logger.error(f'Error previewing import: {e}')
+        return jsonify({'error': 'Failed to analyze import file'}), 500
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
 @warranties_bp.route('/warranties/import/backup', methods=['POST'])
 @token_required
 def import_backup_zip():
@@ -1665,6 +2243,12 @@ def import_backup_zip():
             return jsonify({'error': 'No backup file provided'}), 400
         if not upload.filename.lower().endswith('.zip'):
             return jsonify({'error': 'Backup file must be a ZIP file'}), 400
+
+        try:
+            resolutions = parse_resolutions_payload(request.form.get('resolutions'), allow_backup_fields=True)
+            default_duplicate_action = parse_default_duplicate_action(request.form.get('default_duplicate_action'))
+        except ValueError as res_err:
+            return jsonify({'error': str(res_err)}), 400
 
         try:
             archive = zipfile.ZipFile(upload.stream)
@@ -1768,6 +2352,8 @@ def import_backup_zip():
             conn = get_db_connection()
             conn.autocommit = False
             imported_count = 0
+            updated_count = 0
+            skipped_count = 0
             document_count = 0
             claim_count = 0
             skipped_documents = 0
@@ -1782,6 +2368,13 @@ def import_backup_zip():
                 cur.execute('SELECT product_name, purchase_date FROM warranties WHERE user_id = %s', (user_id,))
                 taken_name_date_pairs = set(cur.fetchall())
                 next_suffix = {}
+                seen_in_file_lower = set()
+                if resolutions or default_duplicate_action != 'keep_both':
+                    existing_by_id, existing_by_exact, existing_by_lower = _fetch_user_warranties_for_merge(
+                        cur, user_id, include_backup_extras=True
+                    )
+                else:
+                    existing_by_id = existing_by_exact = existing_by_lower = {}
 
                 def get_or_create_tag(name, row_new_tags):
                     name_lower = name.lower()
@@ -1909,17 +2502,25 @@ def import_backup_zip():
                             failed_rows.append({'row': row_number, 'errors': errors})
                             continue
 
-                        base_name = product_name
-                        final_product_name = product_name
-                        used_suffix_next = None
-                        if (final_product_name, purchase_date) in taken_name_date_pairs:
-                            suffix_index = next_suffix.get((base_name, purchase_date), 1)
-                            while (f'{base_name} ({suffix_index})', purchase_date) in taken_name_date_pairs:
-                                suffix_index += 1
-                            final_product_name = f'{base_name} ({suffix_index})'
-                            used_suffix_next = suffix_index + 1
-                        if len(final_product_name) > 255:
-                            failed_rows.append({'row': row_number, 'errors': ['ProductName must be 255 characters or less.']})
+                        lower_key = (product_name.lower(), purchase_date.isoformat())
+                        row_res = resolutions.get(row_number)
+                        if row_res is None:
+                            if lower_key in seen_in_file_lower:
+                                row_res = {'action': 'keep_existing' if default_duplicate_action == 'keep_existing' else 'keep_both'}
+                            elif default_duplicate_action != 'keep_both':
+                                existing_match = match_existing_warranty(
+                                    product_name, purchase_date, existing_by_exact, existing_by_lower
+                                )
+                                if existing_match is not None:
+                                    if default_duplicate_action == 'keep_existing':
+                                        row_res = {'action': 'keep_existing'}
+                                    elif default_duplicate_action == 'overwrite':
+                                        row_res = {'action': 'overwrite', 'target_id': existing_match['id']}
+
+                        action = (row_res or {}).get('action', 'keep_both')
+                        if action == 'keep_existing':
+                            seen_in_file_lower.add(lower_key)
+                            skipped_count += 1
                             continue
 
                         manifest_warranty = warranty_by_row.get(row_number) or {}
@@ -1940,6 +2541,249 @@ def import_backup_zip():
                         row_document_count = 0
                         row_claim_count = 0
                         row_skipped_documents = 0
+
+                        document_columns = {
+                            'invoice': 'invoice_path',
+                            'manual': 'manual_path',
+                            'other': 'other_document_path',
+                            'photo': 'product_photo_path',
+                        }
+                        row_claims = claims_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
+                        row_documents = documents_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
+                        row_external = external_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
+
+                        def attach_claims_and_docs(target_wid, *, dedupe_existing_claims=False):
+                            nonlocal row_claim_count, row_document_count, row_skipped_documents
+                            existing_claim_sigs = set()
+                            if dedupe_existing_claims and row_claims:
+                                cur.execute('''
+                                    SELECT claim_date, status, COALESCE(claim_number, ''), COALESCE(description, ''), COALESCE(resolution, '')
+                                    FROM warranty_claims
+                                    WHERE warranty_id = %s
+                                ''', (target_wid,))
+                                existing_claim_sigs = set(cur.fetchall())
+
+                            claim_id_map = {}
+                            for claim in row_claims:
+                                status = claim.get('status') or 'Submitted'
+                                if status not in _BACKUP_VALID_CLAIM_STATUSES:
+                                    row_skipped_documents += 1
+                                    continue
+                                try:
+                                    claim_date = parse_unambiguous_date(claim.get('claim_date')) if claim.get('claim_date') else date.today()
+                                    resolution_date = parse_unambiguous_date(claim.get('resolution_date')) if claim.get('resolution_date') else None
+                                except ValueError:
+                                    row_skipped_documents += 1
+                                    continue
+                                claim_number = _coerce_optional_text(claim.get('claim_number'), max_len=255)
+                                description = _coerce_optional_text(claim.get('description'))
+                                resolution = _coerce_optional_text(claim.get('resolution'))
+                                sig = (claim_date, status, claim_number or '', description or '', resolution or '')
+                                if dedupe_existing_claims and sig in existing_claim_sigs:
+                                    continue
+                                cur.execute('''
+                                    INSERT INTO warranty_claims (warranty_id, claim_date, status, claim_number, description, resolution, resolution_date)
+                                    VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
+                                ''', (
+                                    target_wid,
+                                    claim_date,
+                                    status,
+                                    claim_number,
+                                    description,
+                                    resolution,
+                                    resolution_date,
+                                ))
+                                inserted_claim_id = cur.fetchone()[0]
+                                source_claim_key = _hashable_manifest_id(claim.get('source_claim_id'))
+                                if source_claim_key is not None:
+                                    claim_id_map[source_claim_key] = inserted_claim_id
+                                existing_claim_sigs.add(sig)
+                                row_claim_count += 1
+
+                            attached_doc_types = set()
+                            for entry in row_documents:
+                                document_type = entry.get('document_type')
+                                if document_type in document_columns:
+                                    if document_type in attached_doc_types:
+                                        row_skipped_documents += 1
+                                        continue
+                                    stored_path = copy_document(entry, f'{document_type}_', row_saved_files)
+                                    if stored_path:
+                                        cur.execute(
+                                            f'UPDATE warranties SET {document_columns[document_type]} = %s WHERE id = %s AND user_id = %s',
+                                            (stored_path, target_wid, user_id),
+                                        )
+                                        attached_doc_types.add(document_type)
+                                        row_document_count += 1
+                                    else:
+                                        row_skipped_documents += 1
+                                elif document_type == 'claim':
+                                    claim_key = _hashable_manifest_id(entry.get('claim_id'))
+                                    new_claim_id = claim_id_map.get(claim_key) if claim_key is not None else None
+                                    if not new_claim_id:
+                                        row_skipped_documents += 1
+                                        continue
+                                    stored_path = copy_document(entry, 'claim_', row_saved_files)
+                                    if stored_path:
+                                        raw_orig = entry.get('original_filename')
+                                        zip_path_str = entry.get('zip_path') if isinstance(entry.get('zip_path'), str) else ''
+                                        display_name = (raw_orig.strip() if isinstance(raw_orig, str) and raw_orig.strip() else os.path.basename(zip_path_str) or 'document')[:255]
+                                        cur.execute('''
+                                            INSERT INTO claim_documents (claim_id, original_filename, file_path, paperless_document_id)
+                                            VALUES (%s, %s, %s, NULL)
+                                        ''', (new_claim_id, display_name, stored_path))
+                                        row_document_count += 1
+                                    else:
+                                        row_skipped_documents += 1
+
+                            for entry in row_external:
+                                if entry.get('document_type') != 'claim':
+                                    continue
+                                claim_key = _hashable_manifest_id(entry.get('claim_id'))
+                                new_claim_id = claim_id_map.get(claim_key) if claim_key is not None else None
+                                paperless_id = _parse_positive_pg_int(entry.get('paperless_document_id'))
+                                if new_claim_id and paperless_id is not None and user_can_link_paperless_document(cur, user_id, is_admin, paperless_id):
+                                    raw_orig = entry.get('original_filename')
+                                    display_name = (raw_orig.strip() if isinstance(raw_orig, str) and raw_orig.strip() else f'Paperless document {paperless_id}')[:255]
+                                    cur.execute('''
+                                        INSERT INTO claim_documents (claim_id, original_filename, file_path, paperless_document_id)
+                                        VALUES (%s, %s, NULL, %s)
+                                    ''', (new_claim_id, display_name, paperless_id))
+                                    record_paperless_document_owner(cur, paperless_id, user_id)
+                                    row_document_count += 1
+                                else:
+                                    row_skipped_documents += 1
+
+                        if action in ('overwrite', 'merge'):
+                            target_id = row_res['target_id']
+                            existing_snap = existing_by_id.get(target_id)
+                            if existing_snap is None:
+                                failed_rows.append({'row': row_number, 'errors': ['Target warranty not found for merge.']})
+                                continue
+                            if action == 'merge' and not row_res.get('fields'):
+                                seen_in_file_lower.add(lower_key)
+                                skipped_count += 1
+                                continue
+
+                            incoming_snap = normalize_warranty_snapshot({
+                                'id': None,
+                                'product_name': product_name,
+                                'purchase_date': purchase_date,
+                                'expiration_date': expiration_date,
+                                'is_lifetime': is_lifetime,
+                                'warranty_duration_years': warranty_duration_years,
+                                'warranty_duration_months': warranty_duration_months,
+                                'warranty_duration_days': warranty_duration_days,
+                                'purchase_price': purchase_price,
+                                'currency': row_currency,
+                                'vendor': vendor,
+                                'warranty_type': warranty_type,
+                                'model_number': model_number,
+                                'serial_numbers': serial_numbers,
+                                'tags': tag_names,
+                                'product_url': product_url,
+                                'notes': notes,
+                                'is_archived': bool(manifest_warranty.get('is_archived') and _parse_backup_datetime(manifest_warranty.get('archived_at'))),
+                                'is_voided': bool(_parse_backup_datetime(manifest_warranty.get('voided_at'))),
+                            }, include_backup_extras=True)
+
+                            cur.execute('SAVEPOINT backup_row')
+                            try:
+                                merged = _apply_warranty_merge_update(
+                                    cur,
+                                    user_id,
+                                    target_id,
+                                    existing_snap,
+                                    incoming_snap,
+                                    action,
+                                    row_res.get('fields'),
+                                    lambda name: get_or_create_tag(name, row_new_tags),
+                                    include_backup_extras=True,
+                                    reason='Updated via Backup ZIP import merge',
+                                )
+                                if merged is None:
+                                    cur.execute('ROLLBACK TO SAVEPOINT backup_row')
+                                    cur.execute('RELEASE SAVEPOINT backup_row')
+                                    failed_rows.append({'row': row_number, 'errors': ['Target warranty not found for merge.']})
+                                    continue
+
+                                if merged['apply_status_flags']:
+                                    cur.execute(
+                                        'UPDATE warranties SET archived_at = %s, voided_at = %s WHERE id = %s AND user_id = %s',
+                                        (
+                                            _parse_backup_datetime(manifest_warranty.get('archived_at')) if manifest_warranty.get('is_archived') else None,
+                                            _parse_backup_datetime(manifest_warranty.get('voided_at')),
+                                            target_id,
+                                            user_id,
+                                        ),
+                                    )
+
+                                if merged['apply_attachments']:
+                                    for url_col in ('invoice_url', 'manual_url', 'other_document_url'):
+                                        valid_url = validated_manifest_url(url_col)
+                                        if valid_url is not None:
+                                            cur.execute(f'UPDATE warranties SET {url_col} = %s WHERE id = %s AND user_id = %s', (valid_url, target_id, user_id))
+                                    for pl_col in ('paperless_invoice_id', 'paperless_manual_id', 'paperless_photo_id', 'paperless_other_id'):
+                                        raw_pl_id = manifest_warranty.get(pl_col)
+                                        pl_id = _parse_positive_pg_int(raw_pl_id)
+                                        if pl_id is not None and user_can_link_paperless_document(cur, user_id, is_admin, pl_id):
+                                            cur.execute(f'UPDATE warranties SET {pl_col} = %s WHERE id = %s AND user_id = %s', (pl_id, target_id, user_id))
+                                            record_paperless_document_owner(cur, pl_id, user_id)
+                                        elif raw_pl_id not in (None, ''):
+                                            row_skipped_documents += 1
+                                    attach_claims_and_docs(target_id, dedupe_existing_claims=True)
+
+                                cur.execute('RELEASE SAVEPOINT backup_row')
+                                existing_tags.update(row_new_tags)
+                                saved_files.extend(row_saved_files)
+                                taken_name_date_pairs.add((merged['product_name'], purchase_date))
+                                existing_by_id[target_id] = normalize_warranty_snapshot({
+                                    'id': target_id,
+                                    'product_name': merged['product_name'],
+                                    'purchase_date': existing_snap['purchase_date'],
+                                    'expiration_date': merged['expiration_date'],
+                                    'is_lifetime': merged['is_lifetime'],
+                                    'warranty_duration_years': merged['warranty_duration_years'],
+                                    'warranty_duration_months': merged['warranty_duration_months'],
+                                    'warranty_duration_days': merged['warranty_duration_days'],
+                                    'purchase_price': merged['purchase_price'],
+                                    'currency': merged['currency'],
+                                    'vendor': merged['vendor'],
+                                    'warranty_type': merged['warranty_type'],
+                                    'model_number': merged['model_number'],
+                                    'serial_numbers': merged['serial_numbers'],
+                                    'tags': merged['tags'],
+                                    'product_url': merged['product_url'],
+                                    'notes': merged['notes'],
+                                }, include_backup_extras=True)
+                                seen_in_file_lower.add(lower_key)
+                                document_count += row_document_count
+                                claim_count += row_claim_count
+                                skipped_documents += row_skipped_documents
+                                updated_count += 1
+                            except (_BackupZipTooLargeError, _BackupZipCorruptError):
+                                _cleanup_files(row_saved_files)
+                                raise
+                            except Exception as row_err:
+                                logger.error(f'Error merging backup row {row_number}: {row_err}')
+                                _cleanup_files(row_saved_files)
+                                cur.execute('ROLLBACK TO SAVEPOINT backup_row')
+                                cur.execute('RELEASE SAVEPOINT backup_row')
+                                failed_rows.append({'row': row_number, 'errors': ['Internal processing error while importing row']})
+                            continue
+
+                        base_name = product_name
+                        final_product_name = product_name
+                        used_suffix_next = None
+                        if (final_product_name, purchase_date) in taken_name_date_pairs:
+                            suffix_index = next_suffix.get((base_name, purchase_date), 1)
+                            while (f'{base_name} ({suffix_index})', purchase_date) in taken_name_date_pairs:
+                                suffix_index += 1
+                            final_product_name = f'{base_name} ({suffix_index})'
+                            used_suffix_next = suffix_index + 1
+                        if len(final_product_name) > 255:
+                            failed_rows.append({'row': row_number, 'errors': ['ProductName must be 255 characters or less.']})
+                            continue
 
                         paperless_values = {}
                         for key in ('paperless_invoice_id', 'paperless_manual_id', 'paperless_photo_id', 'paperless_other_id'):
@@ -1984,102 +2828,13 @@ def import_backup_zip():
                             if tag_ids:
                                 execute_values(cur, 'INSERT INTO warranty_tags (warranty_id, tag_id) VALUES %s ON CONFLICT (warranty_id, tag_id) DO NOTHING', [(new_warranty_id, tag_id) for tag_id in tag_ids])
 
-                            document_columns = {
-                                'invoice': 'invoice_path',
-                                'manual': 'manual_path',
-                                'other': 'other_document_path',
-                                'photo': 'product_photo_path',
-                            }
-                            claim_id_map = {}
-                            row_claims = claims_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
-                            row_documents = documents_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
-                            row_external = external_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
-
-                            for claim in row_claims:
-                                status = claim.get('status') or 'Submitted'
-                                if status not in _BACKUP_VALID_CLAIM_STATUSES:
-                                    row_skipped_documents += 1
-                                    continue
-                                try:
-                                    claim_date = parse_unambiguous_date(claim.get('claim_date')) if claim.get('claim_date') else date.today()
-                                    resolution_date = parse_unambiguous_date(claim.get('resolution_date')) if claim.get('resolution_date') else None
-                                except ValueError:
-                                    row_skipped_documents += 1
-                                    continue
-                                cur.execute('''
-                                    INSERT INTO warranty_claims (warranty_id, claim_date, status, claim_number, description, resolution, resolution_date)
-                                    VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
-                                ''', (
-                                    new_warranty_id,
-                                    claim_date,
-                                    status,
-                                    _coerce_optional_text(claim.get('claim_number'), max_len=255),
-                                    _coerce_optional_text(claim.get('description')),
-                                    _coerce_optional_text(claim.get('resolution')),
-                                    resolution_date,
-                                ))
-                                source_claim_key = _hashable_manifest_id(claim.get('source_claim_id'))
-                                if source_claim_key is not None:
-                                    claim_id_map[source_claim_key] = cur.fetchone()[0]
-                                else:
-                                    cur.fetchone()
-                                row_claim_count += 1
-
-                            attached_doc_types = set()
-                            for entry in row_documents:
-                                document_type = entry.get('document_type')
-                                if document_type in document_columns:
-                                    if document_type in attached_doc_types:
-                                        row_skipped_documents += 1
-                                        continue
-                                    stored_path = copy_document(entry, f'{document_type}_', row_saved_files)
-                                    if stored_path:
-                                        cur.execute(f'UPDATE warranties SET {document_columns[document_type]} = %s WHERE id = %s', (stored_path, new_warranty_id))
-                                        attached_doc_types.add(document_type)
-                                        row_document_count += 1
-                                    else:
-                                        row_skipped_documents += 1
-                                elif document_type == 'claim':
-                                    claim_key = _hashable_manifest_id(entry.get('claim_id'))
-                                    new_claim_id = claim_id_map.get(claim_key) if claim_key is not None else None
-                                    if not new_claim_id:
-                                        row_skipped_documents += 1
-                                        continue
-                                    stored_path = copy_document(entry, 'claim_', row_saved_files)
-                                    if stored_path:
-                                        raw_orig = entry.get('original_filename')
-                                        zip_path_str = entry.get('zip_path') if isinstance(entry.get('zip_path'), str) else ''
-                                        display_name = (raw_orig.strip() if isinstance(raw_orig, str) and raw_orig.strip() else os.path.basename(zip_path_str) or 'document')[:255]
-                                        cur.execute('''
-                                            INSERT INTO claim_documents (claim_id, original_filename, file_path, paperless_document_id)
-                                            VALUES (%s, %s, %s, NULL)
-                                        ''', (new_claim_id, display_name, stored_path))
-                                        row_document_count += 1
-                                    else:
-                                        row_skipped_documents += 1
-
-                            for entry in row_external:
-                                if entry.get('document_type') != 'claim':
-                                    continue
-                                claim_key = _hashable_manifest_id(entry.get('claim_id'))
-                                new_claim_id = claim_id_map.get(claim_key) if claim_key is not None else None
-                                paperless_id = _parse_positive_pg_int(entry.get('paperless_document_id'))
-                                if new_claim_id and paperless_id is not None and user_can_link_paperless_document(cur, user_id, is_admin, paperless_id):
-                                    raw_orig = entry.get('original_filename')
-                                    display_name = (raw_orig.strip() if isinstance(raw_orig, str) and raw_orig.strip() else f'Paperless document {paperless_id}')[:255]
-                                    cur.execute('''
-                                        INSERT INTO claim_documents (claim_id, original_filename, file_path, paperless_document_id)
-                                        VALUES (%s, %s, NULL, %s)
-                                    ''', (new_claim_id, display_name, paperless_id))
-                                    record_paperless_document_owner(cur, paperless_id, user_id)
-                                    row_document_count += 1
-                                else:
-                                    row_skipped_documents += 1
+                            attach_claims_and_docs(new_warranty_id, dedupe_existing_claims=False)
 
                             cur.execute('RELEASE SAVEPOINT backup_row')
                             existing_tags.update(row_new_tags)
                             saved_files.extend(row_saved_files)
                             taken_name_date_pairs.add((final_product_name, purchase_date))
+                            seen_in_file_lower.add(lower_key)
                             if used_suffix_next is not None:
                                 next_suffix[(base_name, purchase_date)] = used_suffix_next
                             document_count += row_document_count
@@ -2101,14 +2856,18 @@ def import_backup_zip():
                         logger.error(f'Error processing backup row {row_number}: {row_err}')
                         failed_rows.append({'row': row_number, 'errors': ['Internal processing error while importing row']})
 
-            if imported_count == 0 and failed_rows:
+            total_applied = imported_count + updated_count
+            if total_applied == 0 and skipped_count == 0 and failed_rows:
                 conn.rollback()
                 _cleanup_files(saved_files)
-                return jsonify({'error': 'Backup import failed. No warranties were imported.', 'success_count': 0, 'failure_count': len(failed_rows), 'errors': failed_rows}), 400
+                return jsonify({'error': 'Backup import failed. No warranties were imported.', 'success_count': 0, 'imported_count': 0, 'updated_count': 0, 'skipped_count': 0, 'failure_count': len(failed_rows), 'errors': failed_rows}), 400
             conn.commit()
             return jsonify({
                 'message': 'Backup imported.',
-                'success_count': imported_count,
+                'success_count': total_applied,
+                'imported_count': imported_count,
+                'updated_count': updated_count,
+                'skipped_count': skipped_count,
                 'failure_count': len(failed_rows),
                 'document_count': document_count,
                 'claim_count': claim_count,
@@ -3329,11 +4088,18 @@ def import_warranties():
     if not file.filename.lower().endswith('.csv'):
         return jsonify({"error": "Invalid file type. Please upload a .csv file"}), 400
 
+    try:
+        resolutions = parse_resolutions_payload(request.form.get('resolutions'), allow_backup_fields=False)
+        default_duplicate_action = parse_default_duplicate_action(request.form.get('default_duplicate_action'))
+    except ValueError as res_err:
+        return jsonify({"error": str(res_err)}), 400
+
     user_id = request.user['id']
     conn = None
     imported_count = 0
+    updated_count = 0
+    skipped_count = 0
     failed_rows = []
-    used_name_date_pairs = set()  # Track names used in this import for a given purchase_date
     row_number = 1 # Start from 1 for header
 
     # Required and optional CSV headers
@@ -3420,9 +4186,18 @@ def import_warranties():
             )
             taken_name_date_pairs = set(cur.fetchall())
 
+            if resolutions or default_duplicate_action != 'keep_both':
+                existing_by_id, existing_by_exact, existing_by_lower = _fetch_user_warranties_for_merge(
+                    cur, user_id, include_backup_extras=False
+                )
+            else:
+                existing_by_id = existing_by_exact = existing_by_lower = {}
+
             # CSV-03: next suffix to try per (base name, purchase date)
             next_suffix = {}
+            seen_in_file_lower = set()
             new_tags_to_create = {}  # name_lower -> original_name (for valid rows only)
+            merge_operations = []  # List of overwrite/merge ops to apply in savepoints
             valid_rows = []  # List of dicts ready for batched DB insertion
 
             MAX_CSV_IMPORT_ROWS = 10000
@@ -3576,6 +4351,79 @@ def import_warranties():
                         failed_rows.append({"row": row_number, "errors": errors})
                         continue
 
+                    # Resolve row currency once so merge and insert paths match preview
+                    row_currency = user_currency_code
+                    if currency_str:
+                        if currency_str in _VALID_CURRENCIES:
+                            row_currency = currency_str
+                        else:
+                            logger.warning(f"[Import] Row {row_number}: unknown currency '{currency_str}', using {user_currency_code}")
+
+                    lower_key = (product_name.lower(), purchase_date.isoformat())
+                    row_res = resolutions.get(row_number)
+                    if row_res is None and (resolutions or default_duplicate_action != 'keep_both'):
+                        if lower_key in seen_in_file_lower:
+                            row_res = {'action': 'keep_existing' if default_duplicate_action == 'keep_existing' else 'keep_both'}
+                        elif default_duplicate_action != 'keep_both':
+                            existing_match = match_existing_warranty(
+                                product_name, purchase_date, existing_by_exact, existing_by_lower
+                            )
+                            if existing_match is not None:
+                                if default_duplicate_action == 'keep_existing':
+                                    row_res = {'action': 'keep_existing'}
+                                elif default_duplicate_action == 'overwrite':
+                                    row_res = {'action': 'overwrite', 'target_id': existing_match['id']}
+
+                    action = (row_res or {}).get('action', 'keep_both')
+                    if action == 'keep_existing':
+                        seen_in_file_lower.add(lower_key)
+                        skipped_count += 1
+                        continue
+
+                    if action in ('overwrite', 'merge'):
+                        target_id = row_res['target_id']
+                        if target_id not in existing_by_id:
+                            failed_rows.append({"row": row_number, "errors": ["Target warranty not found for merge."]})
+                            continue
+                        if action == 'merge' and not row_res.get('fields'):
+                            seen_in_file_lower.add(lower_key)
+                            skipped_count += 1
+                            continue
+                        if action == 'overwrite' or 'tags' in row_res.get('fields', []):
+                            for name_lower, orig_name in row_tag_lowers:
+                                if name_lower not in existing_tags and name_lower not in new_tags_to_create:
+                                    new_tags_to_create[name_lower] = orig_name
+                        incoming_snap = normalize_warranty_snapshot({
+                            'id': None,
+                            'product_name': product_name,
+                            'purchase_date': purchase_date,
+                            'expiration_date': expiration_date,
+                            'is_lifetime': is_lifetime,
+                            'warranty_duration_years': warranty_duration_years,
+                            'warranty_duration_months': warranty_duration_months,
+                            'warranty_duration_days': warranty_duration_days,
+                            'purchase_price': purchase_price,
+                            'currency': row_currency,
+                            'vendor': vendor,
+                            'warranty_type': warranty_type,
+                            'model_number': model_number,
+                            'serial_numbers': serial_numbers,
+                            'tags': [orig_name for _, orig_name in row_tag_lowers],
+                            'product_url': product_url,
+                            'notes': notes,
+                        }, include_backup_extras=False)
+                        if action == 'overwrite' or 'product_name' in row_res.get('fields', []):
+                            taken_name_date_pairs.add((product_name, purchase_date))
+                        seen_in_file_lower.add(lower_key)
+                        merge_operations.append({
+                            'row_number': row_number,
+                            'target_id': target_id,
+                            'action': action,
+                            'fields': row_res.get('fields'),
+                            'incoming_snap': incoming_snap,
+                        })
+                        continue
+
                     # --- Check for Duplicates and auto-append suffix in O(1) memory ---
                     if (product_name, purchase_date) in taken_name_date_pairs:
                         base_name = product_name
@@ -3593,6 +4441,7 @@ def import_warranties():
                         continue
 
                     taken_name_date_pairs.add((product_name, purchase_date))
+                    seen_in_file_lower.add(lower_key)
 
                     # Queue any missing tags for bulk creation
                     tag_keys_for_row = []
@@ -3600,14 +4449,6 @@ def import_warranties():
                         tag_keys_for_row.append(name_lower)
                         if name_lower not in existing_tags and name_lower not in new_tags_to_create:
                             new_tags_to_create[name_lower] = orig_name
-
-                    # Resolve row currency
-                    row_currency = user_currency_code
-                    if currency_str:
-                        if currency_str in _VALID_CURRENCIES:
-                            row_currency = currency_str
-                        else:
-                            logger.warning(f"[Import] Row {row_number}: unknown currency '{currency_str}', using {user_currency_code}")
 
                     valid_rows.append({
                         "row_number": row_number,
@@ -3659,6 +4500,64 @@ def import_warranties():
                             existing_id_result = cur.fetchone()
                             if existing_id_result:
                                 existing_tags[name_lower] = existing_id_result[0]
+
+            # --- Apply overwrite / field-level merge updates inside per-row savepoints ---
+            for op in merge_operations:
+                cur.execute('SAVEPOINT csv_merge_row')
+                try:
+                    target_id = op['target_id']
+                    existing_snap = existing_by_id.get(target_id)
+                    if existing_snap is None:
+                        cur.execute('ROLLBACK TO SAVEPOINT csv_merge_row')
+                        cur.execute('RELEASE SAVEPOINT csv_merge_row')
+                        failed_rows.append({"row": op['row_number'], "errors": ["Target warranty not found for merge."]})
+                        continue
+                    merged = _apply_warranty_merge_update(
+                        cur,
+                        user_id,
+                        target_id,
+                        existing_snap,
+                        op['incoming_snap'],
+                        op['action'],
+                        op['fields'],
+                        lambda name: existing_tags.get(name.lower()),
+                        include_backup_extras=False,
+                        reason='Updated via CSV import merge',
+                    )
+                    if merged is None:
+                        cur.execute('ROLLBACK TO SAVEPOINT csv_merge_row')
+                        cur.execute('RELEASE SAVEPOINT csv_merge_row')
+                        failed_rows.append({"row": op['row_number'], "errors": ["Target warranty not found for merge."]})
+                        continue
+                    cur.execute('RELEASE SAVEPOINT csv_merge_row')
+                    existing_by_id[target_id] = normalize_warranty_snapshot({
+                        'id': target_id,
+                        'product_name': merged['product_name'],
+                        'purchase_date': existing_snap['purchase_date'],
+                        'expiration_date': merged['expiration_date'],
+                        'is_lifetime': merged['is_lifetime'],
+                        'warranty_duration_years': merged['warranty_duration_years'],
+                        'warranty_duration_months': merged['warranty_duration_months'],
+                        'warranty_duration_days': merged['warranty_duration_days'],
+                        'purchase_price': merged['purchase_price'],
+                        'currency': merged['currency'],
+                        'vendor': merged['vendor'],
+                        'warranty_type': merged['warranty_type'],
+                        'model_number': merged['model_number'],
+                        'serial_numbers': merged['serial_numbers'],
+                        'tags': merged['tags'],
+                        'product_url': merged['product_url'],
+                        'notes': merged['notes'],
+                    }, include_backup_extras=False)
+                    updated_count += 1
+                except Exception as merge_err:
+                    logger.error(f"Error merging CSV row {op['row_number']}: {merge_err}")
+                    failed_rows.append({"row": op['row_number'], "errors": ["Internal processing error while importing row"]})
+                    try:
+                        cur.execute('ROLLBACK TO SAVEPOINT csv_merge_row')
+                        cur.execute('RELEASE SAVEPOINT csv_merge_row')
+                    except Exception as savepoint_err:
+                        logger.error(f"Error rolling back CSV merge row {op['row_number']}: {savepoint_err}")
 
             # --- Bulk-insert valid warranties, serial numbers, and tag links in chunks ---
             INSERT_WARRANTY_BULK_SQL = """
@@ -3754,40 +4653,44 @@ def import_warranties():
                             except Exception as savepoint_err:
                                 logger.error(f"Error rolling back CSV row {item['row_number']} to savepoint: {savepoint_err}")
 
-            # --- Transaction Commit/Rollback --- 
-            if imported_count > 0 and failed_rows:
+            # --- Transaction Commit/Rollback ---
+            total_applied = imported_count + updated_count
+            if (total_applied > 0 or skipped_count > 0) and failed_rows:
                 # Partial success: commit successful rows and return 200 with error details for failed rows
                 conn.commit()
-                final_success_count = imported_count
-                final_failure_count = len(failed_rows)
                 return jsonify({
                     "message": "CSV processed with some errors.",
-                    "success_count": final_success_count,
-                    "failure_count": final_failure_count,
-                    "errors": failed_rows
+                    "success_count": total_applied,
+                    "imported_count": imported_count,
+                    "updated_count": updated_count,
+                    "skipped_count": skipped_count,
+                    "failure_count": len(failed_rows),
+                    "errors": failed_rows,
                 }), 200
-            elif imported_count == 0 and failed_rows:
+            elif total_applied == 0 and skipped_count == 0 and failed_rows:
                 # All rows failed: rollback and return 400
                 conn.rollback()
-                final_success_count = 0
-                final_failure_count = len(failed_rows)
                 return jsonify({
                     "error": "Import failed due to errors in all rows. No warranties were imported.",
                     "success_count": 0,
-                    "failure_count": final_failure_count,
-                    "errors": failed_rows
+                    "imported_count": 0,
+                    "updated_count": 0,
+                    "skipped_count": 0,
+                    "failure_count": len(failed_rows),
+                    "errors": failed_rows,
                 }), 400
             else:
                 # All rows succeeded
                 conn.commit()
-                final_success_count = imported_count
-                final_failure_count = len(failed_rows)
 
         return jsonify({
             "message": "CSV processed.",
-            "success_count": final_success_count,
-            "failure_count": final_failure_count,
-            "errors": failed_rows
+            "success_count": total_applied,
+            "imported_count": imported_count,
+            "updated_count": updated_count,
+            "skipped_count": skipped_count,
+            "failure_count": len(failed_rows),
+            "errors": failed_rows,
         }), 200
 
     except csv.Error as e:

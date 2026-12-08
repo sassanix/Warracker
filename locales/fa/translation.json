@@ -552,7 +552,15 @@
     "export_zip": "خروجی ZIP",
     "show_qr_code": "نمایش کد QR",
     "scan_invoice": "اسکن فاکتور",
-    "use_scanned_values": "استفاده از این مقادیر"
+    "use_scanned_values": "استفاده از این مقادیر",
+    "keep_existing": "نگه‌داشتن مورد فعلی",
+    "overwrite_existing": "بازنویسی مورد فعلی",
+    "choose_fields": "انتخاب فیلدها",
+    "keep_both": "نگه‌داشتن هر دو",
+    "skip_duplicate": "رد کردن تکراری",
+    "confirm_import": "تأیید درون‌ریزی",
+    "show_all_fields": "نمایش همه فیلدها",
+    "show_differences_only": "نمایش فقط تفاوت‌ها"
   },
   "filters": {
     "all_status": "همه وضعیت‌ها",
@@ -831,7 +839,22 @@
     "ocr_pick_item": "مورد تحت گارانتی را انتخاب کنید",
     "ocr_raw_text": "متن خام اسکن‌شده",
     "ocr_failed": "اسکن فاکتور ناموفق بود. فایل به‌عنوان فاکتور پیوست شد.",
-    "ocr_date_ambiguous": "تاریخ خرید را می‌توان به دو صورت خواند؛ لطفاً آن را بررسی کنید."
+    "ocr_date_ambiguous": "تاریخ خرید را می‌توان به دو صورت خواند؛ لطفاً آن را بررسی کنید.",
+    "import_merge_title": "رفع تداخل گارانتی‌های تکراری",
+    "import_merge_summary": "{{newCount}} جدید، {{conflicts}} تکراری، {{errors}} خطا",
+    "import_merge_apply_all": "اعمال روی همه موارد تکراری:",
+    "import_merge_existing_col": "داده‌های فعلی",
+    "import_merge_incoming_col": "داده‌های ورودی",
+    "import_merge_field_col": "فیلد",
+    "import_merge_matches_existing": "مطابق با گارانتی موجود",
+    "import_merge_identical": "کاملاً یکسان با مورد فعلی",
+    "import_merge_intra_file": "تکراریِ ردیف {{row}} در فایل",
+    "import_merge_errors_heading": "{{count}} ردیف دارای خطای اعتبارسنجی است و نادیده گرفته می‌شود",
+    "import_merge_footer_summary": "افزودن {{add}}، به‌روزرسانی {{update}}، رد کردن {{skip}}",
+    "import_merge_result": "{{imported}} وارد شد، {{updated}} به‌روزرسانی شد، {{skipped}} رد شد، {{failure}} ناموفق.",
+    "import_merge_field_coverage": "پوشش گارانتی",
+    "import_merge_field_status": "وضعیت بایگانی / ابطال",
+    "import_merge_field_attachments": "اسناد و درخواست‌ها"
   },
   "languages": {
     "en": "انگلیسی",

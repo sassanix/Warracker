@@ -9,7 +9,7 @@ import { showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showT
 import { loadTags as loadTagsModule, openTagManagementModal } from '../components/tagManager.js';
 import { renderWarrantiesList } from '../components/warrantyRenderer.js';
 import { processWarrantyData } from '../lib/warrantyProcessing.js';
-import { exportBackupZip, exportSingleWarranty, exportWarranties, handleImport as importCsv, showWarrantyQr, closeQrModal } from '../components/importExport.js';
+import { exportBackupZip, exportSingleWarranty, exportWarranties, handleImport as importCsv, showWarrantyQr, closeQrModal, closeImportMergeModal } from '../components/importExport.js';
 import { deleteWarranty as deleteWarrantyAction, toggleArchiveStatus as toggleArchive, toggleVoidStatus as toggleVoid, confirmArchive as confirmArchiveAction } from '../components/warrantyActions.js';
 import { openEditModal } from '../components/editModal.js';
 
@@ -463,13 +463,14 @@ export function initEventListeners() {
     openTagManagementModal();
   });
 
-  const nonBackdropClosable = new Set(['addWarrantyModal', 'editModal', 'claimsModal', 'claimFormModal']);
+  const nonBackdropClosable = new Set(['addWarrantyModal', 'editModal', 'claimsModal', 'claimFormModal', 'importMergeModal']);
   document.querySelectorAll('.modal-backdrop, [data-dismiss="modal"]').forEach((node) => {
     bindOnce(node, 'click', (e) => {
       if (e.target !== node && !e.target.matches('[data-dismiss="modal"]')) return;
       const modal = e.target.closest('.modal-backdrop');
       if (!modal || (nonBackdropClosable.has(modal.id) && e.target === modal)) return;
       if (modal.id === 'qrModal') { closeQrModal(); return; }
+      if (modal.id === 'importMergeModal') { closeImportMergeModal(); return; }
       modal.classList.remove('active');
       if (modal.id === 'addWarrantyModal') window.resetAddWarrantyWizard?.();
     });

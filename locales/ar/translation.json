@@ -562,7 +562,15 @@
     "export_zip": "تصدير ZIP",
     "show_qr_code": "عرض رمز QR",
     "scan_invoice": "مسح الفاتورة",
-    "use_scanned_values": "استخدام هذه القيم"
+    "use_scanned_values": "استخدام هذه القيم",
+    "keep_existing": "الاحتفاظ بالحالي",
+    "overwrite_existing": "استبدال الحالي",
+    "choose_fields": "اختيار الحقول",
+    "keep_both": "الاحتفاظ بكليهما",
+    "skip_duplicate": "تخطي المكرر",
+    "confirm_import": "تأكيد الاستيراد",
+    "show_all_fields": "عرض جميع الحقول",
+    "show_differences_only": "عرض الاختلافات فقط"
   },
   "filters": {
     "all_status": "كل الحالات",
@@ -841,7 +849,22 @@
     "ocr_pick_item": "اختر العنصر المشمول بالضمان",
     "ocr_raw_text": "النص الممسوح الخام",
     "ocr_failed": "فشل مسح الفاتورة. تم إرفاق الملف كفاتورة.",
-    "ocr_date_ambiguous": "يمكن قراءة تاريخ الشراء بطريقتين؛ يرجى التحقق منه."
+    "ocr_date_ambiguous": "يمكن قراءة تاريخ الشراء بطريقتين؛ يرجى التحقق منه.",
+    "import_merge_title": "معالجة الضمانات المكررة",
+    "import_merge_summary": "{{newCount}} جديد، {{conflicts}} مكرر، {{errors}} خطأ",
+    "import_merge_apply_all": "تطبيق على جميع المكررات:",
+    "import_merge_existing_col": "البيانات الحالية",
+    "import_merge_incoming_col": "البيانات المستوردة",
+    "import_merge_field_col": "الحقل",
+    "import_merge_matches_existing": "يطابق ضماناً حالياً",
+    "import_merge_identical": "مطابق تماماً للحالي",
+    "import_merge_intra_file": "مكرر للصف {{row}} في الملف",
+    "import_merge_errors_heading": "{{count}} صف يحتوي على أخطاء تحقق وسيتم تخطيه",
+    "import_merge_footer_summary": "سيتم إضافة {{add}}، تحديث {{update}}، تخطي {{skip}}",
+    "import_merge_result": "تم استيراد {{imported}}، تحديث {{updated}}، تخطي {{skipped}}، فشل {{failure}}.",
+    "import_merge_field_coverage": "تغطية الضمان",
+    "import_merge_field_status": "حالة الأرشفة / الإلغاء",
+    "import_merge_field_attachments": "المستندات والمطالبات"
   },
   "languages": {
     "en": "English",

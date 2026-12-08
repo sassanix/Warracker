@@ -552,7 +552,15 @@
     "export_zip": "Exporter en ZIP",
     "show_qr_code": "Afficher le code QR",
     "scan_invoice": "Scanner la facture",
-    "use_scanned_values": "Utiliser ces valeurs"
+    "use_scanned_values": "Utiliser ces valeurs",
+    "keep_existing": "Conserver l'existant",
+    "overwrite_existing": "Remplacer l'existant",
+    "choose_fields": "Choisir les champs",
+    "keep_both": "Conserver les deux",
+    "skip_duplicate": "Ignorer le doublon",
+    "confirm_import": "Confirmer l'importation",
+    "show_all_fields": "Afficher tous les champs",
+    "show_differences_only": "Afficher uniquement les différences"
   },
   "filters": {
     "all_status": "Tous les Statuts",
@@ -831,7 +839,22 @@
     "ocr_pick_item": "Choisissez l’article couvert par la garantie",
     "ocr_raw_text": "Texte brut numérisé",
     "ocr_failed": "Échec de la numérisation de la facture. Le fichier a été joint comme facture.",
-    "ocr_date_ambiguous": "La date d’achat peut se lire de deux façons ; veuillez la vérifier."
+    "ocr_date_ambiguous": "La date d’achat peut se lire de deux façons ; veuillez la vérifier.",
+    "import_merge_title": "Résoudre les garanties en double",
+    "import_merge_summary": "{{newCount}} nouvelle(s), {{conflicts}} doublon(s), {{errors}} erreur(s)",
+    "import_merge_apply_all": "Appliquer à tous les doublons :",
+    "import_merge_existing_col": "Existant (actuel)",
+    "import_merge_incoming_col": "Entrant (import)",
+    "import_merge_field_col": "Champ",
+    "import_merge_matches_existing": "Correspond à une garantie existante",
+    "import_merge_identical": "Identique à l'existant",
+    "import_merge_intra_file": "Doublon de la ligne {{row}} du fichier",
+    "import_merge_errors_heading": "{{count}} ligne(s) comportent des erreurs de validation et seront ignorées",
+    "import_merge_footer_summary": "Ajouts : {{add}}, mises à jour : {{update}}, ignorés : {{skip}}",
+    "import_merge_result": "{{imported}} importée(s), {{updated}} mise(s) à jour, {{skipped}} ignorée(s), {{failure}} échec(s).",
+    "import_merge_field_coverage": "Couverture de garantie",
+    "import_merge_field_status": "Statut d'archivage / annulation",
+    "import_merge_field_attachments": "Documents et réclamations"
   },
   "languages": {
     "en": "English",

@@ -552,7 +552,15 @@
     "export_zip": "导出 ZIP",
     "show_qr_code": "显示二维码",
     "scan_invoice": "扫描发票",
-    "use_scanned_values": "使用这些值"
+    "use_scanned_values": "使用这些值",
+    "keep_existing": "保留现有数据",
+    "overwrite_existing": "覆盖现有数据",
+    "choose_fields": "选择字段",
+    "keep_both": "保留两者",
+    "skip_duplicate": "跳过重复项",
+    "confirm_import": "确认导入",
+    "show_all_fields": "显示全部字段",
+    "show_differences_only": "仅显示差异"
   },
   "filters": {
     "all_status": "所有状态",
@@ -831,7 +839,22 @@
     "ocr_pick_item": "选择保修商品",
     "ocr_raw_text": "扫描的原始文本",
     "ocr_failed": "发票扫描失败。文件已作为发票附加。",
-    "ocr_date_ambiguous": "购买日期有两种读法，请检查。"
+    "ocr_date_ambiguous": "购买日期有两种读法，请检查。",
+    "import_merge_title": "处理重复保修记录",
+    "import_merge_summary": "{{newCount}} 条新增，{{conflicts}} 条重复，{{errors}} 条错误",
+    "import_merge_apply_all": "应用到全部重复项：",
+    "import_merge_existing_col": "现有数据（当前）",
+    "import_merge_incoming_col": "导入数据（新文件）",
+    "import_merge_field_col": "字段",
+    "import_merge_matches_existing": "与现有保修记录匹配",
+    "import_merge_identical": "与现有记录完全一致",
+    "import_merge_intra_file": "与文件中第 {{row}} 行重复",
+    "import_merge_errors_heading": "{{count}} 行存在校验错误，将被跳过",
+    "import_merge_footer_summary": "将新增 {{add}} 条，更新 {{update}} 条，跳过 {{skip}} 条",
+    "import_merge_result": "已导入 {{imported}} 条，更新 {{updated}} 条，跳过 {{skipped}} 条，失败 {{failure}} 条。",
+    "import_merge_field_coverage": "保修期限",
+    "import_merge_field_status": "归档 / 作废状态",
+    "import_merge_field_attachments": "文档与理赔记录"
   },
   "languages": {
     "en": "English",
