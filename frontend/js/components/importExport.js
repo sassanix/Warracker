@@ -202,17 +202,422 @@ export function closeQrModal() {
   document.getElementById('qrModal')?.classList.remove('active');
 }
 
-export async function handleImport(file) {
-  if (!file) return showToast(tr('messages.no_file_selected', 'No file selected'), 'warning');
-  const isZip = file.name.toLowerCase().endsWith('.zip');
-  if (!isZip && !file.name.toLowerCase().endsWith('.csv')) return showToast(tr('messages.invalid_file_type', 'Invalid file type'), 'error');
+const CSV_MERGE_FIELD_ORDER = [
+  'product_name', 'warranty_coverage', 'purchase_price', 'currency',
+  'vendor', 'warranty_type', 'model_number', 'serial_numbers',
+  'tags', 'product_url', 'notes',
+];
+
+const BACKUP_MERGE_FIELD_ORDER = [...CSV_MERGE_FIELD_ORDER, 'status_flags', 'attachments'];
+
+let pendingImportState = null;
+
+function mergeFieldLabel(field) {
+  const map = {
+    product_name: ['warranties.product_name', 'Product Name'],
+    warranty_coverage: ['messages.import_merge_field_coverage', 'Warranty coverage'],
+    purchase_price: ['warranties.purchase_price', 'Purchase Price'],
+    currency: ['warranties.currency', 'Currency'],
+    vendor: ['warranties.vendor', 'Vendor'],
+    warranty_type: ['warranties.warranty_type', 'Warranty Type'],
+    model_number: ['warranties.model_number', 'Model Number'],
+    serial_numbers: ['warranties.serial_numbers', 'Serial Numbers'],
+    tags: ['warranties.tags', 'Tags'],
+    product_url: ['warranties.product_url', 'Product URL'],
+    notes: ['warranties.notes', 'Notes'],
+    status_flags: ['messages.import_merge_field_status', 'Archive / void status'],
+    attachments: ['messages.import_merge_field_attachments', 'Documents & claims'],
+  };
+  const entry = map[field];
+  return entry ? tr(entry[0], entry[1]) : field;
+}
+
+export function formatImportFieldValue(field, snapshot) {
+  if (!snapshot) return '—';
+  if (field === 'warranty_coverage') {
+    const cov = snapshot.warranty_coverage || {};
+    if (cov.is_lifetime) return tr('warranties.lifetime', 'Lifetime');
+    const parts = [];
+    if (cov.warranty_duration_years) parts.push(`${cov.warranty_duration_years}y`);
+    if (cov.warranty_duration_months) parts.push(`${cov.warranty_duration_months}m`);
+    if (cov.warranty_duration_days) parts.push(`${cov.warranty_duration_days}d`);
+    const exp = cov.expiration_date || '';
+    if (parts.length && exp) return `${parts.join(' ')} (${exp})`;
+    if (exp) return exp;
+    return parts.length ? parts.join(' ') : '—';
+  }
+  if (field === 'purchase_price') {
+    return snapshot.purchase_price == null || snapshot.purchase_price === '' ? '—' : String(snapshot.purchase_price);
+  }
+  if (field === 'serial_numbers' || field === 'tags') {
+    const list = Array.isArray(snapshot[field]) ? snapshot[field] : [];
+    return list.length ? list.join(', ') : '—';
+  }
+  if (field === 'status_flags') {
+    const flags = snapshot.status_flags || {};
+    const labels = [];
+    if (flags.is_archived) labels.push(tr('warranties.archived', 'Archived'));
+    if (flags.is_voided) labels.push(tr('warranties.void', 'Void'));
+    return labels.length ? labels.join(', ') : tr('warranties.active', 'Active');
+  }
+  if (field === 'attachments') {
+    const att = snapshot.attachments || {};
+    const parts = [];
+    if (att.documents) parts.push(`${att.documents} doc(s)`);
+    if (att.claims) parts.push(`${att.claims} claim(s)`);
+    if (att.document_urls) parts.push(`${att.document_urls} URL(s)`);
+    if (att.paperless_links) parts.push(`${att.paperless_links} Paperless`);
+    return parts.length ? parts.join(', ') : '—';
+  }
+  const value = snapshot[field];
+  return value == null || value === '' ? '—' : String(value);
+}
+
+export function buildResolutionsPayload(decisions) {
+  const payload = {};
+  if (!decisions) return payload;
+  const entries = decisions instanceof Map ? Array.from(decisions.entries()) : Object.entries(decisions);
+  for (const [rowKey, dec] of entries) {
+    if (!dec) continue;
+    const key = String(rowKey);
+    if (dec.action === 'keep_existing' || dec.action === 'keep_both') {
+      payload[key] = { action: dec.action };
+    } else if (dec.action === 'overwrite') {
+      payload[key] = { action: 'overwrite', target_id: dec.targetId };
+    } else if (dec.action === 'merge') {
+      const fields = Array.from(dec.fields || []);
+      if (!fields.length) {
+        payload[key] = { action: 'keep_existing' };
+      } else {
+        payload[key] = { action: 'merge', target_id: dec.targetId, fields };
+      }
+    }
+  }
+  return payload;
+}
+
+function resetCsvFileInput() {
+  const input = document.getElementById('csvFileInput');
+  if (input) input.value = '';
+}
+
+export function closeImportMergeModal() {
+  pendingImportState = null;
+  document.getElementById('importMergeModal')?.classList.remove('active');
+  resetCsvFileInput();
+}
+
+function updateImportMergeFooter() {
+  const footerEl = document.getElementById('importMergeFooterSummary');
+  if (!footerEl || !pendingImportState) return;
+  const { preview, decisions } = pendingImportState;
+  let add = Number(preview.new_count) || 0;
+  let update = 0;
+  let skip = 0;
+  for (const dec of decisions.values()) {
+    if (dec.action === 'keep_both') add += 1;
+    else if (dec.action === 'overwrite') update += 1;
+    else if (dec.action === 'merge') {
+      if (dec.fields && dec.fields.size > 0) update += 1;
+      else skip += 1;
+    } else {
+      skip += 1;
+    }
+  }
+  footerEl.textContent = tr(
+    'messages.import_merge_footer_summary',
+    `Will add ${add}, update ${update}, skip ${skip}`,
+    { add, update, skip },
+  );
+}
+
+function renderImportMergeModal() {
+  const modal = document.getElementById('importMergeModal');
+  const summaryEl = document.getElementById('importMergeSummary');
+  const errorsSection = document.getElementById('importMergeErrorsSection');
+  const errorsSummary = document.getElementById('importMergeErrorsSummary');
+  const errorsList = document.getElementById('importMergeErrorsList');
+  const listEl = document.getElementById('importMergeList');
+  if (!modal || !listEl || !pendingImportState) return;
+
+  const { preview, decisions, isZip } = pendingImportState;
+  const allFieldOrder = isZip ? BACKUP_MERGE_FIELD_ORDER : CSV_MERGE_FIELD_ORDER;
+
+  const bulkOverwriteBtn = document.getElementById('importBulkOverwriteBtn');
+  if (bulkOverwriteBtn) {
+    bulkOverwriteBtn.hidden = !preview.existing_duplicate_count;
+  }
+
+  if (summaryEl) {
+    summaryEl.textContent = tr(
+      'messages.import_merge_summary',
+      `${preview.new_count} new, ${preview.conflict_count} duplicate(s), ${preview.error_count} error(s)`,
+      { newCount: preview.new_count, conflicts: preview.conflict_count, errors: preview.error_count },
+    );
+  }
+
+  if (errorsSection && errorsSummary && errorsList) {
+    const errs = Array.isArray(preview.errors) ? preview.errors : [];
+    errorsList.textContent = '';
+    if (errs.length) {
+      errorsSection.hidden = false;
+      errorsSummary.textContent = tr(
+        'messages.import_merge_errors_heading',
+        `${preview.error_count} row(s) have validation errors and will be skipped`,
+        { count: preview.error_count },
+      );
+      errs.forEach((errItem) => {
+        const li = document.createElement('li');
+        const msg = Array.isArray(errItem.errors) ? errItem.errors.join(' ') : String(errItem.errors || '');
+        li.textContent = `Row ${errItem.row}: ${msg}`;
+        errorsList.appendChild(li);
+      });
+    } else {
+      errorsSection.hidden = true;
+    }
+  }
+
+  listEl.textContent = '';
+  (preview.conflicts || []).forEach((conflict) => {
+    const dec = decisions.get(conflict.row);
+    const isExisting = conflict.conflict_type === 'existing';
+    const diffFields = Array.isArray(conflict.differing_fields) ? conflict.differing_fields : [];
+
+    const card = document.createElement('div');
+    card.className = 'import-merge-card';
+    card.dataset.row = String(conflict.row);
+
+    const header = document.createElement('div');
+    header.className = 'import-merge-card-header';
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'import-merge-card-title';
+    const titleEl = document.createElement('strong');
+    titleEl.textContent = conflict.product_name || '—';
+    const dateEl = document.createElement('span');
+    dateEl.className = 'import-merge-date';
+    dateEl.textContent = conflict.purchase_date ? `(${conflict.purchase_date} · #${conflict.row})` : `(#${conflict.row})`;
+    titleWrap.append(titleEl, dateEl);
+
+    const badge = document.createElement('span');
+    if (!isExisting) {
+      badge.className = 'import-merge-badge import-merge-badge-intra';
+      badge.textContent = tr(
+        'messages.import_merge_intra_file',
+        `Duplicate of row ${conflict.earlier_row} in file`,
+        { row: conflict.earlier_row },
+      );
+    } else if (conflict.identical) {
+      badge.className = 'import-merge-badge import-merge-badge-identical';
+      badge.textContent = tr('messages.import_merge_identical', 'Identical to existing');
+    } else {
+      badge.className = 'import-merge-badge';
+      badge.textContent = tr('messages.import_merge_matches_existing', 'Matches existing warranty');
+    }
+    header.append(titleWrap, badge);
+    card.appendChild(header);
+
+    const actionsBar = document.createElement('div');
+    actionsBar.className = 'import-merge-actions';
+    const actionOptions = isExisting
+      ? [
+          { value: 'keep_existing', label: tr('actions.keep_existing', 'Keep existing') },
+          { value: 'overwrite', label: tr('actions.overwrite_existing', 'Overwrite existing') },
+          ...(diffFields.length ? [{ value: 'merge', label: tr('actions.choose_fields', 'Choose fields') }] : []),
+          { value: 'keep_both', label: tr('actions.keep_both', 'Keep both') },
+        ]
+      : [
+          { value: 'keep_existing', label: tr('actions.skip_duplicate', 'Skip duplicate') },
+          { value: 'keep_both', label: tr('actions.keep_both', 'Keep both') },
+        ];
+
+    actionOptions.forEach((opt) => {
+      const pill = document.createElement('label');
+      pill.className = `import-merge-action-pill${dec.action === opt.value ? ' active' : ''}`;
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = `importConflictAction_${conflict.row}`;
+      radio.value = opt.value;
+      radio.checked = dec.action === opt.value;
+      radio.addEventListener('change', () => {
+        dec.action = opt.value;
+        if (opt.value === 'keep_existing') dec.fields = new Set();
+        else if (opt.value === 'overwrite') dec.fields = new Set(diffFields);
+        else if (opt.value === 'merge' && dec.fields.size === 0 && diffFields.length) {
+          dec.fields = new Set(diffFields);
+        }
+        renderImportMergeModal();
+      });
+      const text = document.createElement('span');
+      text.textContent = opt.label;
+      pill.append(radio, text);
+      actionsBar.appendChild(pill);
+    });
+    card.appendChild(actionsBar);
+
+    const fieldsToShow = dec.showAll ? allFieldOrder : diffFields;
+    if (fieldsToShow.length > 0) {
+      const wrap = document.createElement('div');
+      wrap.className = 'import-merge-table-wrap';
+      const table = document.createElement('table');
+      table.className = 'import-merge-table';
+
+      const thead = document.createElement('thead');
+      const headRow = document.createElement('tr');
+      const thField = document.createElement('th');
+      thField.className = 'import-merge-col-field';
+      thField.textContent = tr('messages.import_merge_field_col', 'Field');
+      const thLeft = document.createElement('th');
+      thLeft.className = 'import-merge-col-side';
+      thLeft.textContent = isExisting
+        ? tr('messages.import_merge_existing_col', 'Existing (current)')
+        : `Row #${conflict.earlier_row}`;
+      const thRight = document.createElement('th');
+      thRight.className = 'import-merge-col-side';
+      thRight.textContent = isExisting
+        ? tr('messages.import_merge_incoming_col', 'Incoming (import)')
+        : `Row #${conflict.row}`;
+      headRow.append(thField, thLeft, thRight);
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+      fieldsToShow.forEach((field) => {
+        const trEl = document.createElement('tr');
+        const tdField = document.createElement('td');
+        tdField.className = 'import-merge-col-field';
+        tdField.textContent = mergeFieldLabel(field);
+
+        const isDiff = diffFields.includes(field);
+        const takeIncoming = isExisting && (
+          dec.action === 'overwrite' || (dec.action === 'merge' && dec.fields.has(field))
+        );
+        const takeExisting = isExisting && (
+          dec.action === 'keep_existing' || (dec.action === 'merge' && !dec.fields.has(field))
+        );
+
+        const makeSideCell = (side) => {
+          const td = document.createElement('td');
+          td.className = 'import-merge-col-side';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'import-merge-choice';
+          const isSelected = side === 'left' ? takeExisting : takeIncoming;
+          const isMuted = isExisting && dec.action !== 'keep_both' && !isSelected;
+          if (isSelected) btn.classList.add('selected');
+          if (isMuted) btn.classList.add('muted');
+          btn.disabled = !isExisting || !isDiff;
+          const marker = document.createElement('span');
+          marker.className = 'import-merge-choice-marker';
+          marker.textContent = isSelected ? '✓' : '';
+          const valSpan = document.createElement('span');
+          valSpan.className = 'import-merge-choice-text';
+          valSpan.textContent = formatImportFieldValue(field, side === 'left' ? conflict.existing : conflict.incoming);
+          btn.append(marker, valSpan);
+
+          if (isExisting && isDiff) {
+            btn.addEventListener('click', () => {
+              if (dec.action === 'overwrite') {
+                dec.fields = new Set(diffFields);
+              } else if (dec.action !== 'merge') {
+                dec.fields = new Set();
+              }
+              dec.action = 'merge';
+              if (side === 'right') dec.fields.add(field);
+              else dec.fields.delete(field);
+              renderImportMergeModal();
+            });
+          }
+          td.appendChild(btn);
+          return td;
+        };
+
+        trEl.append(tdField, makeSideCell('left'), makeSideCell('right'));
+        tbody.appendChild(trEl);
+      });
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      card.appendChild(wrap);
+    }
+
+    const noteBar = document.createElement('div');
+    noteBar.className = 'import-merge-card-note';
+    const noteText = document.createElement('span');
+    if (conflict.identical) {
+      noteText.textContent = tr('messages.import_merge_identical', 'Identical to existing');
+    } else {
+      noteText.textContent = '';
+    }
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'import-merge-toggle-fields';
+    toggleBtn.textContent = dec.showAll
+      ? tr('actions.show_differences_only', 'Show differences only')
+      : tr('actions.show_all_fields', 'Show all fields');
+    toggleBtn.addEventListener('click', () => {
+      dec.showAll = !dec.showAll;
+      renderImportMergeModal();
+    });
+    noteBar.append(noteText, toggleBtn);
+    card.appendChild(noteBar);
+
+    listEl.appendChild(card);
+  });
+
+  updateImportMergeFooter();
+  bindImportMergeModalButtons();
+}
+
+function applyBulkImportAction(action) {
+  if (!pendingImportState) return;
+  const { preview, decisions } = pendingImportState;
+  (preview.conflicts || []).forEach((conflict) => {
+    const dec = decisions.get(conflict.row);
+    if (!dec) return;
+    if (conflict.conflict_type === 'existing') {
+      dec.action = action;
+      dec.fields = action === 'overwrite' ? new Set(conflict.differing_fields || []) : new Set();
+    } else {
+      dec.action = action === 'keep_both' ? 'keep_both' : 'keep_existing';
+      dec.fields = new Set();
+    }
+  });
+  renderImportMergeModal();
+}
+
+function bindImportMergeModalButtons() {
+  const bindOnce = (id, fn) => {
+    const node = document.getElementById(id);
+    if (!node || node._importMergeBound) return;
+    node._importMergeBound = true;
+    node.addEventListener('click', fn);
+  };
+  bindOnce('importBulkKeepExistingBtn', () => applyBulkImportAction('keep_existing'));
+  bindOnce('importBulkOverwriteBtn', () => applyBulkImportAction('overwrite'));
+  bindOnce('importBulkKeepBothBtn', () => applyBulkImportAction('keep_both'));
+  bindOnce('importMergeConfirmBtn', async () => {
+    if (!pendingImportState) return;
+    const { blob, filename, isZip, decisions } = pendingImportState;
+    const resolutions = buildResolutionsPayload(decisions);
+    closeImportMergeModal();
+    await executeImportUpload(blob, filename, isZip, resolutions);
+  });
+}
+
+async function executeImportUpload(blob, filename, isZip, resolutions = null) {
   showLoadingSpinner();
   const formData = new FormData();
-  formData.append(isZip ? 'backup_file' : 'csv_file', file);
+  formData.append(isZip ? 'backup_file' : 'csv_file', blob, filename);
+  if (resolutions && Object.keys(resolutions).length > 0) {
+    formData.append('resolutions', JSON.stringify(resolutions));
+  }
   try {
     const token = localStorage.getItem('auth_token');
     if (!token) throw new Error('Authentication required');
-    const res = await fetch(isZip ? '/api/warranties/import/backup' : '/api/warranties/import', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: formData });
+    const res = await fetch(isZip ? '/api/warranties/import/backup' : '/api/warranties/import', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
     const result = await res.json().catch(() => ({}));
     hideLoadingSpinner();
     if (!res.ok) {
@@ -222,7 +627,21 @@ export async function handleImport(file) {
       const errDetail = result.error || `HTTP ${res.status}`;
       return showToast(result.error || tr('messages.import_failed', `Import failed: ${errDetail}`, { error: errDetail }), 'error');
     }
-    const baseMsg = tr('messages.import_success', `${result.success_count} warranties imported. ${result.failure_count} failed.`, { success: result.success_count, failure: result.failure_count });
+    const imported = Number(result.imported_count ?? result.success_count) || 0;
+    const updated = Number(result.updated_count) || 0;
+    const skipped = Number(result.skipped_count) || 0;
+    const failure = Number(result.failure_count) || 0;
+    const baseMsg = (updated > 0 || skipped > 0)
+      ? tr(
+          'messages.import_merge_result',
+          `${imported} imported, ${updated} updated, ${skipped} skipped, ${failure} failed.`,
+          { imported, updated, skipped, failure },
+        )
+      : tr(
+          'messages.import_success',
+          `${result.success_count} warranties imported. ${result.failure_count} failed.`,
+          { success: result.success_count, failure: result.failure_count },
+        );
     const skippedCount = Number(result.skipped_documents) || 0;
     if (isZip && skippedCount > 0) {
       const skippedMsg = tr('messages.backup_documents_skipped', `${skippedCount} documents or links skipped.`, { count: skippedCount });
@@ -238,8 +657,64 @@ export async function handleImport(file) {
     const errDetail = error?.message || tr('messages.import_error_details', 'An error occurred during import.');
     showToast(tr('messages.import_failed', `Import failed: ${errDetail}`, { error: errDetail }), 'error');
   } finally {
-    const input = document.getElementById('csvFileInput');
-    if (input) input.value = '';
+    resetCsvFileInput();
+  }
+}
+
+export async function handleImport(file) {
+  if (!file) return showToast(tr('messages.no_file_selected', 'No file selected'), 'warning');
+  const isZip = file.name.toLowerCase().endsWith('.zip');
+  if (!isZip && !file.name.toLowerCase().endsWith('.csv')) return showToast(tr('messages.invalid_file_type', 'Invalid file type'), 'error');
+
+  showLoadingSpinner();
+  try {
+    const token = localStorage.getItem('auth_token');
+    if (!token) throw new Error('Authentication required');
+    const blob = new Blob([await file.arrayBuffer()], { type: file.type || (isZip ? 'application/zip' : 'text/csv') });
+    const previewForm = new FormData();
+    previewForm.append(isZip ? 'backup_file' : 'csv_file', blob, file.name);
+    const previewRes = await fetch('/api/warranties/import/preview', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: previewForm,
+    });
+    const preview = await previewRes.json().catch(() => ({}));
+    hideLoadingSpinner();
+
+    if (!previewRes.ok) {
+      resetCsvFileInput();
+      if (previewRes.status === 413 && !preview.error) {
+        return showToast(tr('messages.file_too_large', 'File is too large'), 'error');
+      }
+      const errDetail = preview.error || `HTTP ${previewRes.status}`;
+      return showToast(preview.error || tr('messages.import_failed', `Import failed: ${errDetail}`, { error: errDetail }), 'error');
+    }
+
+    const modal = document.getElementById('importMergeModal');
+    if (!preview.conflict_count || !modal) {
+      await executeImportUpload(blob, file.name, isZip, null);
+      return;
+    }
+
+    const decisions = new Map();
+    (preview.conflicts || []).forEach((conflict) => {
+      decisions.set(conflict.row, {
+        action: 'keep_existing',
+        targetId: conflict.existing_warranty_id || null,
+        fields: new Set(),
+        showAll: false,
+      });
+    });
+
+    pendingImportState = { blob, filename: file.name, isZip, preview, decisions };
+    renderImportMergeModal();
+    modal.classList.add('active');
+  } catch (error) {
+    hideLoadingSpinner();
+    resetCsvFileInput();
+    console.error('[importExport] Import preview error', error);
+    const errDetail = error?.message || tr('messages.import_error_details', 'An error occurred during import.');
+    showToast(tr('messages.import_failed', `Import failed: ${errDetail}`, { error: errDetail }), 'error');
   }
 }
 
@@ -249,5 +724,6 @@ if (typeof window !== 'undefined') {
   window.exportSingleWarranty = exportSingleWarranty;
   window.showWarrantyQr = showWarrantyQr;
   window.closeQrModal = closeQrModal;
+  window.closeImportMergeModal = closeImportMergeModal;
   window.handleImport = handleImport;
 }

@@ -552,7 +552,15 @@
     "export_zip": "ZIP निर्यात करें",
     "show_qr_code": "QR कोड दिखाएं",
     "scan_invoice": "चालान स्कैन करें",
-    "use_scanned_values": "इन मानों का उपयोग करें"
+    "use_scanned_values": "इन मानों का उपयोग करें",
+    "keep_existing": "मौजूदा रखें",
+    "overwrite_existing": "मौजूदा बदलें",
+    "choose_fields": "फ़ील्ड चुनें",
+    "keep_both": "दोनों रखें",
+    "skip_duplicate": "डुप्लिकेट छोड़ें",
+    "confirm_import": "आयात की पुष्टि करें",
+    "show_all_fields": "सभी फ़ील्ड दिखाएँ",
+    "show_differences_only": "केवल अंतर दिखाएँ"
   },
   "filters": {
     "all_status": "सभी स्थितियाँ",
@@ -831,7 +839,22 @@
     "ocr_pick_item": "वारंटी वाला आइटम चुनें",
     "ocr_raw_text": "कच्चा स्कैन किया गया टेक्स्ट",
     "ocr_failed": "चालान स्कैन विफल रहा। फ़ाइल को चालान के रूप में संलग्न किया गया।",
-    "ocr_date_ambiguous": "खरीद की तारीख दो तरह से पढ़ी जा सकती है; कृपया जांचें।"
+    "ocr_date_ambiguous": "खरीद की तारीख दो तरह से पढ़ी जा सकती है; कृपया जांचें।",
+    "import_merge_title": "डुप्लिकेट वारंटी हल करें",
+    "import_merge_summary": "{{newCount}} नई, {{conflicts}} डुप्लिकेट, {{errors}} त्रुटि(याँ)",
+    "import_merge_apply_all": "सभी डुप्लिकेट पर लागू करें:",
+    "import_merge_existing_col": "मौजूदा (वर्तमान)",
+    "import_merge_incoming_col": "नया (आयात)",
+    "import_merge_field_col": "फ़ील्ड",
+    "import_merge_matches_existing": "मौजूदा वारंटी से मेल खाता है",
+    "import_merge_identical": "मौजूदा के बिल्कुल समान",
+    "import_merge_intra_file": "फ़ाइल में पंक्ति {{row}} का डुप्लिकेट",
+    "import_merge_errors_heading": "{{count}} पंक्तियों में सत्यापन त्रुटियाँ हैं और उन्हें छोड़ा जाएगा",
+    "import_merge_footer_summary": "{{add}} जोड़ें, {{update}} अपडेट करें, {{skip}} छोड़ें",
+    "import_merge_result": "{{imported}} आयातित, {{updated}} अपडेटेड, {{skipped}} छोड़ी गईं, {{failure}} विफल।",
+    "import_merge_field_coverage": "वारंटी अवधि",
+    "import_merge_field_status": "आर्काइव / अमान्य स्थिति",
+    "import_merge_field_attachments": "दस्तावेज़ और दावे"
   },
   "languages": {
     "en": "अंग्रेज़ी",

@@ -134,6 +134,13 @@ CI runs the same suite on every pull request
   discounts, multi-serial extraction, strict extension/corrupt-image
   rejection, non-ASCII PDF `pdftoppm` routing, and real Tesseract + EXIF
   orientation end-to-end verification.
+- `test_import_merge.py` — interactive CSV and Backup ZIP duplicate
+  detection and merging (#179): `POST /api/warranties/import/preview`
+  read-only existing/intra-file conflict detection, `keep_existing` /
+  `overwrite` / per-field `merge` / `keep_both` resolutions, atomic
+  `warranty_coverage` expiry history logging, Backup ZIP selective merge
+  and claim deduplication, cross-user IDOR rejection, Node.js verification
+  of frontend merge helpers, and 20-locale translation coverage.
 - `property_helpers.py` — shared Hypothesis profiles (`default`, `ci`,
   `deep`), adversarial strategies (dates, Unicode whitespace, XSS
   payloads, CSV formulas, IPv4/IPv6 SSRF wrappers, multi-byte >72-byte

@@ -552,7 +552,15 @@
     "export_zip": "Exportar ZIP",
     "show_qr_code": "Mostrar código QR",
     "scan_invoice": "Escanear factura",
-    "use_scanned_values": "Usar estos valores"
+    "use_scanned_values": "Usar estos valores",
+    "keep_existing": "Conservar existente",
+    "overwrite_existing": "Sobrescribir existente",
+    "choose_fields": "Elegir campos",
+    "keep_both": "Conservar ambos",
+    "skip_duplicate": "Omitir duplicado",
+    "confirm_import": "Confirmar importación",
+    "show_all_fields": "Mostrar todos los campos",
+    "show_differences_only": "Mostrar solo diferencias"
   },
   "filters": {
     "all_status": "Todos los Estados",
@@ -831,7 +839,22 @@
     "ocr_pick_item": "Elija el artículo cubierto por la garantía",
     "ocr_raw_text": "Texto escaneado sin procesar",
     "ocr_failed": "Error al escanear la factura. El archivo se adjuntó como factura.",
-    "ocr_date_ambiguous": "La fecha de compra puede leerse de dos maneras; revísela."
+    "ocr_date_ambiguous": "La fecha de compra puede leerse de dos maneras; revísela.",
+    "import_merge_title": "Resolver garantías duplicadas",
+    "import_merge_summary": "{{newCount}} nuevas, {{conflicts}} duplicado(s), {{errors}} error(es)",
+    "import_merge_apply_all": "Aplicar a todos los duplicados:",
+    "import_merge_existing_col": "Existente (actual)",
+    "import_merge_incoming_col": "Entrante (importación)",
+    "import_merge_field_col": "Campo",
+    "import_merge_matches_existing": "Coincide con una garantía existente",
+    "import_merge_identical": "Idéntica a la existente",
+    "import_merge_intra_file": "Duplicado de la fila {{row}} en el archivo",
+    "import_merge_errors_heading": "{{count}} fila(s) tienen errores de validación y se omitirán",
+    "import_merge_footer_summary": "Se añadirán {{add}}, actualizarán {{update}}, omitirán {{skip}}",
+    "import_merge_result": "{{imported}} importadas, {{updated}} actualizadas, {{skipped}} omitidas, {{failure}} fallidas.",
+    "import_merge_field_coverage": "Cobertura de garantía",
+    "import_merge_field_status": "Estado de archivo / anulación",
+    "import_merge_field_attachments": "Documentos y reclamaciones"
   },
   "languages": {
     "en": "English",

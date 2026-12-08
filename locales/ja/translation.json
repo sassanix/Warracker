@@ -552,7 +552,15 @@
     "export_zip": "ZIP にエクスポート",
     "show_qr_code": "QR コードを表示",
     "scan_invoice": "請求書をスキャン",
-    "use_scanned_values": "これらの値を使用"
+    "use_scanned_values": "これらの値を使用",
+    "keep_existing": "既存を保持",
+    "overwrite_existing": "既存を上書き",
+    "choose_fields": "項目を選択",
+    "keep_both": "両方を保持",
+    "skip_duplicate": "重複をスキップ",
+    "confirm_import": "インポートを確定",
+    "show_all_fields": "すべての項目を表示",
+    "show_differences_only": "差分のみ表示"
   },
   "filters": {
     "all_status": "すべてのステータス",
@@ -831,7 +839,22 @@
     "ocr_pick_item": "保証対象の商品を選択",
     "ocr_raw_text": "スキャンした生テキスト",
     "ocr_failed": "請求書のスキャンに失敗しました。ファイルは請求書として添付されました。",
-    "ocr_date_ambiguous": "購入日は2通りに読めます。確認してください。"
+    "ocr_date_ambiguous": "購入日は2通りに読めます。確認してください。",
+    "import_merge_title": "重複した保証を解決",
+    "import_merge_summary": "新規 {{newCount}} 件、重複 {{conflicts}} 件、エラー {{errors}} 件",
+    "import_merge_apply_all": "すべての重複に適用:",
+    "import_merge_existing_col": "既存データ（現在）",
+    "import_merge_incoming_col": "取込データ（インポート）",
+    "import_merge_field_col": "項目",
+    "import_merge_matches_existing": "既存の保証と一致",
+    "import_merge_identical": "既存データと完全一致",
+    "import_merge_intra_file": "ファイル内の {{row}} 行目と重複",
+    "import_merge_errors_heading": "{{count}} 行に検証エラーがありスキップされます",
+    "import_merge_footer_summary": "追加 {{add}} 件、更新 {{update}} 件、スキップ {{skip}} 件",
+    "import_merge_result": "{{imported}} 件追加、{{updated}} 件更新、{{skipped}} 件スキップ、{{failure}} 件失敗。",
+    "import_merge_field_coverage": "保証期間",
+    "import_merge_field_status": "アーカイブ / 無効状態",
+    "import_merge_field_attachments": "書類と請求"
   },
   "languages": {
     "en": "English",

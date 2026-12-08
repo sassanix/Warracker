@@ -562,7 +562,15 @@
     "export_zip": "ייצוא ZIP",
     "show_qr_code": "הצגת קוד QR",
     "scan_invoice": "סריקת חשבונית",
-    "use_scanned_values": "שימוש בערכים אלה"
+    "use_scanned_values": "שימוש בערכים אלה",
+    "keep_existing": "שמור קיים",
+    "overwrite_existing": "דרוס קיים",
+    "choose_fields": "בחר שדות",
+    "keep_both": "שמור את שניהם",
+    "skip_duplicate": "דלג על כפילות",
+    "confirm_import": "אשר ייבוא",
+    "show_all_fields": "הצג את כל השדות",
+    "show_differences_only": "הצג הבדלים בלבד"
   },
   "filters": {
     "all_status": "כל המצבים",
@@ -841,7 +849,22 @@
     "ocr_pick_item": "בחרו את הפריט המכוסה באחריות",
     "ocr_raw_text": "טקסט גולמי שנסרק",
     "ocr_failed": "סריקת החשבונית נכשלה. הקובץ צורף כחשבונית.",
-    "ocr_date_ambiguous": "ניתן לקרוא את תאריך הרכישה בשתי דרכים; אנא בדקו אותו."
+    "ocr_date_ambiguous": "ניתן לקרוא את תאריך הרכישה בשתי דרכים; אנא בדקו אותו.",
+    "import_merge_title": "טיפול באחריות כפולה",
+    "import_merge_summary": "{{newCount}} חדשות, {{conflicts}} כפילויות, {{errors}} שגיאות",
+    "import_merge_apply_all": "החל על כל הכפילויות:",
+    "import_merge_existing_col": "קיים (נוכחי)",
+    "import_merge_incoming_col": "נכנס (ייבוא)",
+    "import_merge_field_col": "שדה",
+    "import_merge_matches_existing": "תואם לאחריות קיימת",
+    "import_merge_identical": "זהה לקיים",
+    "import_merge_intra_file": "כפילות של שורה {{row}} בקובץ",
+    "import_merge_errors_heading": "{{count}} שורות מכילות שגיאות אימות וידולגו",
+    "import_merge_footer_summary": "יתווספו {{add}}, יעודכנו {{update}}, ידולגו {{skip}}",
+    "import_merge_result": "{{imported}} יובאו, {{updated}} עודכנו, {{skipped}} דולגו, {{failure}} נכשלו.",
+    "import_merge_field_coverage": "כיסוי אחריות",
+    "import_merge_field_status": "סטטוס ארכיון / ביטול",
+    "import_merge_field_attachments": "מסמכים ותביעות"
   },
   "languages": {
     "en": "אנגלית",

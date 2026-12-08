@@ -552,7 +552,15 @@
     "export_zip": "ZIP으로 내보내기",
     "show_qr_code": "QR 코드 표시",
     "scan_invoice": "송장 스캔",
-    "use_scanned_values": "이 값 사용"
+    "use_scanned_values": "이 값 사용",
+    "keep_existing": "기존 유지",
+    "overwrite_existing": "기존 덮어쓰기",
+    "choose_fields": "항목 선택",
+    "keep_both": "둘 다 유지",
+    "skip_duplicate": "중복 건너뛰기",
+    "confirm_import": "가져오기 확인",
+    "show_all_fields": "모든 항목 보기",
+    "show_differences_only": "차이점만 보기"
   },
   "filters": {
     "all_status": "모든 상태",
@@ -831,7 +839,22 @@
     "ocr_pick_item": "보증 대상 품목을 선택하세요",
     "ocr_raw_text": "스캔한 원본 텍스트",
     "ocr_failed": "송장 스캔에 실패했습니다. 파일이 송장으로 첨부되었습니다.",
-    "ocr_date_ambiguous": "구매 날짜를 두 가지로 읽을 수 있습니다. 확인해 주세요."
+    "ocr_date_ambiguous": "구매 날짜를 두 가지로 읽을 수 있습니다. 확인해 주세요.",
+    "import_merge_title": "중복 보증 해결",
+    "import_merge_summary": "신규 {{newCount}}건, 중복 {{conflicts}}건, 오류 {{errors}}건",
+    "import_merge_apply_all": "모든 중복 항목에 적용:",
+    "import_merge_existing_col": "기존 데이터(현재)",
+    "import_merge_incoming_col": "새 데이터(가져오기)",
+    "import_merge_field_col": "항목",
+    "import_merge_matches_existing": "기존 보증과 일치",
+    "import_merge_identical": "기존 항목과 동일",
+    "import_merge_intra_file": "파일 내 {{row}}행과 중복",
+    "import_merge_errors_heading": "{{count}}개 행에 유효성 검사 오류가 있어 건너뜁니다",
+    "import_merge_footer_summary": "추가 {{add}}건, 업데이트 {{update}}건, 건너뜀 {{skip}}건",
+    "import_merge_result": "{{imported}}건 가져옴, {{updated}}건 업데이트, {{skipped}}건 건너뜀, {{failure}}건 실패.",
+    "import_merge_field_coverage": "보증 기간",
+    "import_merge_field_status": "보관 / 무효 상태",
+    "import_merge_field_attachments": "문서 및 청구"
   },
   "languages": {
     "en": "English",

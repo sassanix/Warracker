@@ -558,7 +558,15 @@
     "export_zip": "Експорт у ZIP",
     "show_qr_code": "Показати QR-код",
     "scan_invoice": "Сканувати рахунок",
-    "use_scanned_values": "Використати ці значення"
+    "use_scanned_values": "Використати ці значення",
+    "keep_existing": "Залишити наявні",
+    "overwrite_existing": "Перезаписати наявні",
+    "choose_fields": "Вибрати поля",
+    "keep_both": "Залишити обидва",
+    "skip_duplicate": "Пропустити дублікат",
+    "confirm_import": "Підтвердити імпорт",
+    "show_all_fields": "Показати всі поля",
+    "show_differences_only": "Показати лише відмінності"
   },
   "filters": {
     "all_status": "Всі статуси",
@@ -837,7 +845,22 @@
     "ocr_pick_item": "Виберіть товар із гарантією",
     "ocr_raw_text": "Необроблений відсканований текст",
     "ocr_failed": "Не вдалося відсканувати рахунок. Файл додано як рахунок.",
-    "ocr_date_ambiguous": "Дату покупки можна прочитати двояко; перевірте її."
+    "ocr_date_ambiguous": "Дату покупки можна прочитати двояко; перевірте її.",
+    "import_merge_title": "Вирішення дублікатів гарантій",
+    "import_merge_summary": "{{newCount}} нових, {{conflicts}} дублікат(ів), {{errors}} помилок",
+    "import_merge_apply_all": "Застосувати до всіх дублікатів:",
+    "import_merge_existing_col": "Наявні (поточні)",
+    "import_merge_incoming_col": "Вхідні (імпорт)",
+    "import_merge_field_col": "Поле",
+    "import_merge_matches_existing": "Збігається з наявною гарантією",
+    "import_merge_identical": "Ідентично наявній",
+    "import_merge_intra_file": "Дублікат рядка {{row}} у файлі",
+    "import_merge_errors_heading": "{{count}} рядків містять помилки перевірки та будуть пропущені",
+    "import_merge_footer_summary": "Додати: {{add}}, оновити: {{update}}, пропустити: {{skip}}",
+    "import_merge_result": "Імпортовано {{imported}}, оновлено {{updated}}, пропущено {{skipped}}, помилок {{failure}}.",
+    "import_merge_field_coverage": "Термін гарантії",
+    "import_merge_field_status": "Статус архіву / анулювання",
+    "import_merge_field_attachments": "Документи та звернення"
   },
   "languages": {
     "en": "English",

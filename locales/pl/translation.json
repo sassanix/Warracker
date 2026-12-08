@@ -558,7 +558,15 @@
     "export_zip": "Eksportuj ZIP",
     "show_qr_code": "Pokaż kod QR",
     "scan_invoice": "Skanuj fakturę",
-    "use_scanned_values": "Użyj tych wartości"
+    "use_scanned_values": "Użyj tych wartości",
+    "keep_existing": "Zachowaj istniejące",
+    "overwrite_existing": "Nadpisz istniejące",
+    "choose_fields": "Wybierz pola",
+    "keep_both": "Zachowaj oba",
+    "skip_duplicate": "Pomiń duplikat",
+    "confirm_import": "Potwierdź import",
+    "show_all_fields": "Pokaż wszystkie pola",
+    "show_differences_only": "Pokaż tylko różnice"
   },
   "filters": {
     "all_status": "Wszystkie statusy",
@@ -837,7 +845,22 @@
     "ocr_pick_item": "Wybierz artykuł objęty gwarancją",
     "ocr_raw_text": "Surowy zeskanowany tekst",
     "ocr_failed": "Skanowanie faktury nie powiodło się. Plik został załączony jako faktura.",
-    "ocr_date_ambiguous": "Datę zakupu można odczytać na dwa sposoby; sprawdź ją."
+    "ocr_date_ambiguous": "Datę zakupu można odczytać na dwa sposoby; sprawdź ją.",
+    "import_merge_title": "Rozwiąż zduplikowane gwarancje",
+    "import_merge_summary": "{{newCount}} nowych, {{conflicts}} duplikatów, {{errors}} błędów",
+    "import_merge_apply_all": "Zastosuj do wszystkich duplikatów:",
+    "import_merge_existing_col": "Istniejące (bieżące)",
+    "import_merge_incoming_col": "Przychodzące (import)",
+    "import_merge_field_col": "Pole",
+    "import_merge_matches_existing": "Pasuje do istniejącej gwarancji",
+    "import_merge_identical": "Identyczne z istniejącym",
+    "import_merge_intra_file": "Duplikat wiersza {{row}} w pliku",
+    "import_merge_errors_heading": "{{count}} wiersz(y) zawiera błędy walidacji i zostanie pominiętych",
+    "import_merge_footer_summary": "Dodanych: {{add}}, zaktualizowanych: {{update}}, pominiętych: {{skip}}",
+    "import_merge_result": "Zaimportowano {{imported}}, zaktualizowano {{updated}}, pominięto {{skipped}}, błędów {{failure}}.",
+    "import_merge_field_coverage": "Zakres gwarancji",
+    "import_merge_field_status": "Status archiwizacji / unieważnienia",
+    "import_merge_field_attachments": "Dokumenty i roszczenia"
   },
   "languages": {
     "en": "English",

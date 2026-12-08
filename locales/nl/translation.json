@@ -552,7 +552,15 @@
     "export_zip": "ZIP exporteren",
     "show_qr_code": "QR-code weergeven",
     "scan_invoice": "Factuur scannen",
-    "use_scanned_values": "Deze waarden gebruiken"
+    "use_scanned_values": "Deze waarden gebruiken",
+    "keep_existing": "Bestaande behouden",
+    "overwrite_existing": "Bestaande overschrijven",
+    "choose_fields": "Velden kiezen",
+    "keep_both": "Beide behouden",
+    "skip_duplicate": "Duplicaat overslaan",
+    "confirm_import": "Importeren bevestigen",
+    "show_all_fields": "Alle velden tonen",
+    "show_differences_only": "Alleen verschillen tonen"
   },
   "filters": {
     "all_status": "Alle statussen",
@@ -831,7 +839,22 @@
     "ocr_pick_item": "Kies het artikel met garantie",
     "ocr_raw_text": "Onbewerkte gescande tekst",
     "ocr_failed": "Factuurscan mislukt. Het bestand is als factuur bijgevoegd.",
-    "ocr_date_ambiguous": "De aankoopdatum kan op twee manieren worden gelezen; controleer deze."
+    "ocr_date_ambiguous": "De aankoopdatum kan op twee manieren worden gelezen; controleer deze.",
+    "import_merge_title": "Dubbele garanties oplossen",
+    "import_merge_summary": "{{newCount}} nieuw, {{conflicts}} duplicaat/duplicaten, {{errors}} fout(en)",
+    "import_merge_apply_all": "Toepassen op alle duplicaten:",
+    "import_merge_existing_col": "Bestaand (huidig)",
+    "import_merge_incoming_col": "Inkomend (import)",
+    "import_merge_field_col": "Veld",
+    "import_merge_matches_existing": "Komt overeen met bestaande garantie",
+    "import_merge_identical": "Identiek aan bestaand",
+    "import_merge_intra_file": "Duplicaat van rij {{row}} in bestand",
+    "import_merge_errors_heading": "{{count}} rij(en) bevatten validatiefouten en worden overgeslagen",
+    "import_merge_footer_summary": "Toevoegen: {{add}}, bijwerken: {{update}}, overslaan: {{skip}}",
+    "import_merge_result": "{{imported}} geïmporteerd, {{updated}} bijgewerkt, {{skipped}} overgeslagen, {{failure}} mislukt.",
+    "import_merge_field_coverage": "Garantiedekking",
+    "import_merge_field_status": "Archief- / ongeldigheidsstatus",
+    "import_merge_field_attachments": "Documenten & claims"
   },
   "languages": {
     "en": "Engels",

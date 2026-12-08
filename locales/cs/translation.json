@@ -559,7 +559,15 @@
     "export_zip": "Exportovat ZIP",
     "show_qr_code": "Zobrazit QR kód",
     "scan_invoice": "Naskenovat fakturu",
-    "use_scanned_values": "Použít tyto hodnoty"
+    "use_scanned_values": "Použít tyto hodnoty",
+    "keep_existing": "Ponechat stávající",
+    "overwrite_existing": "Přepsat stávající",
+    "choose_fields": "Vybrat pole",
+    "keep_both": "Ponechat obojí",
+    "skip_duplicate": "Přeskočit duplikát",
+    "confirm_import": "Potvrdit import",
+    "show_all_fields": "Zobrazit všechna pole",
+    "show_differences_only": "Zobrazit pouze rozdíly"
   },
   "filters": {
     "all_status": "Všechny stavy",
@@ -838,7 +846,22 @@
     "ocr_pick_item": "Vyberte položku, na kterou se vztahuje záruka",
     "ocr_raw_text": "Nezpracovaný naskenovaný text",
     "ocr_failed": "Skenování faktury se nezdařilo. Soubor byl připojen jako faktura.",
-    "ocr_date_ambiguous": "Datum nákupu lze přečíst dvěma způsoby; zkontrolujte ho."
+    "ocr_date_ambiguous": "Datum nákupu lze přečíst dvěma způsoby; zkontrolujte ho.",
+    "import_merge_title": "Vyřešit duplicitní záruky",
+    "import_merge_summary": "{{newCount}} nových, {{conflicts}} duplicit, {{errors}} chyb",
+    "import_merge_apply_all": "Použít na všechny duplicity:",
+    "import_merge_existing_col": "Stávající (aktuální)",
+    "import_merge_incoming_col": "Příchozí (import)",
+    "import_merge_field_col": "Pole",
+    "import_merge_matches_existing": "Odpovídá stávající záruce",
+    "import_merge_identical": "Shodné se stávající",
+    "import_merge_intra_file": "Duplikát řádku {{row}} v souboru",
+    "import_merge_errors_heading": "{{count}} řádků obsahuje chyby ověření a bude přeskočeno",
+    "import_merge_footer_summary": "Přidá se {{add}}, aktualizuje {{update}}, přeskočí {{skip}}",
+    "import_merge_result": "Importováno {{imported}}, aktualizováno {{updated}}, přeskočeno {{skipped}}, selhalo {{failure}}.",
+    "import_merge_field_coverage": "Platnost záruky",
+    "import_merge_field_status": "Stav archivace / zrušení",
+    "import_merge_field_attachments": "Dokumenty a reklamace"
   },
   "languages": {
     "en": "Angličtina",

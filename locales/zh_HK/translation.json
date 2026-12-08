@@ -552,7 +552,15 @@
     "export_zip": "匯出 ZIP",
     "show_qr_code": "顯示二維碼",
     "scan_invoice": "掃描發票",
-    "use_scanned_values": "使用這些值"
+    "use_scanned_values": "使用這些值",
+    "keep_existing": "保留現有資料",
+    "overwrite_existing": "覆蓋現有資料",
+    "choose_fields": "選擇欄位",
+    "keep_both": "保留兩者",
+    "skip_duplicate": "略過重複項目",
+    "confirm_import": "確認匯入",
+    "show_all_fields": "顯示全部欄位",
+    "show_differences_only": "僅顯示差異"
   },
   "filters": {
     "all_status": "所有狀態",
@@ -831,7 +839,22 @@
     "ocr_pick_item": "選擇保修商品",
     "ocr_raw_text": "掃描的原始文字",
     "ocr_failed": "發票掃描失敗。檔案已作為發票附加。",
-    "ocr_date_ambiguous": "購買日期有兩種讀法，請檢查。"
+    "ocr_date_ambiguous": "購買日期有兩種讀法，請檢查。",
+    "import_merge_title": "處理重複保養紀錄",
+    "import_merge_summary": "{{newCount}} 項新增，{{conflicts}} 項重複，{{errors}} 項錯誤",
+    "import_merge_apply_all": "套用到全部重複項目：",
+    "import_merge_existing_col": "現有資料（目前）",
+    "import_merge_incoming_col": "匯入資料（新檔案）",
+    "import_merge_field_col": "欄位",
+    "import_merge_matches_existing": "與現有保養紀錄相符",
+    "import_merge_identical": "與現有紀錄完全相同",
+    "import_merge_intra_file": "與檔案第 {{row}} 行重複",
+    "import_merge_errors_heading": "{{count}} 行有驗證錯誤，將會略過",
+    "import_merge_footer_summary": "將新增 {{add}} 項，更新 {{update}} 項，略過 {{skip}} 項",
+    "import_merge_result": "已匯入 {{imported}} 項，更新 {{updated}} 項，略過 {{skipped}} 項，失敗 {{failure}} 項。",
+    "import_merge_field_coverage": "保養期限",
+    "import_merge_field_status": "封存 / 作廢狀態",
+    "import_merge_field_attachments": "文件與索償紀錄"
   },
   "languages": {
     "en": "English",

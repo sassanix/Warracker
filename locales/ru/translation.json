@@ -613,7 +613,15 @@
     "export_zip": "Экспорт в ZIP",
     "show_qr_code": "Показать QR-код",
     "scan_invoice": "Сканировать счёт",
-    "use_scanned_values": "Использовать эти значения"
+    "use_scanned_values": "Использовать эти значения",
+    "keep_existing": "Оставить текущие",
+    "overwrite_existing": "Перезаписать текущие",
+    "choose_fields": "Выбрать поля",
+    "keep_both": "Оставить оба",
+    "skip_duplicate": "Пропустить дубликат",
+    "confirm_import": "Подтвердить импорт",
+    "show_all_fields": "Показать все поля",
+    "show_differences_only": "Показать только отличия"
   },
   "filters": {
     "all_status": "Все статусы",
@@ -892,7 +900,22 @@
     "ocr_pick_item": "Выберите товар с гарантией",
     "ocr_raw_text": "Необработанный отсканированный текст",
     "ocr_failed": "Не удалось отсканировать счёт. Файл прикреплён как счёт.",
-    "ocr_date_ambiguous": "Дату покупки можно прочитать двояко; проверьте её."
+    "ocr_date_ambiguous": "Дату покупки можно прочитать двояко; проверьте её.",
+    "import_merge_title": "Разрешение дубликатов гарантий",
+    "import_merge_summary": "{{newCount}} новых, {{conflicts}} дубликат(ов), {{errors}} ошибок",
+    "import_merge_apply_all": "Применить ко всем дубликатам:",
+    "import_merge_existing_col": "Существующие (текущие)",
+    "import_merge_incoming_col": "Импортируемые (новые)",
+    "import_merge_field_col": "Поле",
+    "import_merge_matches_existing": "Совпадает с существующей гарантией",
+    "import_merge_identical": "Идентично существующей",
+    "import_merge_intra_file": "Дубликат строки {{row}} в файле",
+    "import_merge_errors_heading": "{{count}} строк(и) содержат ошибки проверки и будут пропущены",
+    "import_merge_footer_summary": "Добавить: {{add}}, обновить: {{update}}, пропустить: {{skip}}",
+    "import_merge_result": "Импортировано {{imported}}, обновлено {{updated}}, пропущено {{skipped}}, ошибок {{failure}}.",
+    "import_merge_field_coverage": "Срок гарантии",
+    "import_merge_field_status": "Статус архива / аннулирования",
+    "import_merge_field_attachments": "Документы и обращения"
   },
   "languages": {
     "en": "English",
