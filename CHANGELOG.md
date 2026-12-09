@@ -2,6 +2,9 @@
 
 ## 1.1.0 - Unreleased
 
+- **JWT session revocation hardening (GHSA-252h-43fr-xj3g):** token decoding now requires the `exp`, `iat`, `sub`, and `jti` claims that Warracker issues, and authentication fails closed when a token has no session identifier. Signed tokens that omit expiry or `jti` can no longer bypass logout, password-change, or password-reset session revocation.
+  - _Files: `backend/auth_utils.py`, `tests/test_token_revocation.py`_
+
 - **Interactive duplicate detection and merging on CSV & Backup ZIP import (#179):**
   - Importing a `.csv` or Backup `.zip` now previews the file first via `POST /api/warranties/import/preview` (read-only, zero DB or disk writes). Clean imports with no duplicates proceed straight through with zero extra clicks; when duplicates are found (matching existing warranties by `(ProductName, PurchaseDate)` case-insensitively or repeated within the same file), a side-by-side **Resolve duplicate warranties** modal opens with **Existing (current)** on the left and **Incoming (import)** on the right.
   - **Per-row, per-field, and bulk conflict resolution:** each duplicate can be resolved as **Keep existing** (skip, default), **Overwrite existing** (update in place), **Choose fields** (click individual differing fields on the left or right, grouping `is_lifetime`, duration, and `expiration_date` atomically as Warranty coverage), or **Keep both** (preserving the existing `Name (1)` auto-suffix behavior). Bulk action buttons (**Keep existing**, **Overwrite existing**, **Keep both**) update all conflicts at once, and intra-file duplicates can be skipped or imported as copies.
