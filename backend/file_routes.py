@@ -11,7 +11,7 @@ from flask import Blueprint, Response, current_app, jsonify, request, send_from_
 from werkzeug.security import safe_join
 
 from .auth_utils import admin_required, token_required
-from .db_handler import get_db_connection, release_db_connection
+from .db_handler import check_global_view_access, get_db_connection, release_db_connection
 from .paperless_access import (
     check_paperless_document_access,
     claim_upload_ownership,
@@ -124,14 +124,8 @@ def _check_file_access(cur, db_search_path, user_id, is_admin):
     def _is_global_view_allowed():
         nonlocal global_view_allowed
         if global_view_allowed is None:
-            cur.execute(
-                "SELECT key, value FROM site_settings "
-                "WHERE key IN ('global_view_enabled', 'global_view_admin_only')"
-            )
-            settings = {row[0]: row[1] for row in cur.fetchall()}
-            global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
-            admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
-            global_view_allowed = global_view_enabled and (not admin_only or is_admin)
+            global_view_allowed = (
+                check_global_view_access(is_admin, cur=cur) is None)
         return global_view_allowed
 
     if photo_results:

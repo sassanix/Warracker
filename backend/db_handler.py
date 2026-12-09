@@ -333,7 +333,11 @@ def get_site_setting(setting_name: str, default_value: str = '') -> str:
 
 
 def check_global_view_access(is_admin: bool, cur=None) -> Optional[Tuple[str, int]]:
-    """Return (error_message, status_code) if global view is denied, else None."""
+    """Return (error_message, status_code) if global view is denied, else None.
+
+    Missing or unreadable settings fail closed. Fresh installs still get
+    the intended shared-instance posture from the migration seed rows.
+    """
     if cur is not None:
         cur.execute(
             "SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')"
@@ -342,11 +346,11 @@ def check_global_view_access(is_admin: bool, cur=None) -> Optional[Tuple[str, in
     else:
         settings = get_site_settings(
             ['global_view_enabled', 'global_view_admin_only'],
-            {'global_view_enabled': 'true', 'global_view_admin_only': 'false'},
+            {'global_view_enabled': 'false', 'global_view_admin_only': 'true'},
         )
-    if settings.get('global_view_enabled', 'true').lower() != 'true':
+    if str(settings.get('global_view_enabled', 'false')).lower() != 'true':
         return "Global view is disabled by administrator", 403
-    if settings.get('global_view_admin_only', 'false').lower() == 'true' and not is_admin:
+    if str(settings.get('global_view_admin_only', 'true')).lower() == 'true' and not is_admin:
         return "Global view is restricted to administrators only", 403
     return None
 

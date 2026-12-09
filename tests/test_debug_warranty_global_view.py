@@ -40,8 +40,9 @@ def _global_view(db_connection):
         for key in ("global_view_enabled", "global_view_admin_only"):
             if key in saved:
                 cur.execute(
-                    "UPDATE site_settings SET value = %s WHERE key = %s",
-                    (saved[key], key),
+                    "INSERT INTO site_settings (key, value) VALUES (%s, %s) "
+                    "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                    (key, saved[key]),
                 )
             else:
                 cur.execute("DELETE FROM site_settings WHERE key = %s", (key,))
@@ -104,3 +105,52 @@ def test_missing_warranty_global_view_on(client, scenario, _global_view):
     _global_view("true", "false")
     r = client.get("/api/debug/warranty/999999", headers=scenario.other)
     assert r.status_code == 404
+
+
+def test_missing_global_view_rows_fail_closed(
+        client, scenario, _global_view, db_connection):
+    _global_view("true", "false")
+    with db_connection.cursor() as cur:
+        cur.execute(
+            "DELETE FROM site_settings "
+            "WHERE key IN ('global_view_enabled', 'global_view_admin_only')"
+        )
+    db_connection.commit()
+
+    r = client.get(
+        f"/api/debug/warranty/{scenario.wid}", headers=scenario.other)
+    assert r.status_code == 404
+    r = client.get("/api/warranties/global", headers=scenario.other)
+    assert r.status_code == 403
+
+
+def test_missing_admin_only_row_fails_closed_for_non_admin(
+        client, scenario, _global_view, db_connection):
+    _global_view("true", "false")
+    with db_connection.cursor() as cur:
+        cur.execute(
+            "DELETE FROM site_settings WHERE key = 'global_view_admin_only'")
+    db_connection.commit()
+
+    r = client.get(
+        f"/api/debug/warranty/{scenario.wid}", headers=scenario.other)
+    assert r.status_code == 404
+    r = client.get("/api/warranties/global", headers=scenario.other)
+    assert r.status_code == 403
+
+
+def test_admin_settings_do_not_resurrect_missing_global_view_rows(
+        client, scenario, _global_view, db_connection):
+    _global_view("true", "false")
+    with db_connection.cursor() as cur:
+        cur.execute(
+            "DELETE FROM site_settings "
+            "WHERE key IN ('global_view_enabled', 'global_view_admin_only')"
+        )
+    db_connection.commit()
+
+    r = client.get("/api/admin/settings", headers=scenario.admin)
+    assert r.status_code == 200, r.get_data(as_text=True)
+    settings = r.get_json()
+    assert settings["global_view_enabled"] == "false"
+    assert settings["global_view_admin_only"] == "true"
