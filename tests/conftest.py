@@ -95,6 +95,16 @@ def client(app):
     return app.test_client()
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limiters():
+    """Keep in-memory auth rate limits from leaking between tests."""
+    from backend.rate_limit import clear_all_rate_limiters
+
+    clear_all_rate_limiters()
+    yield
+    clear_all_rate_limiters()
+
+
 _counter = itertools.count(1)
 
 

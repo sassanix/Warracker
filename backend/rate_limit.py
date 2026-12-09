@@ -8,6 +8,11 @@ LOGIN_IP_MAX_FAILURES = 100
 LOGIN_WINDOW_SECONDS = 300
 RESET_MAX_REQUESTS = 5
 RESET_WINDOW_SECONDS = 3600
+PASSWORD_VERIFICATION_MAX_FAILURES = 10
+PASSWORD_VERIFICATION_IP_MAX_FAILURES = 100
+PASSWORD_VERIFICATION_WINDOW_SECONDS = 300
+REGISTRATION_MAX_ATTEMPTS = 20
+REGISTRATION_WINDOW_SECONDS = 3600
 MAX_TRACKED_KEYS = 10000
 
 
@@ -69,10 +74,21 @@ class _AttemptTracker:
         with self._lock:
             self._attempts.pop(key, None)
 
+    def clear_all(self):
+        with self._lock:
+            self._attempts.clear()
+            self._writes_since_sweep = 0
+
 
 _login_tracker = _AttemptTracker(default_window=LOGIN_WINDOW_SECONDS)
 _login_ip_tracker = _AttemptTracker(default_window=LOGIN_WINDOW_SECONDS)
 _reset_tracker = _AttemptTracker(default_window=RESET_WINDOW_SECONDS)
+_password_verification_tracker = _AttemptTracker(
+    default_window=PASSWORD_VERIFICATION_WINDOW_SECONDS)
+_password_verification_ip_tracker = _AttemptTracker(
+    default_window=PASSWORD_VERIFICATION_WINDOW_SECONDS)
+_registration_tracker = _AttemptTracker(
+    default_window=REGISTRATION_WINDOW_SECONDS)
 
 
 def _login_key(ip_address, username):
@@ -102,3 +118,62 @@ def reset_request_limited(email):
 
 def record_reset_request(email):
     _reset_tracker.record((email or "").lower(), RESET_WINDOW_SECONDS)
+
+
+def _password_verification_key(user_id):
+    return ("user", str(user_id))
+
+
+def password_verification_limited(ip_address, user_id):
+    return (
+        _password_verification_tracker.is_limited(
+            _password_verification_key(user_id),
+            PASSWORD_VERIFICATION_MAX_FAILURES,
+            PASSWORD_VERIFICATION_WINDOW_SECONDS,
+        )
+        or (
+            bool(ip_address)
+            and _password_verification_ip_tracker.is_limited(
+                ip_address,
+                PASSWORD_VERIFICATION_IP_MAX_FAILURES,
+                PASSWORD_VERIFICATION_WINDOW_SECONDS,
+            )
+        )
+    )
+
+
+def record_password_verification_failure(ip_address, user_id):
+    _password_verification_tracker.record(
+        _password_verification_key(user_id),
+        PASSWORD_VERIFICATION_WINDOW_SECONDS,
+    )
+    if ip_address:
+        _password_verification_ip_tracker.record(
+            ip_address, PASSWORD_VERIFICATION_WINDOW_SECONDS)
+
+
+def clear_password_verification_failures(user_id):
+    _password_verification_tracker.clear(_password_verification_key(user_id))
+
+
+def registration_limited(ip_address):
+    return _registration_tracker.is_limited(
+        ip_address or "", REGISTRATION_MAX_ATTEMPTS, REGISTRATION_WINDOW_SECONDS)
+
+
+def record_registration_attempt(ip_address):
+    _registration_tracker.record(
+        ip_address or "", REGISTRATION_WINDOW_SECONDS)
+
+
+def clear_all_rate_limiters():
+    """Clear every auth rate limiter. Used for test isolation."""
+    for tracker in (
+        _login_tracker,
+        _login_ip_tracker,
+        _reset_tracker,
+        _password_verification_tracker,
+        _password_verification_ip_tracker,
+        _registration_tracker,
+    ):
+        tracker.clear_all()
