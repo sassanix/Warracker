@@ -370,6 +370,7 @@ def get_site_settings():
                     missing_rows,
                 )
                 conn.commit()
+                invalidate_site_settings_cache([k for k, _ in missing_rows])
 
             settings_to_return['oidc_client_secret_set'] = bool(raw_settings.get('oidc_client_secret'))
             settings_to_return['paperless_api_token_set'] = bool(raw_settings.get('paperless_api_token'))

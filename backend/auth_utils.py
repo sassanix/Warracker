@@ -36,11 +36,11 @@ def decode_token_payload(token):
     """Decode a JWT token and return the full payload, or None.
 
     Issued tokens always carry exp, iat, sub, and jti. Require all four
-    so a signed token cannot omit expiry or the session identifier that
-    revocation checks depend on.
+    and verify sub/jti are well-formed non-empty strings so a signed token
+    cannot omit expiry or bypass session revocation checks.
     """
     try:
-        return jwt.decode(
+        payload = jwt.decode(
             token,
             current_app.config['SECRET_KEY'],
             algorithms=['HS256'],
@@ -48,6 +48,13 @@ def decode_token_payload(token):
         )
     except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
         return None
+    sub = payload.get('sub')
+    jti = payload.get('jti')
+    if not isinstance(sub, str) or not sub.isdigit() or int(sub) <= 0:
+        return None
+    if not isinstance(jti, str) or not jti.strip():
+        return None
+    return payload
 
 
 def decode_token(token):
@@ -71,7 +78,7 @@ def _fetch_authenticated_user(conn, cur, user_id, session_jti):
 
     Returns (user_tuple_or_None, has_owner_column, session_revoked).
     """
-    if not session_jti:
+    if not isinstance(session_jti, str) or not session_jti.strip():
         return None, True, True
     session_col = f", {_SESSION_EXISTS_EXPR}"
     params = (session_jti, user_id)

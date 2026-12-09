@@ -195,3 +195,94 @@ def test_registration_attempts_capped_per_ip(client, monkeypatch):
     r = _register()
     assert r.status_code == 429
     assert "Too many registration attempts" in r.get_json()["message"]
+
+
+def test_password_verification_endpoints_share_counter_handle_overlong_and_reset_on_success(
+        client, user_factory):
+    user = user_factory()
+    overlong_pw = "A" * 80
+
+    # Wrong passwords across profile, change-email, account, and overlong password
+    # all return 401 (never 500) and count toward the shared account lockout.
+    assert client.put(
+        "/api/auth/profile",
+        headers=user["headers"],
+        json={
+            "first_name": "Test",
+            "last_name": "User",
+            "email": f"{user['username']}-a@test.local",
+            "current_password": overlong_pw,
+        },
+    ).status_code == 401
+    assert client.post(
+        "/api/auth/change-email",
+        headers=user["headers"],
+        json={
+            "new_email": f"{user['username']}-b@test.local",
+            "password": overlong_pw,
+        },
+    ).status_code == 401
+    assert client.delete(
+        "/api/auth/account",
+        headers=user["headers"],
+        json={"password": overlong_pw},
+    ).status_code == 401
+
+    # A valid verification before hitting the limit clears the account counter.
+    r_ok = client.post(
+        "/api/auth/change-email",
+        headers=user["headers"],
+        json={
+            "new_email": f"{user['username']}-ok@test.local",
+            "password": "TestPass123!",
+        },
+    )
+    assert r_ok.status_code == 200, r_ok.get_data(as_text=True)
+
+    # Now it takes a full 10 new failures across endpoints to trigger 429.
+    for idx in range(10):
+        r = client.post(
+            "/api/auth/change-email",
+            headers=user["headers"],
+            json={
+                "new_email": f"{user['username']}-{idx}@test.local",
+                "password": "WrongPass123!",
+            },
+        )
+        assert r.status_code == 401
+    r_locked = client.delete(
+        "/api/auth/account",
+        headers=user["headers"],
+        json={"password": "TestPass123!"},
+    )
+    assert r_locked.status_code == 429
+
+
+def test_password_reset_completion_rate_limited_and_skips_bcrypt_for_invalid_token(
+        client, monkeypatch):
+    monkeypatch.setattr("backend.rate_limit.PASSWORD_RESET_MAX_FAILURES", 3)
+
+    bcrypt_calls = []
+    import backend.auth_routes as auth_routes
+    real_generate = auth_routes.bcrypt.generate_password_hash
+
+    def _spy_generate(*args, **kwargs):
+        bcrypt_calls.append(True)
+        return real_generate(*args, **kwargs)
+
+    monkeypatch.setattr(auth_routes.bcrypt, "generate_password_hash", _spy_generate)
+
+    for idx in range(3):
+        r = client.post(
+            "/api/auth/password/reset",
+            json={"token": f"bogus-token-{idx}", "password": "NewValidPass123!"},
+        )
+        assert r.status_code == 400
+    assert bcrypt_calls == [], "Invalid reset tokens must not trigger bcrypt hashing"
+
+    r_limited = client.post(
+        "/api/auth/password/reset",
+        json={"token": "bogus-token-4", "password": "NewValidPass123!"},
+    )
+    assert r_limited.status_code == 429
+    assert "Too many failed password reset attempts" in r_limited.get_json()["message"]

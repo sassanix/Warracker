@@ -155,3 +155,27 @@ def test_token_without_jti_or_exp_is_rejected(client, user_factory):
                    headers={"Authorization": f"Bearer {forged}"})
     assert r.status_code == 401
     assert r.get_json()["message"] == "Invalid or expired token!"
+
+
+def test_token_with_empty_or_malformed_jti_or_sub_is_rejected(client, user_factory):
+    user = user_factory()
+    token = _login(client, user["username"], "TestPass123!")
+    user_id = _user_id_from_token(token)
+    now = datetime.now(UTC)
+    exp = now + timedelta(hours=24)
+
+    bad_payloads = [
+        {"exp": exp, "iat": now, "sub": str(user_id), "jti": ""},
+        {"exp": exp, "iat": now, "sub": str(user_id), "jti": "   "},
+        {"exp": exp, "iat": now, "sub": str(user_id), "jti": None},
+        {"exp": exp, "iat": now, "sub": str(user_id), "jti": {"nested": True}},
+        {"exp": exp, "iat": now, "sub": "not-an-int", "jti": str(uuid.uuid4())},
+        {"exp": exp, "iat": now, "sub": "", "jti": str(uuid.uuid4())},
+        {"exp": exp, "sub": str(user_id), "jti": str(uuid.uuid4())},
+    ]
+    for payload in bad_payloads:
+        forged = jwt.encode(payload, SECRET_KEY, algorithm="HS256")
+        r = client.get("/api/auth/user",
+                       headers={"Authorization": f"Bearer {forged}"})
+        assert r.status_code == 401, (payload, r.status_code, r.get_data(as_text=True))
+        assert r.get_json()["message"] == "Invalid or expired token!"

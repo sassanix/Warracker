@@ -109,6 +109,9 @@ _counter = itertools.count(1)
 
 
 def _register(client, username=None):
+    from backend.rate_limit import _registration_tracker
+
+    _registration_tracker.clear_all()
     n = next(_counter)
     username = username or f"user{n}_{uuid.uuid4().hex[:6]}"
     r = client.post("/api/auth/register", json={

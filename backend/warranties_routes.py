@@ -95,7 +95,7 @@ from zoneinfo import available_timezones
 
 # Use relative imports for project modules
 try:
-    from .db_handler import get_db_connection, release_db_connection, get_site_settings, check_global_view_access
+    from .db_handler import get_db_connection, release_db_connection, check_global_view_access
     from .auth_utils import token_required, admin_required
     from .paperless_handler import get_paperless_handler
     from .paperless_access import user_can_link_paperless_document, record_paperless_document_owner
@@ -120,7 +120,7 @@ try:
     )
 except ImportError:
     # Fallback for development environment
-    from db_handler import get_db_connection, release_db_connection, get_site_settings, check_global_view_access
+    from db_handler import get_db_connection, release_db_connection, check_global_view_access
     from auth_utils import token_required, admin_required
     from paperless_handler import get_paperless_handler
     from paperless_access import user_can_link_paperless_document, record_paperless_document_owner
