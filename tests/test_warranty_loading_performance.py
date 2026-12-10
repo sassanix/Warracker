@@ -219,10 +219,15 @@ def test_check_file_access_indexed_photo_fast_path_and_authorization():
     """Product photos hit the indexed fast path in 1 query for owners without OR scans."""
     import logging
 
+    from backend.db_handler import check_global_view_access
+
     src = (BACKEND / "file_routes.py").read_text(encoding="utf-8")
     start = src.index("def _check_file_access(")
     end = src.index("\ndef _check_file_authorization(", start)
-    ns = {"logger": logging.getLogger("test_file_access")}
+    ns = {
+        "logger": logging.getLogger("test_file_access"),
+        "check_global_view_access": check_global_view_access,
+    }
     exec(src[start:end], ns)
     check_access = ns["_check_file_access"]
 

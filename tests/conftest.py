@@ -95,10 +95,23 @@ def client(app):
     return app.test_client()
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limiters():
+    """Keep in-memory auth rate limits from leaking between tests."""
+    from backend.rate_limit import clear_all_rate_limiters
+
+    clear_all_rate_limiters()
+    yield
+    clear_all_rate_limiters()
+
+
 _counter = itertools.count(1)
 
 
 def _register(client, username=None):
+    from backend.rate_limit import _registration_tracker
+
+    _registration_tracker.clear_all()
     n = next(_counter)
     username = username or f"user{n}_{uuid.uuid4().hex[:6]}"
     r = client.post("/api/auth/register", json={

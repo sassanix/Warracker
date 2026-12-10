@@ -333,20 +333,44 @@ def get_site_setting(setting_name: str, default_value: str = '') -> str:
 
 
 def check_global_view_access(is_admin: bool, cur=None) -> Optional[Tuple[str, int]]:
-    """Return (error_message, status_code) if global view is denied, else None."""
+    """Return (error_message, status_code) if global view is denied, else None.
+
+    Missing, NULL, malformed, or unreadable settings fail closed. Fresh
+    installs still get the intended shared-instance posture from the
+    migration seed rows.
+    """
+    fail_closed_defaults = {'global_view_enabled': 'false', 'global_view_admin_only': 'true'}
     if cur is not None:
-        cur.execute(
-            "SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')"
-        )
-        settings = dict(cur.fetchall())
+        conn = getattr(cur, 'connection', None)
+        use_savepoint = conn is not None and not getattr(conn, 'autocommit', True)
+        try:
+            if use_savepoint:
+                cur.execute("SAVEPOINT check_global_view_settings")
+            cur.execute(
+                "SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')"
+            )
+            settings = dict(cur.fetchall())
+            if use_savepoint:
+                cur.execute("RELEASE SAVEPOINT check_global_view_settings")
+        except Exception as exc:
+            logger.error(f"Error reading global view settings; failing closed: {exc}")
+            if use_savepoint:
+                try:
+                    cur.execute("ROLLBACK TO SAVEPOINT check_global_view_settings")
+                    cur.execute("RELEASE SAVEPOINT check_global_view_settings")
+                except Exception:
+                    pass
+            settings = fail_closed_defaults
     else:
         settings = get_site_settings(
             ['global_view_enabled', 'global_view_admin_only'],
-            {'global_view_enabled': 'true', 'global_view_admin_only': 'false'},
+            fail_closed_defaults,
         )
-    if settings.get('global_view_enabled', 'true').lower() != 'true':
+    enabled_raw = settings.get('global_view_enabled')
+    admin_only_raw = settings.get('global_view_admin_only')
+    if str(enabled_raw if enabled_raw is not None else 'false').strip().lower() != 'true':
         return "Global view is disabled by administrator", 403
-    if settings.get('global_view_admin_only', 'false').lower() == 'true' and not is_admin:
+    if str(admin_only_raw if admin_only_raw is not None else 'true').strip().lower() != 'false' and not is_admin:
         return "Global view is restricted to administrators only", 403
     return None
 

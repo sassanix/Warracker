@@ -145,6 +145,9 @@ def test_prop_reset_password_handles_naive_and_aware_expiry_and_is_single_use(
 ):
     """#216 & AUTH-08 & #302: both naive and aware UTC timestamps work cleanly
     without TypeError, expired tokens fail, valid tokens redeem AT MOST ONCE."""
+    from backend.rate_limit import clear_password_reset_failures
+
+    clear_password_reset_failures("127.0.0.1")
     user = user_factory()
     raw_token = f"raw_tok_{uuid.uuid4().hex}"
     expires = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=offset_seconds)

@@ -3,8 +3,9 @@
 Every issued JWT carries a jti bound to its user_sessions row, and
 token_required refuses a token whose session row is gone. Logout,
 password change, and password reset all delete session rows, so a
-captured token stops working after each. Tokens minted before jti
-existed carry no jti and are grandfathered until their 24h expiry.
+captured token stops working after each. Tokens without the required
+exp, iat, sub, and jti claims are rejected, including legacy tokens
+minted before jti existed.
 """
 import os
 import uuid
@@ -112,15 +113,69 @@ def test_token_with_unknown_jti_is_rejected(client, user_factory):
     assert r.get_json()["message"] == "Session expired or revoked!"
 
 
-def test_legacy_token_without_jti_is_grandfathered(client, user_factory):
+def test_token_without_jti_is_rejected(client, user_factory):
     user = user_factory()
     token = _login(client, user["username"], "TestPass123!")
     user_id = _user_id_from_token(token)
-    legacy = jwt.encode({
+    forged = jwt.encode({
         "exp": datetime.now(UTC) + timedelta(hours=24),
         "iat": datetime.now(UTC),
         "sub": str(user_id),
     }, SECRET_KEY, algorithm="HS256")
     r = client.get("/api/auth/user",
-                   headers={"Authorization": f"Bearer {legacy}"})
-    assert r.status_code == 200, r.get_data(as_text=True)
+                   headers={"Authorization": f"Bearer {forged}"})
+    assert r.status_code == 401
+    assert r.get_json()["message"] == "Invalid or expired token!"
+
+
+def test_token_without_exp_is_rejected(client, user_factory):
+    user = user_factory()
+    token = _login(client, user["username"], "TestPass123!")
+    user_id = _user_id_from_token(token)
+    forged = jwt.encode({
+        "iat": datetime.now(UTC),
+        "sub": str(user_id),
+        "jti": str(uuid.uuid4()),
+    }, SECRET_KEY, algorithm="HS256")
+    r = client.get("/api/auth/user",
+                   headers={"Authorization": f"Bearer {forged}"})
+    assert r.status_code == 401
+    assert r.get_json()["message"] == "Invalid or expired token!"
+
+
+def test_token_without_jti_or_exp_is_rejected(client, user_factory):
+    user = user_factory()
+    token = _login(client, user["username"], "TestPass123!")
+    user_id = _user_id_from_token(token)
+    forged = jwt.encode({
+        "iat": datetime.now(UTC),
+        "sub": str(user_id),
+    }, SECRET_KEY, algorithm="HS256")
+    r = client.get("/api/auth/user",
+                   headers={"Authorization": f"Bearer {forged}"})
+    assert r.status_code == 401
+    assert r.get_json()["message"] == "Invalid or expired token!"
+
+
+def test_token_with_empty_or_malformed_jti_or_sub_is_rejected(client, user_factory):
+    user = user_factory()
+    token = _login(client, user["username"], "TestPass123!")
+    user_id = _user_id_from_token(token)
+    now = datetime.now(UTC)
+    exp = now + timedelta(hours=24)
+
+    bad_payloads = [
+        {"exp": exp, "iat": now, "sub": str(user_id), "jti": ""},
+        {"exp": exp, "iat": now, "sub": str(user_id), "jti": "   "},
+        {"exp": exp, "iat": now, "sub": str(user_id), "jti": None},
+        {"exp": exp, "iat": now, "sub": str(user_id), "jti": {"nested": True}},
+        {"exp": exp, "iat": now, "sub": "not-an-int", "jti": str(uuid.uuid4())},
+        {"exp": exp, "iat": now, "sub": "", "jti": str(uuid.uuid4())},
+        {"exp": exp, "sub": str(user_id), "jti": str(uuid.uuid4())},
+    ]
+    for payload in bad_payloads:
+        forged = jwt.encode(payload, SECRET_KEY, algorithm="HS256")
+        r = client.get("/api/auth/user",
+                       headers={"Authorization": f"Bearer {forged}"})
+        assert r.status_code == 401, (payload, r.status_code, r.get_data(as_text=True))
+        assert r.get_json()["message"] == "Invalid or expired token!"

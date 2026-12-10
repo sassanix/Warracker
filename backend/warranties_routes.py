@@ -95,7 +95,7 @@ from zoneinfo import available_timezones
 
 # Use relative imports for project modules
 try:
-    from .db_handler import get_db_connection, release_db_connection, get_site_settings, check_global_view_access
+    from .db_handler import get_db_connection, release_db_connection, check_global_view_access
     from .auth_utils import token_required, admin_required
     from .paperless_handler import get_paperless_handler
     from .paperless_access import user_can_link_paperless_document, record_paperless_document_owner
@@ -120,7 +120,7 @@ try:
     )
 except ImportError:
     # Fallback for development environment
-    from db_handler import get_db_connection, release_db_connection, get_site_settings, check_global_view_access
+    from db_handler import get_db_connection, release_db_connection, check_global_view_access
     from auth_utils import token_required, admin_required
     from paperless_handler import get_paperless_handler
     from paperless_access import user_can_link_paperless_document, record_paperless_document_owner
@@ -4760,14 +4760,9 @@ def get_global_warranties():
         user_is_admin = request.user.get('is_admin', False)
         include_archived = request.args.get('include_archived', '').lower() == 'true'
 
-        settings = get_site_settings(
-            ['global_view_enabled', 'global_view_admin_only'],
-            {'global_view_enabled': 'true', 'global_view_admin_only': 'false'},
-        )
-        if settings.get('global_view_enabled', 'true').lower() != 'true':
-            return jsonify({"error": "Global view is disabled by administrator"}), 403
-        if settings.get('global_view_admin_only', 'false').lower() == 'true' and not user_is_admin:
-            return jsonify({"error": "Global view is restricted to administrators only"}), 403
+        denied = check_global_view_access(user_is_admin)
+        if denied is not None:
+            return jsonify({"error": denied[0]}), denied[1]
 
         conn = get_db_connection()
         conn.autocommit = True
@@ -4832,14 +4827,9 @@ def get_global_warranties_archived():
         user_id = request.user['id']
         user_is_admin = request.user.get('is_admin', False)
 
-        settings = get_site_settings(
-            ['global_view_enabled', 'global_view_admin_only'],
-            {'global_view_enabled': 'true', 'global_view_admin_only': 'false'},
-        )
-        if settings.get('global_view_enabled', 'true').lower() != 'true':
-            return jsonify({"error": "Global view is disabled by administrator"}), 403
-        if settings.get('global_view_admin_only', 'false').lower() == 'true' and not user_is_admin:
-            return jsonify({"error": "Global view is restricted to administrators only"}), 403
+        denied = check_global_view_access(user_is_admin)
+        if denied is not None:
+            return jsonify({"error": denied[0]}), denied[1]
 
         conn = get_db_connection()
         conn.autocommit = True
@@ -5009,11 +4999,7 @@ def get_warranty_debug(warranty_id):
             # Otherwise a non-admin is restricted to their own warranties.
             can_view_all = is_admin
             if not is_admin:
-                cur.execute("SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')")
-                settings = {row[0]: row[1] for row in cur.fetchall()}
-                global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
-                admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
-                can_view_all = global_view_enabled and not admin_only
+                can_view_all = check_global_view_access(False, cur=cur) is None
 
             # Check if warranty exists and user has access to it
             if can_view_all:
@@ -5125,13 +5111,7 @@ def get_warranty_expiry_history(warranty_id):
             # authenticated user when global view is enabled and not admin-only.
             can_view_all = is_admin
             if not is_admin:
-                cur.execute(
-                    "SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')"
-                )
-                settings = {row[0]: row[1] for row in cur.fetchall()}
-                global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
-                admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
-                can_view_all = global_view_enabled and not admin_only
+                can_view_all = check_global_view_access(False, cur=cur) is None
 
             if can_view_all:
                 cur.execute('SELECT id FROM warranties WHERE id = %s', (warranty_id,))
@@ -5492,15 +5472,7 @@ def get_claims(warranty_id):
         
         # If user doesn't own the warranty, check if global view access is allowed
         if not warranty:
-            # Check if global view is enabled and user has access
-            cur.execute("SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')")
-            settings = {row[0]: row[1] for row in cur.fetchall()}
-            
-            global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
-            admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
-            
-            # Check if user has global view access
-            if not global_view_enabled or (admin_only and not is_admin):
+            if check_global_view_access(is_admin, cur=cur) is not None:
                 return jsonify({'error': 'Warranty not found or access denied'}), 404
             
             # Check if warranty exists (regardless of ownership)
@@ -5595,11 +5567,7 @@ def _warranty_viewable_by(cur, warranty_id, user_id, is_admin):
         return None
     if is_admin or row[1] == user_id:
         return row
-    cur.execute("SELECT key, value FROM site_settings WHERE key IN ('global_view_enabled', 'global_view_admin_only')")
-    settings = {r[0]: r[1] for r in cur.fetchall()}
-    global_view_enabled = settings.get('global_view_enabled', 'true').lower() == 'true'
-    admin_only = settings.get('global_view_admin_only', 'false').lower() == 'true'
-    if global_view_enabled and not admin_only:
+    if check_global_view_access(False, cur=cur) is None:
         return row
     return None
 

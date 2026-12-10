@@ -288,4 +288,4 @@ def check_global_view_status():
         return jsonify({"enabled": allowed}), 200
     except Exception as e:
         logger.error(f"Error checking global view status: {e}")
-        return jsonify({"enabled": request.user.get('is_admin', False)}), 500
+        return jsonify({"enabled": False}), 500

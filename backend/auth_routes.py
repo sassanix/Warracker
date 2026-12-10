@@ -25,9 +25,17 @@ from .extensions import bcrypt
 from .localization import SUPPORTED_LANGUAGES
 from .rate_limit import (
     clear_login_failures,
+    clear_password_reset_failures,
+    clear_password_verification_failures,
     login_limited,
+    password_reset_limited,
+    password_verification_limited,
     record_login_failure,
+    record_password_reset_failure,
+    record_password_verification_failure,
+    record_registration_attempt,
     record_reset_request,
+    registration_limited,
     reset_request_limited,
 )
 from .utils import send_html_email
@@ -180,10 +188,35 @@ def _validate_new_password(password, prefix='Password'):
     return None
 
 
+def _password_verification_rate_limited(user_id):
+    return password_verification_limited(request.remote_addr, user_id)
+
+
+def _record_password_verification_failure(user_id):
+    record_password_verification_failure(request.remote_addr, user_id)
+
+
+def _too_many_password_verification_attempts():
+    return jsonify({
+        'message': 'Too many failed password verification attempts. Try again later!'
+    }), 429
+
+
+def _verify_current_password(password_hash, candidate):
+    """Verify a current-password candidate safely without raising on non-string or >72-byte input."""
+    if not isinstance(candidate, str) or not candidate or is_password_too_long(candidate):
+        return False
+    return bcrypt.check_password_hash(password_hash, candidate)
+
+
 @auth_bp.route('/register', methods=['POST'])
 def register():
     try:
-        data = request.get_json()
+        if registration_limited(request.remote_addr):
+            return jsonify({
+                'message': 'Too many registration attempts. Try again later!'
+            }), 429
+        data = request.get_json(silent=True) or {}
         with db_cursor() as (cur, conn):
             registration_enabled = True
             table_exists = True
@@ -222,6 +255,11 @@ def register():
             pw_err = _validate_new_password(password)
             if pw_err:
                 return jsonify({'message': pw_err}), 400
+            if registration_limited(request.remote_addr):
+                return jsonify({
+                    'message': 'Too many registration attempts. Try again later!'
+                }), 429
+            record_registration_attempt(request.remote_addr)
 
             password_hash = bcrypt.generate_password_hash(password).decode('utf-8')
 
@@ -535,8 +573,14 @@ def update_profile():
                     if current_row[1] is None:
                         return jsonify({'message': 'Email changes for single sign-on accounts must be made by an administrator.'}), 403
                     current_password = data.get('current_password', '')
-                    if not current_password or not bcrypt.check_password_hash(current_row[1], current_password):
+                    if not current_password:
                         return jsonify({'message': 'Incorrect current password!'}), 401
+                    if _password_verification_rate_limited(user_id):
+                        return _too_many_password_verification_attempts()
+                    if not _verify_current_password(current_row[1], current_password):
+                        _record_password_verification_failure(user_id)
+                        return jsonify({'message': 'Incorrect current password!'}), 401
+                    clear_password_verification_failures(user_id)
 
                     cur.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(%s) AND id != %s", (new_email, user_id))
                     if cur.fetchone():
@@ -601,8 +645,12 @@ def delete_account():
             if current_password_hash:
                 if not supplied_password or not isinstance(supplied_password, str):
                     return jsonify({'message': 'Current password is required to delete your account'}), 400
-                if not bcrypt.check_password_hash(current_password_hash, supplied_password):
+                if _password_verification_rate_limited(user_id):
+                    return _too_many_password_verification_attempts()
+                if not _verify_current_password(current_password_hash, supplied_password):
+                    _record_password_verification_failure(user_id)
                     return jsonify({'message': 'Incorrect password'}), 401
+                clear_password_verification_failures(user_id)
 
             delete_user_and_data(cur, conn, user_id)
         return jsonify({'message': 'Account deleted successfully'}), 200
@@ -625,16 +673,18 @@ def check_registration_status():
 @auth_bp.route('/password/reset', methods=['POST'])
 def reset_password():
     try:
-        data = request.get_json()
+        if password_reset_limited(request.remote_addr):
+            return jsonify({'message': 'Too many failed password reset attempts. Try again later!'}), 429
+        data = request.get_json(silent=True) or {}
         if not data.get('token') or not data.get('password'):
             return jsonify({'message': 'Token and password are required!'}), 400
 
         token, password = data['token'], data['password']
+        if not isinstance(token, str) or not isinstance(password, str):
+            return jsonify({'message': 'Token and password are required!'}), 400
         pw_err = _validate_new_password(password)
         if pw_err:
             return jsonify({'message': pw_err}), 400
-
-        password_hash = bcrypt.generate_password_hash(password).decode('utf-8')
 
         with db_cursor() as (cur, conn):
             cur.execute(
@@ -646,6 +696,7 @@ def reset_password():
             token_info = cur.fetchone()
             if not token_info:
                 conn.rollback()
+                record_password_reset_failure(request.remote_addr)
                 return jsonify({'message': 'Invalid or expired token!'}), 400
 
             user_id = token_info[0]
@@ -653,11 +704,14 @@ def reset_password():
             owner = cur.fetchone()
             if owner and owner[0] is not None and _oidc_only_mode_enabled(cur):
                 conn.rollback()
+                record_password_reset_failure(request.remote_addr)
                 return jsonify({'message': 'Invalid or expired token!'}), 400
 
+            password_hash = bcrypt.generate_password_hash(password).decode('utf-8')
             cur.execute('UPDATE users SET password_hash = %s WHERE id = %s', (password_hash, user_id))
             cur.execute('DELETE FROM user_sessions WHERE user_id = %s', (user_id,))
             conn.commit()
+            clear_password_reset_failures(request.remote_addr)
         return jsonify({'message': 'Password reset successful!'}), 200
     except Exception as e:
         current_app.logger.error(f"Password reset error: {e}")
@@ -669,7 +723,7 @@ def reset_password():
 def change_password():
     """Allow logged-in users to change their password."""
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         if not data.get('current_password') or not data.get('new_password'):
             return jsonify({'message': 'Current password and new password are required!'}), 400
 
@@ -686,8 +740,12 @@ def change_password():
                 return jsonify({'message': 'User not found!'}), 404
             if not user_data[0]:
                 return jsonify({'message': 'Password changes are not available for SSO-managed accounts!'}), 400
-            if not bcrypt.check_password_hash(user_data[0], current_password):
+            if _password_verification_rate_limited(user_id):
+                return _too_many_password_verification_attempts()
+            if not _verify_current_password(user_data[0], current_password):
+                _record_password_verification_failure(user_id)
                 return jsonify({'message': 'Incorrect current password!'}), 401
+            clear_password_verification_failures(user_id)
 
             new_hash = bcrypt.generate_password_hash(new_password).decode('utf-8')
             cur.execute('UPDATE users SET password_hash = %s WHERE id = %s', (new_hash, user_id))
@@ -964,8 +1022,12 @@ def request_email_change():
             current_password_hash, current_email = user_data
             if not current_password_hash:
                 return jsonify({'message': 'Password authentication is not configured for this account.'}), 400
-            if not bcrypt.check_password_hash(current_password_hash, password):
+            if _password_verification_rate_limited(user_id):
+                return _too_many_password_verification_attempts()
+            if not _verify_current_password(current_password_hash, password):
+                _record_password_verification_failure(user_id)
                 return jsonify({'message': 'Incorrect password'}), 401
+            clear_password_verification_failures(user_id)
             if new_email.lower() == current_email.lower():
                 return jsonify({'message': 'New email cannot be the same as the current email'}), 400
 

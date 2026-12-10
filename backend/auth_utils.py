@@ -33,11 +33,28 @@ def generate_token(user_id):
 
 
 def decode_token_payload(token):
-    """Decode a JWT token and return the full payload, or None."""
+    """Decode a JWT token and return the full payload, or None.
+
+    Issued tokens always carry exp, iat, sub, and jti. Require all four
+    and verify sub/jti are well-formed non-empty strings so a signed token
+    cannot omit expiry or bypass session revocation checks.
+    """
     try:
-        return jwt.decode(token, current_app.config['SECRET_KEY'], algorithms=['HS256'])
+        payload = jwt.decode(
+            token,
+            current_app.config['SECRET_KEY'],
+            algorithms=['HS256'],
+            options={'require': ['exp', 'iat', 'sub', 'jti']},
+        )
     except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
         return None
+    sub = payload.get('sub')
+    jti = payload.get('jti')
+    if not isinstance(sub, str) or not sub.isdigit() or int(sub) <= 0:
+        return None
+    if not isinstance(jti, str) or not jti.strip():
+        return None
+    return payload
 
 
 def decode_token(token):
@@ -61,8 +78,10 @@ def _fetch_authenticated_user(conn, cur, user_id, session_jti):
 
     Returns (user_tuple_or_None, has_owner_column, session_revoked).
     """
-    session_col = f", {_SESSION_EXISTS_EXPR}" if session_jti else ""
-    params = (session_jti, user_id) if session_jti else (user_id,)
+    if not isinstance(session_jti, str) or not session_jti.strip():
+        return None, True, True
+    session_col = f", {_SESSION_EXISTS_EXPR}"
+    params = (session_jti, user_id)
     try:
         cur.execute(
             f"SELECT u.id, u.username, u.email, u.is_admin, u.is_owner, u.oidc_sub{session_col} "
@@ -85,11 +104,9 @@ def _fetch_authenticated_user(conn, cur, user_id, session_jti):
 
     if not row:
         return None, has_owner_column, False
-    if session_jti:
-        if not row[-1]:
-            return None, has_owner_column, True
-        return row[:-1], has_owner_column, False
-    return row, has_owner_column, False
+    if not row[-1]:
+        return None, has_owner_column, True
+    return row[:-1], has_owner_column, False
 
 
 def token_required(f):
