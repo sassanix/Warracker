@@ -3,10 +3,10 @@
  */
 window.i18n = {};
 
-const SUPPORTED_LANGUAGES = ['en', 'fr', 'es', 'de', 'it', 'cs', 'nl', 'hi', 'fa', 'ar', 'ru', 'uk', 'zh_CN', 'zh_HK', 'ja', 'pt', 'ko', 'tr', 'pl', 'he'];
+const SUPPORTED_LANGUAGES = ['en', 'fr', 'es', 'de', 'it', 'cs', 'nl', 'hi', 'fa', 'ar', 'ru', 'uk', 'zh_CN', 'zh_HK', 'ja', 'pt', 'ko', 'tr', 'pl', 'he', 'da'];
 const DEFAULT_LANGUAGE = 'en';
 const RTL_LANGUAGES = ['ar', 'fa', 'he'];
-const TRANSLATION_CACHE_VERSION = '20261213001';
+const TRANSLATION_CACHE_VERSION = '20261215001';
 const _translationMemoryCache = Object.create(null);
 let _isInitialI18nTranslate = false;
 

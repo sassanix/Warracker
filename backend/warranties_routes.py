@@ -5299,7 +5299,8 @@ def get_locales():
             'ko': '한국어',
             'tr': 'Türkçe',
             'pl': 'Polski',
-            'he': 'עברית'
+            'he': 'עברית',
+            'da': 'Dansk'
         }
         
         locales = []
