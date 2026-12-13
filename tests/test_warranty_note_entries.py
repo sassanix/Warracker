@@ -1,10 +1,10 @@
 """Team note entries on warranties (next release).
 
-Any authenticated user who may view a warranty may add a note entry to
-it, and each entry carries its author and timestamp. The warranty's own
-notes field is untouched. Deleting is for the entry author, the
-warranty owner, or an admin. With global view off, or restricted to
-admins, non-owners may neither view nor add.
+Only the warranty owner or an admin may add a note entry; global view
+is read-only for non-owners (GHSA-m6vc-fc4g-cr2h). Each entry carries
+its author and timestamp. The warranty's own notes field is untouched.
+Deleting is for the entry author, the warranty owner, or an admin.
+Non-owners may still view entries when global view allows it.
 """
 from types import SimpleNamespace
 
@@ -104,11 +104,12 @@ def test_owner_adds_entry(client, scenario, _global_view):
     assert body["warranty_id"] == scenario.wid
 
 
-def test_viewer_adds_entry_global_view_on(client, scenario, _global_view):
+def test_viewer_cannot_add_entry_global_view_on(client, scenario, _global_view):
     _global_view("true", "false")
     r = _add(client, scenario, scenario.viewer["headers"], "viewer entry")
-    assert r.status_code == 201, r.get_data(as_text=True)
-    assert r.get_json()["username"] == scenario.viewer["username"]
+    assert r.status_code == 404, r.get_data(as_text=True)
+    # Viewing the thread remains available under global view.
+    assert _list(client, scenario, scenario.viewer["headers"]).status_code == 200
 
 
 def test_admin_adds_entry(client, scenario, _global_view, _promoted_admin):
@@ -132,7 +133,7 @@ def test_viewer_add_forbidden_admin_only(client, scenario, _global_view):
 def test_list_entries_newest_first_by_default(client, scenario, _global_view):
     _global_view("true", "false")
     first = _add(client, scenario, scenario.owner["headers"], "list first").get_json()
-    second = _add(client, scenario, scenario.viewer["headers"], "list second").get_json()
+    second = _add(client, scenario, scenario.owner["headers"], "list second").get_json()
     r = _list(client, scenario, scenario.owner["headers"])
     assert r.status_code == 200, r.get_data(as_text=True)
     entries = r.get_json()
@@ -220,12 +221,12 @@ def test_validation_too_long(client, scenario):
     assert r.status_code == 201, r.get_data(as_text=True)
 
 
-def test_delete_by_author(client, scenario, _global_view):
+def test_delete_by_author(client, scenario, _global_view, _promoted_admin):
     _global_view("true", "false")
-    entry = _add(client, scenario, scenario.viewer["headers"], "author deletes").get_json()
+    entry = _add(client, scenario, scenario.admin["headers"], "author deletes").get_json()
     r = client.delete(
         f"/api/warranties/{scenario.wid}/notes/{entry['id']}",
-        headers=scenario.viewer["headers"],
+        headers=scenario.admin["headers"],
     )
     assert r.status_code == 200, r.get_data(as_text=True)
     ids = [e["id"] for e in _list(client, scenario, scenario.owner["headers"]).get_json()]
@@ -234,7 +235,7 @@ def test_delete_by_author(client, scenario, _global_view):
 
 def test_delete_by_owner(client, scenario, _global_view):
     _global_view("true", "false")
-    entry = _add(client, scenario, scenario.viewer["headers"], "owner deletes").get_json()
+    entry = _add(client, scenario, scenario.owner["headers"], "owner deletes").get_json()
     r = client.delete(
         f"/api/warranties/{scenario.wid}/notes/{entry['id']}",
         headers=scenario.owner["headers"],
@@ -244,7 +245,7 @@ def test_delete_by_owner(client, scenario, _global_view):
 
 def test_delete_by_admin(client, scenario, _global_view, _promoted_admin):
     _global_view("true", "false")
-    entry = _add(client, scenario, scenario.viewer["headers"], "admin deletes").get_json()
+    entry = _add(client, scenario, scenario.owner["headers"], "admin deletes").get_json()
     r = client.delete(
         f"/api/warranties/{scenario.wid}/notes/{entry['id']}",
         headers=scenario.admin["headers"],
@@ -254,7 +255,7 @@ def test_delete_by_admin(client, scenario, _global_view, _promoted_admin):
 
 def test_delete_forbidden_other_viewer(client, scenario, _global_view):
     _global_view("true", "false")
-    entry = _add(client, scenario, scenario.viewer["headers"], "not yours").get_json()
+    entry = _add(client, scenario, scenario.owner["headers"], "not yours").get_json()
     r = client.delete(
         f"/api/warranties/{scenario.wid}/notes/{entry['id']}",
         headers=scenario.other_viewer["headers"],
@@ -323,12 +324,12 @@ def test_note_entry_count_exposed_on_warranty_endpoints(
     personal = client.get("/api/warranties", headers=owner["headers"]).get_json()
     assert next(w for w in personal if w["id"] == wid)["note_entry_count"] == 0
 
-    # Add two team notes (owner + viewer)
+    # Add two team notes as the owner
     e1 = client.post(
         f"/api/warranties/{wid}/notes", json={"text": "first"}, headers=owner["headers"]
     )
     e2 = client.post(
-        f"/api/warranties/{wid}/notes", json={"text": "second"}, headers=viewer["headers"]
+        f"/api/warranties/{wid}/notes", json={"text": "second"}, headers=owner["headers"]
     )
     assert e1.status_code == 201 and e2.status_code == 201
 
@@ -341,7 +342,7 @@ def test_note_entry_count_exposed_on_warranty_endpoints(
 
     # Deleting one drops the count to 1
     d = client.delete(
-        f"/api/warranties/{wid}/notes/{e2.get_json()['id']}", headers=viewer["headers"]
+        f"/api/warranties/{wid}/notes/{e2.get_json()['id']}", headers=owner["headers"]
     )
     assert d.status_code == 200
     personal = client.get("/api/warranties", headers=owner["headers"]).get_json()

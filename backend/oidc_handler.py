@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 import uuid
 
 from flask import Blueprint, current_app, jsonify, redirect, url_for
+import psycopg2.errors
 import requests
 
 from .auth_utils import acquire_first_user_lock
@@ -72,6 +73,40 @@ def _userinfo_subject_matches(id_token_claims, userinfo):
     """True when the userinfo subject agrees with the ID token, or is absent (AUTH-11)."""
     userinfo_subject = userinfo.get('sub')
     return not userinfo_subject or userinfo_subject == id_token_claims.get('sub')
+
+
+def _claim_is_true(value):
+    """True only for an explicit boolean/string true claim value."""
+    return value is True or (isinstance(value, str) and value.strip().lower() == 'true')
+
+
+def _normalize_email_claim(value):
+    """Return a trimmed non-empty string email claim, or None."""
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
+
+
+def _extract_oidc_email(id_token_claims, userinfo):
+    """Extract (email, email_verified) from ID token and userinfo claims.
+
+    Prefers the ID token email when present. If the ID token omits
+    ``email_verified`` (``None``), accepts ``userinfo.email_verified``
+    only when userinfo asserts the same email address case-insensitively.
+    An explicit ``email_verified`` claim on the ID token is authoritative.
+    """
+    id_email = _normalize_email_claim(id_token_claims.get('email'))
+    ui_email = _normalize_email_claim(userinfo.get('email'))
+    if id_email:
+        id_verified_raw = id_token_claims.get('email_verified')
+        if id_verified_raw is not None:
+            return id_email, _claim_is_true(id_verified_raw)
+        if ui_email and ui_email.lower() == id_email.lower():
+            return id_email, _claim_is_true(userinfo.get('email_verified'))
+        return id_email, False
+    if ui_email:
+        return ui_email, _claim_is_true(userinfo.get('email_verified'))
+    return None, False
 
 
 def _provider_supports_pkce(issuer_url):
@@ -216,7 +251,7 @@ def oidc_callback_route():
         logger.error("[OIDC_HANDLER] userinfo subject does not match ID token subject; refusing login.")
         return _oidc_error_redirect("oidc_error=subject_mismatch")
 
-    email = token_id_claims.get('email') or userinfo.get('email')
+    email, email_verified = _extract_oidc_email(token_id_claims, userinfo)
     first_name = token_id_claims.get('given_name') or userinfo.get('given_name', '')
     last_name = token_id_claims.get('family_name') or userinfo.get('family_name', '')
     if not first_name and not last_name:
@@ -251,8 +286,26 @@ def oidc_callback_route():
             if user_db_data:
                 user_id = user_db_data[0]
                 updates, params = [], []
+                if email and email != user_db_data[2]:
+                    # GHSA-vgmm-hpcp-9cw9: an IdP-asserted email change
+                    # applies only when verified and not already used by
+                    # another account under case-insensitive comparison.
+                    if not email_verified:
+                        logger.warning(
+                            "[OIDC_HANDLER] Ignoring unverified email change for user %s.",
+                            user_id,
+                        )
+                    else:
+                        cur.execute(
+                            "SELECT id FROM users WHERE LOWER(email) = LOWER(%s) AND id <> %s",
+                            (email, user_id),
+                        )
+                        if cur.fetchone():
+                            return _oidc_error_redirect(
+                                "oidc_error=email_conflict_existing_account")
+                        updates.append("email = %s")
+                        params.append(email)
                 for col, new_val, old_val in (
-                    ('email', email, user_db_data[2]),
                     ('first_name', first_name, user_db_data[3]),
                     ('last_name', last_name, user_db_data[4]),
                 ):
@@ -276,12 +329,28 @@ def oidc_callback_route():
                 if not email:
                     return _oidc_error_redirect("oidc_error=email_missing_for_new_user")
 
+                # AUTH-07: serialize first-user owner assignment and
+                # case-insensitive email/username conflict checks across
+                # concurrent SSO logins.
+                acquire_first_user_lock(cur)
+                cur.execute("SELECT COUNT(*) FROM users")
+                user_count = cur.fetchone()[0]
+                if not _registration_enabled(cur) and user_count > 0:
+                    conn.rollback()
+                    return _oidc_error_redirect("oidc_error=registration_disabled")
+
                 cur.execute(
-                    "SELECT id FROM users WHERE LOWER(email) = LOWER(%s) AND (oidc_sub IS NULL OR oidc_issuer IS NULL)",
+                    "SELECT id, oidc_sub, oidc_issuer FROM users WHERE LOWER(email) = LOWER(%s)",
                     (email,),
                 )
-                if cur.fetchone():
-                    return _oidc_error_redirect("oidc_error=email_conflict_local_account")
+                conflict = cur.fetchone()
+                if conflict:
+                    conn.rollback()
+                    if conflict[1] is None or conflict[2] is None:
+                        return _oidc_error_redirect(
+                            "oidc_error=email_conflict_local_account")
+                    return _oidc_error_redirect(
+                        "oidc_error=email_conflict_existing_account")
 
                 username = (
                     token_id_claims.get('preferred_username') or userinfo.get('preferred_username')
@@ -291,20 +360,12 @@ def oidc_callback_route():
                 if cur.fetchone():
                     username = f"{username}_{str(uuid.uuid4())[:4]}"
 
-                # AUTH-07: serialize first-user owner assignment across concurrent SSO logins.
-                acquire_first_user_lock(cur)
-                cur.execute("SELECT COUNT(*) FROM users")
-                user_count = cur.fetchone()[0]
-                if not _registration_enabled(cur) and user_count > 0:
-                    conn.rollback()
-                    return _oidc_error_redirect("oidc_error=registration_disabled")
-
                 is_owner = user_count == 0
                 if admin_oidc_group:
                     is_admin = (admin_oidc_group in user_groups) or is_owner
                 else:
-                    admin_email = current_app.config.get('ADMIN_EMAIL', '').lower()
-                    is_admin = is_owner or (bool(admin_email) and email.lower() == admin_email)
+                    admin_email = (current_app.config.get('ADMIN_EMAIL') or '').strip().lower()
+                    is_admin = is_owner or (email_verified and bool(admin_email) and email.lower() == admin_email)
 
                 cur.execute(
                     "INSERT INTO users (username, email, first_name, last_name, is_admin, is_owner, oidc_sub, oidc_issuer, is_active) "
@@ -335,6 +396,16 @@ def oidc_callback_route():
             if is_new_user:
                 redirect_target += "&new_user=true"
             return redirect(redirect_target)
+    except psycopg2.errors.UniqueViolation as e:
+        # A concurrent account creation or email change won the race
+        # after the conflict pre-check. Report a clean auth error
+        # instead of internal_error.
+        constraint = (getattr(getattr(e, 'diag', None), 'constraint_name', None) or '').lower()
+        if not constraint or 'email' in constraint:
+            logger.warning("[OIDC_HANDLER] Email conflict during OIDC callback.")
+            return _oidc_error_redirect("oidc_error=email_conflict_existing_account")
+        logger.warning("[OIDC_HANDLER] Unique constraint conflict (%s) during OIDC callback.", constraint)
+        return _oidc_error_redirect("oidc_error=user_processing_failed")
     except Exception as e:
         logger.error(f"[OIDC_HANDLER] OIDC callback error: {e}", exc_info=True)
         return _oidc_error_redirect("oidc_error=internal_error")

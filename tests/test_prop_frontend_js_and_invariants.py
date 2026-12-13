@@ -349,6 +349,7 @@ def test_prop_warranty_renderer_edit_controls_depend_strictly_on_owner_or_admin(
     can_edit = is_admin or (warranty_owner_id == current_user_id)
     assert res["hasEditBtn"] is can_edit
     assert res["hasDeleteBtn"] is can_edit
+    assert res["hasClaimsBtn"] is can_edit
     assert res["hasPlaceholder"] is (not can_edit)
 
 

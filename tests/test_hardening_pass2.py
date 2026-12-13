@@ -3,8 +3,9 @@
 Covers:
 - H-03: Nginx trusted-proxy forwarded-header handling, Gunicorn scoped
   forwarded_allow_ips, and OIDC redirect_uri pinning to APP_BASE_URL.
-- M-05: Opt-in paperless_strict_ownership toggle (default false; blocks
-  non-admin claiming of unowned Paperless docs only when enabled).
+- M-05: paperless_strict_ownership toggle (default true since
+  GHSA-mpp9-pffj-6qp4; explicit admin opt-out re-allows non-admin
+  claiming of unowned Paperless docs).
 - M-08: Removal of duplicate Nginx CORS, X-Debug-Message, /test-uploads,
   and remote Buy Me a Coffee JS widget; global X-Content-Type-Options: nosniff.
 - L-01: Header-only JWT auth (rejects ?token= and form auth_token) and
@@ -139,24 +140,25 @@ def test_h03_oidc_login_uses_configured_app_base_url(client, app, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# M-05: Opt-in paperless_strict_ownership toggle
+# M-05: paperless_strict_ownership toggle, fail-closed by default
 # ---------------------------------------------------------------------------
 
-def test_m05_paperless_strict_ownership_opt_in(
+def test_m05_paperless_strict_ownership_default_on(
     client, admin_user, user_factory, warranty_factory, paperless_configured, db_connection
 ):
     assert "paperless_strict_ownership" in SITE_SETTING_KEYS
     prev = _get_site_setting(db_connection, "paperless_strict_ownership")
 
-    # Default must be false so existing workflows are unaffected.
-    r_get = client.get("/api/admin/settings", headers=admin_user["headers"])
-    assert r_get.status_code == 200
-    assert r_get.get_json().get("paperless_strict_ownership") == "false"
-
     regular = user_factory()
     unowned_doc_id = "99542"
     try:
-        # Turn strict ownership ON via admin settings API.
+        # Missing row: admin settings reseeds the fail-closed default.
+        _set_site_setting(db_connection, "paperless_strict_ownership", None)
+        r_get = client.get("/api/admin/settings", headers=admin_user["headers"])
+        assert r_get.status_code == 200
+        assert r_get.get_json().get("paperless_strict_ownership") == "true"
+
+        # Explicitly ON via admin settings API.
         r_put = client.put(
             "/api/admin/settings",
             headers=admin_user["headers"],
@@ -198,8 +200,23 @@ def test_m05_paperless_strict_ownership_opt_in(
             paperless_invoice_id=unowned_doc_id,
         )
         assert r_admin.status_code == 201, r_admin.get_data(as_text=True)
+
+        # Explicit admin opt-out re-allows first-claim linking for trusted
+        # shared Paperless instances.
+        r_put_off = client.put(
+            "/api/admin/settings",
+            headers=admin_user["headers"],
+            json={"paperless_strict_ownership": "false"},
+        )
+        assert r_put_off.status_code == 200
+        r_opt_out = warranty_factory(
+            regular["headers"],
+            product_name="StrictOptOutAllowed",
+            paperless_invoice_id="99543",
+        )
+        assert r_opt_out.status_code == 201, r_opt_out.get_data(as_text=True)
     finally:
-        _set_site_setting(db_connection, "paperless_strict_ownership", prev or "false")
+        _set_site_setting(db_connection, "paperless_strict_ownership", prev or "true")
 
 
 # ---------------------------------------------------------------------------

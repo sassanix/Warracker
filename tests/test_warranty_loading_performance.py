@@ -140,8 +140,9 @@ def test_hydrate_warranty_rows_constant_query_count_scales_o1():
     assert by_id[1]["purchase_price"] == 99.95
     assert by_id[1]["purchase_date"] == "2025-01-01"
     assert by_id[1]["email"] == "u1@example.com"  # owner keeps private fields
-    # Non-owner row has private fields redacted and defaults populated
-    assert by_id[2]["claim_status_summary"] == "FINISHED"
+    # Non-owner row has private fields redacted and defaults populated;
+    # claim status is withheld from non-owners (GHSA-ccrw-mvp2-g39g)
+    assert by_id[2]["claim_status_summary"] == "NO_CLAIMS"
     assert by_id[2]["expiry_change_count"] == 0
     assert by_id[2]["note_entry_count"] == 1
     assert "email" not in by_id[2]

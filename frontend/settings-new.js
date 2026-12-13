@@ -2040,7 +2040,9 @@ async function loadPaperlessSettings(force = false) {
             togglePaperlessSettings(isEnabled);
         }
         if (paperlessUrlInput && s.paperless_url) paperlessUrlInput.value = s.paperless_url;
-        if (paperlessStrictOwnershipToggle) paperlessStrictOwnershipToggle.checked = s.paperless_strict_ownership === 'true';
+        if (paperlessStrictOwnershipToggle) {
+            paperlessStrictOwnershipToggle.checked = String(s.paperless_strict_ownership ?? '').trim().toLowerCase() !== 'false';
+        }
         if (paperlessApiTokenInput) {
             paperlessApiTokenInput.placeholder = s.paperless_api_token_set === 'true'
                 ? 'API token saved (hidden for security) - Leave blank to keep existing'
@@ -2063,7 +2065,7 @@ async function savePaperlessSettings() {
         const settingsData = {
             paperless_enabled: paperlessEnabledToggle.checked.toString(),
             paperless_url: url,
-            paperless_strict_ownership: paperlessStrictOwnershipToggle ? paperlessStrictOwnershipToggle.checked.toString() : 'false'
+            paperless_strict_ownership: paperlessStrictOwnershipToggle ? paperlessStrictOwnershipToggle.checked.toString() : 'true'
         };
         const apiToken = paperlessApiTokenInput.value.trim();
         if (apiToken) settingsData.paperless_api_token = apiToken;

@@ -346,7 +346,7 @@ def get_site_settings():
                 'apprise_title_prefix': '[Warracker]',
                 'paperless_enabled': 'false',
                 'paperless_url': '',
-                'paperless_strict_ownership': 'false',
+                'paperless_strict_ownership': 'true',
             }
 
             settings_to_return = {}

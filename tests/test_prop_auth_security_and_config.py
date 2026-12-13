@@ -1184,6 +1184,11 @@ def test_prop_paperless_ownership_reclaim_and_strict_mode_matrix(
     reclaim_doc = base_doc + 3
     predated_doc = base_doc + 4
 
+    with db_connection.cursor() as cur:
+        cur.execute("SELECT value FROM site_settings WHERE key = 'paperless_strict_ownership'")
+        prev_row = cur.fetchone()
+    prev_strict = prev_row[0] if prev_row else None
+
     try:
         with db_connection, db_connection.cursor() as cur:
             record_paperless_document_owner(cur, owned_doc, owner_id)
@@ -1222,12 +1227,53 @@ def test_prop_paperless_ownership_reclaim_and_strict_mode_matrix(
                 assert check_paperless_document_access(cur, owner_id, False, owned_doc) == "ok"
                 assert check_paperless_document_access(cur, admin_id, True, owned_doc) == "ok"
                 assert check_paperless_document_access(cur, other_id, False, owned_doc) == "forbidden"
+
+            # GHSA-mpp9-pffj-6qp4: missing, NULL, or malformed values must fail closed.
+            cur.execute("DELETE FROM site_settings WHERE key = 'paperless_strict_ownership'")
+            assert user_can_link_paperless_document(cur, other_id, False, unowned_doc) is False
+            assert user_can_link_paperless_document(cur, admin_id, True, unowned_doc) is True
+            for bad_val in (None, "", "maybe", "0", "yes"):
+                cur.execute(
+                    "INSERT INTO site_settings (key, value) VALUES ('paperless_strict_ownership', %s) "
+                    "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                    (bad_val,),
+                )
+                assert user_can_link_paperless_document(cur, other_id, False, unowned_doc) is False
+
+            # Savepoint safety: a SQL failure while reading site_settings inside a
+            # non-autocommit transaction must fail closed without aborting the outer tx.
+            from backend.paperless_access import is_paperless_strict_ownership_enabled
+
+            class _FailingSettingCursor:
+                def __init__(self, real_cur):
+                    self._cur = real_cur
+                    self.connection = real_cur.connection
+
+                def execute(self, sql, *args, **kwargs):
+                    if "FROM site_settings" in sql:
+                        return self._cur.execute("SELECT * FROM nonexistent_table_ghsa_mpp9")
+                    return self._cur.execute(sql, *args, **kwargs)
+
+                def fetchone(self):
+                    return self._cur.fetchone()
+
+            assert is_paperless_strict_ownership_enabled(_FailingSettingCursor(cur)) is True
+            # Outer transaction remains usable after fail-closed savepoint rollback.
+            cur.execute("SELECT 1")
+            assert cur.fetchone()[0] == 1
     finally:
         with db_connection, db_connection.cursor() as cur:
-            cur.execute(
-                "INSERT INTO site_settings (key, value) VALUES ('paperless_strict_ownership', 'false') "
-                "ON CONFLICT (key) DO UPDATE SET value = 'false'"
-            )
+            if prev_strict is None:
+                cur.execute(
+                    "INSERT INTO site_settings (key, value) VALUES ('paperless_strict_ownership', 'true') "
+                    "ON CONFLICT (key) DO UPDATE SET value = 'true'"
+                )
+            else:
+                cur.execute(
+                    "INSERT INTO site_settings (key, value) VALUES ('paperless_strict_ownership', %s) "
+                    "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                    (prev_strict,),
+                )
             cur.execute(
                 "DELETE FROM paperless_document_ownership WHERE paperless_document_id = ANY(%s)",
                 ([owned_doc, unowned_doc, reclaim_doc, predated_doc],),

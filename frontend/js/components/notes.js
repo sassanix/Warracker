@@ -90,6 +90,7 @@ let noteEntriesRequestToken = 0;
 const getToken = () => window.auth?.getToken?.() || localStorage.getItem('auth_token');
 
 function canEditWarranty(warranty) {
+  if (typeof warranty?.permissions?.canEdit === 'boolean') return warranty.permissions.canEdit;
   if (!warranty || warranty.user_id === undefined || warranty.user_id === null) return true;
   const user = window.auth?.getCurrentUser?.() || null;
   return !user || Boolean(user.is_admin) || Number(warranty.user_id) === Number(user.id);
@@ -116,7 +117,7 @@ function ensureModal() {
   dom = {
     modal: $('notesModal'), content: $('notesModalContent'), textarea: $('notesModalTextarea'),
     threadHeader: $('notesThreadHeader'), threadTitle: $('notesThreadTitle'), sortLabel: $('notesSortLabel'),
-    sortSelect: $('notesSortSelect'), thread: $('notesThread'), addTextarea: $('notesAddTextarea'),
+    sortSelect: $('notesSortSelect'), thread: $('notesThread'), addBox: $('notesAddBox'), addTextarea: $('notesAddTextarea'),
     addBtn: $('addNoteEntryBtn'), editBtn: $('editNotesBtn'), saveBtn: $('saveNotesBtn'),
     cancelBtn: $('cancelEditNotesBtn'), editWarrantyBtn: $('editWarrantyBtn'), closeBtn: $('closeNotesModal'),
   };
@@ -339,7 +340,7 @@ async function loadNoteEntries() {
 }
 
 async function addNoteEntry() {
-  if (!dom || !state.warrantyId) return;
+  if (!dom || !state.warrantyId || !canEditWarranty(state.warranty)) return;
   const text = dom.addTextarea.value.trim();
   if (!text) return;
   const token = getToken();
@@ -421,6 +422,7 @@ export function showNotesModal(notes, warrantyOrId = null) {
   if (refs.thread) refs.thread.innerHTML = '';
 
   const canEdit = canEditWarranty(warranty);
+  if (refs.addBox) refs.addBox.style.display = canEdit ? '' : 'none';
   if (refs.editWarrantyBtn) {
     refs.editWarrantyBtn.disabled = !canEdit;
     if (canEdit) refs.editWarrantyBtn.removeAttribute('title');
