@@ -214,7 +214,7 @@ def test_team_notes_sorting_behavior_in_node():
     const ids = [
       'notesModal', 'modalTitle', 'notesModalContent', 'notesModalTextarea',
       'notesThreadHeader', 'notesThreadTitle', 'notesSortLabel', 'notesSortSelect',
-      'optNewest', 'optOldest', 'notesThread', 'notesAddTextarea',
+      'optNewest', 'optOldest', 'notesThread', 'notesAddBox', 'notesAddTextarea',
       'addNoteEntryBtn', 'editNotesBtn', 'saveNotesBtn', 'cancelEditNotesBtn',
       'editWarrantyBtn', 'closeNotesModal',
     ];
@@ -266,6 +266,7 @@ def test_team_notes_sorting_behavior_in_node():
     const renderedTexts = () =>
       byId.get('notesThread').children.map((row) => row.children[0].children[1].textContent);
 
+    eq(byId.get('notesAddBox').style.display, '', 'owner sees add-note box');
     eq(byId.get('notesThreadHeader').style.display, '', 'sort header visible when entries exist');
     eq(byId.get('notesSortSelect').value, 'newest', 'select defaults to newest');
     eq(renderedTexts(), ['newest note', 'middle note', 'older note'], 'modal defaults newest on top');
@@ -274,6 +275,19 @@ def test_team_notes_sorting_behavior_in_node():
     byId.get('notesSortSelect').dispatchEvent({{ type: 'change' }});
     eq(renderedTexts(), ['older note', 'middle note', 'newest note'], 'switching to oldest re-renders');
     eq(storage.get('user_1_teamNotesSortOrder'), 'oldest', 'sort preference persisted');
+
+    // Non-owner cannot add team notes (GHSA-m6vc-fc4g-cr2h)
+    showNotesModal('other note', {{ id: 44, user_id: 99, notes: 'other note' }});
+    await new Promise((r) => setTimeout(r, 0));
+    eq(byId.get('notesAddBox').style.display, 'none', 'non-owner add-note box hidden');
+    eq(byId.get('editNotesBtn').disabled, true, 'non-owner edit notes disabled');
+
+    // Admin viewing another user's warranty keeps add-note box visible
+    globalThis.window.auth.getCurrentUser = () => ({{ id: 1, is_admin: true }});
+    showNotesModal('other note', {{ id: 44, user_id: 99, notes: 'other note' }});
+    await new Promise((r) => setTimeout(r, 0));
+    eq(byId.get('notesAddBox').style.display, '', 'admin sees add-note box');
+    globalThis.window.auth.getCurrentUser = () => ({{ id: 1, is_admin: false }});
 
     // Empty thread hides sort header
     fetchPayload = [];

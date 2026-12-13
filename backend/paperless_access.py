@@ -82,11 +82,24 @@ def is_paperless_strict_ownership_enabled(cur):
     (GHSA-mpp9-pffj-6qp4). An explicit ``false`` remains available as an
     admin opt-out for trusted shared Paperless instances.
     """
+    conn = getattr(cur, 'connection', None)
+    use_savepoint = conn is not None and not getattr(conn, 'autocommit', True)
     try:
+        if use_savepoint:
+            cur.execute("SAVEPOINT check_paperless_strict_ownership")
         cur.execute("SELECT value FROM site_settings WHERE key = 'paperless_strict_ownership'")
         row = cur.fetchone()
-        return not (row and str(row[0]).strip().lower() == 'false')
-    except Exception:
+        if use_savepoint:
+            cur.execute("RELEASE SAVEPOINT check_paperless_strict_ownership")
+        return not (row and row[0] is not None and str(row[0]).strip().lower() == 'false')
+    except Exception as exc:
+        logger.error("Error reading paperless_strict_ownership; failing closed: %s", exc)
+        if use_savepoint:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT check_paperless_strict_ownership")
+                cur.execute("RELEASE SAVEPOINT check_paperless_strict_ownership")
+            except Exception:
+                pass
         return True
 
 

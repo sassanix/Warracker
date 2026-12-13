@@ -244,11 +244,17 @@ def test_claim_and_document_cross_user_privacy_and_access(
     )
     assert r_claims_stranger.status_code == 404
 
-    # The global list also withholds the claim status summary.
+    # The global list also withholds the claim status summary for non-owners
+    # while admins keep the real status.
     r_global = client.get("/api/warranties/global", headers=stranger["headers"])
     assert r_global.status_code == 200
     global_row = next(w for w in r_global.get_json() if w["id"] == wid)
     assert global_row["claim_status_summary"] == "NO_CLAIMS"
+
+    r_global_admin = client.get("/api/warranties/global", headers=admin_user["headers"])
+    assert r_global_admin.status_code == 200
+    admin_row = next(w for w in r_global_admin.get_json() if w["id"] == wid)
+    assert admin_row["claim_status_summary"] == "OPEN"
 
     assert client.get(
         f"/api/warranties/{wid}/claims/{cid}/documents",
@@ -268,6 +274,21 @@ def test_claim_and_document_cross_user_privacy_and_access(
     )
     assert r_claims_admin.status_code == 200
     assert [d["id"] for d in r_claims_admin.get_json()[0]["documents"]] == [doc["id"]]
+
+    # Archived global warranties also redact claim_status_summary for non-owners.
+    assert client.patch(
+        f"/api/warranties/{wid}/archive",
+        headers=owner["headers"],
+        json={"archived": True},
+    ).status_code == 200
+    r_global_arch = client.get("/api/warranties/global/archived", headers=stranger["headers"])
+    assert r_global_arch.status_code == 200
+    arch_row = next(w for w in r_global_arch.get_json() if w["id"] == wid)
+    assert arch_row["claim_status_summary"] == "NO_CLAIMS"
+    r_global_arch_admin = client.get("/api/warranties/global/archived", headers=admin_user["headers"])
+    assert r_global_arch_admin.status_code == 200
+    arch_admin_row = next(w for w in r_global_arch_admin.get_json() if w["id"] == wid)
+    assert arch_admin_row["claim_status_summary"] == "OPEN"
 
     # Under global view disabled: stranger gets 404 on GET /claims too.
     _global_view_setting("false", "false")

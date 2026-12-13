@@ -493,6 +493,7 @@ function handleRequest(req) {
       return {
         hasEditBtn: html.includes('edit-btn'),
         hasDeleteBtn: html.includes('delete-btn'),
+        hasClaimsBtn: html.includes('claims-link'),
         hasPlaceholder: html.includes('action-btn-placeholder'),
         html,
       };

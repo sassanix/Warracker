@@ -80,12 +80,16 @@ def test_upgrade_from_pre_104_schema(scratch_db, tmp_path):
             "expiration_date, user_id) VALUES ('Legacy Toaster', "
             "'2024-05-01', '2026-05-01', %s) RETURNING id", (user_id,))
         warranty_id = cur.fetchone()[0]
+        cur.execute(
+            "INSERT INTO site_settings (key, value) VALUES ('paperless_strict_ownership', 'false') "
+            "ON CONFLICT (key) DO UPDATE SET value = 'false'"
+        )
     conn.close()
 
     # 3. Upgrade with the real migration set.
     _run_migrations(MIGRATIONS_DIR, scratch_db)
 
-    # 4. The 1.0.4 migrations landed and the old data survived.
+    # 4. The 1.0.4+ migrations landed and the old data survived.
     conn = _connect(scratch_db)
     with conn.cursor() as cur:
         cur.execute("SELECT filename FROM migrations")
@@ -93,6 +97,7 @@ def test_upgrade_from_pre_104_schema(scratch_db, tmp_path):
         assert "052_create_claim_documents_table.sql" in applied
         assert "053_add_voided_at_to_warranties.sql" in applied
         assert "054_create_paperless_document_ownership.sql" in applied
+        assert "060_default_paperless_strict_ownership.sql" in applied
 
         cur.execute(
             "SELECT product_name, voided_at FROM warranties WHERE id = %s",
@@ -105,4 +110,6 @@ def test_upgrade_from_pre_104_schema(scratch_db, tmp_path):
         assert cur.fetchone()[0] is not None
         cur.execute("SELECT to_regclass('paperless_document_ownership')")
         assert cur.fetchone()[0] is not None
+        cur.execute("SELECT value FROM site_settings WHERE key = 'paperless_strict_ownership'")
+        assert cur.fetchone()[0] == "true"
     conn.close()

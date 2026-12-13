@@ -90,6 +90,7 @@ let noteEntriesRequestToken = 0;
 const getToken = () => window.auth?.getToken?.() || localStorage.getItem('auth_token');
 
 function canEditWarranty(warranty) {
+  if (typeof warranty?.permissions?.canEdit === 'boolean') return warranty.permissions.canEdit;
   if (!warranty || warranty.user_id === undefined || warranty.user_id === null) return true;
   const user = window.auth?.getCurrentUser?.() || null;
   return !user || Boolean(user.is_admin) || Number(warranty.user_id) === Number(user.id);
@@ -339,7 +340,7 @@ async function loadNoteEntries() {
 }
 
 async function addNoteEntry() {
-  if (!dom || !state.warrantyId) return;
+  if (!dom || !state.warrantyId || !canEditWarranty(state.warranty)) return;
   const text = dom.addTextarea.value.trim();
   if (!text) return;
   const token = getToken();
