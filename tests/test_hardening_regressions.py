@@ -761,6 +761,20 @@ def test_l04_switching_local_invoice_to_paperless_clears_local_path(
     assert r.status_code == 201, r.get_data(as_text=True)
     wid = r.get_json()["id"]
 
+    # The Paperless document belongs to this user; unclaimed documents
+    # can no longer be linked by bare ID (GHSA-mpp9-pffj-6qp4).
+    with db_connection, db_connection.cursor() as cur:
+        cur.execute(
+            "SELECT id FROM users WHERE username = %s", (user["username"],))
+        user_id = cur.fetchone()[0]
+        cur.execute(
+            "INSERT INTO paperless_document_ownership "
+            "(paperless_document_id, user_id) VALUES (8844, %s) "
+            "ON CONFLICT (paperless_document_id) "
+            "DO UPDATE SET user_id = EXCLUDED.user_id",
+            (user_id,),
+        )
+
     r_upd = client.put(
         f"/api/warranties/{wid}",
         headers=user["headers"],
