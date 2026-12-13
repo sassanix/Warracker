@@ -217,6 +217,7 @@
                 case 'account_inactive': return makeErr('auth.sso_err_account_inactive', 'Your account is inactive. Please contact your administrator.');
                 case 'email_missing_for_new_user': return makeErr('auth.sso_err_email_missing', 'Email address was not provided by SSO provider, which is required for new user registration.');
                 case 'email_conflict_local_account': return makeErr('auth.sso_err_email_conflict', 'The email address from your SSO provider is already associated with an existing local account. Please log in with your local credentials or contact support.');
+                case 'email_conflict_existing_account': return makeErr('auth.sso_err_email_conflict', 'The email address from your SSO provider is already associated with an existing account. Please contact support.');
                 case 'registration_disabled': return makeErr('auth.sso_err_registration_disabled', 'New user registration via SSO is currently disabled. Only existing users can log in with SSO. Please contact your administrator if you need an account.');
                 case 'user_processing_failed': return makeErr('auth.sso_err_user_processing', 'Failed to process user information after SSO login.');
                 case 'db_error': return makeErr('auth.sso_err_db', 'A database error occurred during SSO login. Please try again later.');
