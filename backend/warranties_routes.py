@@ -5638,9 +5638,10 @@ def get_warranty_note_entries(warranty_id):
 def create_warranty_note_entry(warranty_id):
     """Add a team note entry to a warranty.
 
-    Allowed for anyone who may view the warranty. The entry is attributed
-    to the caller with the current time; the warranty's own notes field
-    is untouched.
+    Allowed for the warranty owner or an admin. Global view is read-only
+    for non-owners (GHSA-m6vc-fc4g-cr2h), so viewing a warranty does not
+    grant note creation. The entry is attributed to the caller with the
+    current time; the warranty's own notes field is untouched.
     """
     conn = None
     cur = None
@@ -5658,7 +5659,9 @@ def create_warranty_note_entry(warranty_id):
             return jsonify({'error': 'Note text must be 5000 characters or fewer'}), 400
         conn = get_db_connection()
         cur = conn.cursor()
-        if not _warranty_viewable_by(cur, warranty_id, user_id, is_admin):
+        cur.execute("SELECT user_id FROM warranties WHERE id = %s", (warranty_id,))
+        warranty = cur.fetchone()
+        if not warranty or not (is_admin or warranty[0] == user_id):
             return jsonify({'error': 'Warranty not found'}), 404
         cur.execute("""
             INSERT INTO warranty_note_entries (warranty_id, user_id, note_text)

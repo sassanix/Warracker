@@ -116,7 +116,7 @@ function ensureModal() {
   dom = {
     modal: $('notesModal'), content: $('notesModalContent'), textarea: $('notesModalTextarea'),
     threadHeader: $('notesThreadHeader'), threadTitle: $('notesThreadTitle'), sortLabel: $('notesSortLabel'),
-    sortSelect: $('notesSortSelect'), thread: $('notesThread'), addTextarea: $('notesAddTextarea'),
+    sortSelect: $('notesSortSelect'), thread: $('notesThread'), addBox: $('notesAddBox'), addTextarea: $('notesAddTextarea'),
     addBtn: $('addNoteEntryBtn'), editBtn: $('editNotesBtn'), saveBtn: $('saveNotesBtn'),
     cancelBtn: $('cancelEditNotesBtn'), editWarrantyBtn: $('editWarrantyBtn'), closeBtn: $('closeNotesModal'),
   };
@@ -421,6 +421,7 @@ export function showNotesModal(notes, warrantyOrId = null) {
   if (refs.thread) refs.thread.innerHTML = '';
 
   const canEdit = canEditWarranty(warranty);
+  if (refs.addBox) refs.addBox.style.display = canEdit ? '' : 'none';
   if (refs.editWarrantyBtn) {
     refs.editWarrantyBtn.disabled = !canEdit;
     if (canEdit) refs.editWarrantyBtn.removeAttribute('title');
