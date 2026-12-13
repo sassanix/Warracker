@@ -77,8 +77,12 @@ def scenario(client, admin_user, user_factory, warranty_factory,
         headers=ns.a, data={"paperless_document_id": str(ns.d_a2)})
     assert r.status_code == 201, r.get_data(as_text=True)
 
-    # First-linker claims the unowned mock document id 1.
+    # GHSA-mpp9-pffj-6qp4: a non-admin cannot claim the unowned mock
+    # document id 1 by bare ID under the fail-closed default. An admin
+    # can still link it.
     r = warranty_factory(ns.a, paperless_invoice_id="1")
+    assert r.status_code == 403, r.get_data(as_text=True)
+    r = warranty_factory(ns.admin, paperless_invoice_id="1")
     assert r.status_code == 201, r.get_data(as_text=True)
 
     return ns
@@ -194,9 +198,10 @@ def test_claim_document_privacy(client, scenario):
     assert r.status_code in (403, 404)
 
 
-def test_first_linker_claims_unowned_document(client, scenario,
-                                              warranty_factory):
-    # scenario setup: user A already claimed mock document 1.
+def test_non_admin_cannot_claim_unowned_document(client, scenario,
+                                                 warranty_factory):
+    # scenario setup: user A was blocked from claiming mock document 1,
+    # then an admin linked it. User B remains blocked as well.
     r = warranty_factory(scenario.b, paperless_invoice_id="1")
     assert r.status_code == 403
 

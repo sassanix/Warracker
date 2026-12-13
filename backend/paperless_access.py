@@ -75,13 +75,19 @@ def _referenced_by(cur, document_id, user_id, own):
 
 
 def is_paperless_strict_ownership_enabled(cur):
-    """True when admin enabled strict ownership for unowned Paperless documents."""
+    """True unless an admin explicitly disabled strict ownership.
+
+    Missing, malformed, or unreadable settings fail closed so a bare
+    Paperless document ID cannot mint ownership for an unclaimed document
+    (GHSA-mpp9-pffj-6qp4). An explicit ``false`` remains available as an
+    admin opt-out for trusted shared Paperless instances.
+    """
     try:
         cur.execute("SELECT value FROM site_settings WHERE key = 'paperless_strict_ownership'")
         row = cur.fetchone()
-        return bool(row and str(row[0]).lower() == 'true')
+        return not (row and str(row[0]).strip().lower() == 'false')
     except Exception:
-        return False
+        return True
 
 
 def user_can_link_paperless_document(cur, user_id, is_admin, document_id):

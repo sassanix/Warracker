@@ -2,6 +2,9 @@
 
 ## 1.1.0 - Unreleased
 
+- **Paperless strict ownership now fails closed (GHSA-mpp9-pffj-6qp4):** missing, malformed, or unreadable `paperless_strict_ownership` settings are treated as enabled, so a non-admin can no longer claim ownership of an unclaimed Paperless document by submitting a bare document ID and then read it through Warracker. Migration 060 turns strict ownership on once during upgrade (including installs where opening admin settings had seeded the old off default), and the admin settings endpoint reseeds a missing row as enabled. Admins running a trusted shared Paperless instance can deliberately turn **Restrict Pre-Existing Documents to Admins** off again in Settings; documents uploaded through Warracker, already-owned documents, and admin linking are unaffected.
+  - _Files: `backend/admin_routes.py`, `backend/migrations/060_default_paperless_strict_ownership.sql`, `backend/paperless_access.py`, `tests/test_hardening_pass2.py`, `tests/test_paperless_security.py`_
+
 - **JWT session revocation hardening (GHSA-252h-43fr-xj3g):** token decoding now requires the `exp`, `iat`, `sub`, and `jti` claims that Warracker issues (and verifies `sub` is a positive integer string and `jti` is a non-empty string), and authentication fails closed when a token has no valid session identifier. Signed tokens that omit expiry or carry missing/empty/malformed `jti` can no longer bypass logout, password-change, or password-reset session revocation.
   - _Files: `backend/auth_utils.py`, `tests/test_token_revocation.py`_
 
