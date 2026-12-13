@@ -184,10 +184,10 @@ def test_claim_document_privacy(client, scenario):
         headers=scenario.b)
     assert r.status_code == 404
 
-    # Claim metadata embedded in the claims list: documents only for owner.
+    # Claim metadata in the claims list is owner/admin-only.
     r = client.get(f"/api/warranties/{scenario.wid_a}/claims",
                    headers=scenario.b)
-    assert all(len(c.get("documents") or []) == 0 for c in r.get_json())
+    assert r.status_code == 404
     r = client.get(f"/api/warranties/{scenario.wid_a}/claims",
                    headers=scenario.a)
     assert any(len(c.get("documents") or []) == 1 for c in r.get_json())

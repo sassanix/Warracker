@@ -242,7 +242,7 @@ function buildActionButtons(w, canEdit, ctx) {
   const claimsBtn = `<button class="${claimsCls}" title="${claimsTitle}" data-id="${id}"><i class="fas fa-clipboard-list"></i></button>`;
 
   if (!canEdit) {
-    return `${claimsBtn}<span class="action-btn-placeholder" title="${L.viewOnly}"><i class="fas fa-eye" style="color: #666;"></i></span><div class="card-overflow"><button class="action-btn overflow-btn" title="${L.moreActions}" data-id="${id}" aria-haspopup="true" aria-expanded="false"><i class="fas fa-ellipsis-v"></i></button><div class="overflow-menu" role="menu" hidden>${buildExportItems(w, L)}</div></div>`;
+    return `<span class="action-btn-placeholder" title="${L.viewOnly}"><i class="fas fa-eye" style="color: #666;"></i></span><div class="card-overflow"><button class="action-btn overflow-btn" title="${L.moreActions}" data-id="${id}" aria-haspopup="true" aria-expanded="false"><i class="fas fa-ellipsis-v"></i></button><div class="overflow-menu" role="menu" hidden>${buildExportItems(w, L)}</div></div>`;
   }
   const archived = ctx.isArchivedView || w.is_archived;
   if (ctx.view === 'grid') {

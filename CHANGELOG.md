@@ -8,6 +8,9 @@
 - **Team notes are owner/admin-only to create (GHSA-m6vc-fc4g-cr2h):** `POST /api/warranties/<id>/notes` now requires warranty ownership or admin rights instead of mere view access, matching global view's read-only guarantee for non-owners and every other warranty mutation. Non-owners can still read the note thread when global view allows it, and the notes modal hides the add-note box for them. Existing note entries and author/owner/admin deletion are unchanged.
   - _Files: `backend/warranties_routes.py`, `frontend/js/components/notes.js`, `tests/test_warranty_note_entries.py`_
 
+- **Claim records are owner/admin-only (GHSA-ccrw-mvp2-g39g):** `GET /api/warranties/<id>/claims` now returns `404` for non-owner global viewers instead of the full claim list (claim numbers, descriptions, resolutions), aligning it with claim documents and single-warranty exports. Global warranty lists also report `claim_status_summary` as `NO_CLAIMS` for other users' warranties, and warranty cards no longer show the claims button to non-owners. Owners and admins keep full claim and document access.
+  - _Files: `backend/warranties_routes.py`, `frontend/js/components/warrantyRenderer.js`, `tests/test_claims_crud_and_access.py`, `tests/test_paperless_security.py`_
+
 - **JWT session revocation hardening (GHSA-252h-43fr-xj3g):** token decoding now requires the `exp`, `iat`, `sub`, and `jti` claims that Warracker issues (and verifies `sub` is a positive integer string and `jti` is a non-empty string), and authentication fails closed when a token has no valid session identifier. Signed tokens that omit expiry or carry missing/empty/malformed `jti` can no longer bypass logout, password-change, or password-reset session revocation.
   - _Files: `backend/auth_utils.py`, `tests/test_token_revocation.py`_
 

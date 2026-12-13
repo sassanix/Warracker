@@ -778,6 +778,7 @@ def _hydrate_warranty_rows(
             warranty_dict['other_document_path'] = None
             warranty_dict['other_document_url'] = None
             warranty_dict['paperless_other_id'] = None
+            warranty_dict['claim_status_summary'] = 'NO_CLAIMS'
 
     return warranties_list
 
@@ -5451,7 +5452,12 @@ def create_claim(warranty_id):
 @warranties_bp.route('/warranties/<int:warranty_id>/claims', methods=['GET'])
 @token_required
 def get_claims(warranty_id):
-    """Get all claims for a warranty"""
+    """Get all claims for a warranty.
+
+    Owner/admin only (GHSA-ccrw-mvp2-g39g). Claim metadata follows the
+    same policy as claim documents and single-warranty exports, which
+    withhold claims from non-owner global viewers.
+    """
     conn = None
     cur = None
     
@@ -5462,28 +5468,14 @@ def get_claims(warranty_id):
         conn = get_db_connection()
         cur = conn.cursor()
         
-        # First check if warranty exists and user owns it
         cur.execute("""
-            SELECT id, product_name, user_id FROM warranties 
-            WHERE id = %s AND user_id = %s
-        """, (warranty_id, user_id))
-        
+            SELECT id, product_name, user_id FROM warranties
+            WHERE id = %s
+        """, (warranty_id,))
+
         warranty = cur.fetchone()
-        
-        # If user doesn't own the warranty, check if global view access is allowed
-        if not warranty:
-            if check_global_view_access(is_admin, cur=cur) is not None:
-                return jsonify({'error': 'Warranty not found or access denied'}), 404
-            
-            # Check if warranty exists (regardless of ownership)
-            cur.execute("""
-                SELECT id, product_name, user_id FROM warranties 
-                WHERE id = %s
-            """, (warranty_id,))
-            
-            warranty = cur.fetchone()
-            if not warranty:
-                return jsonify({'error': 'Warranty not found'}), 404
+        if not warranty or not (is_admin or warranty[2] == user_id):
+            return jsonify({'error': 'Warranty not found'}), 404
         
         # Get all claims for this warranty
         cur.execute("""
@@ -5511,33 +5503,28 @@ def get_claims(warranty_id):
             claims.append(claim)
 
         # Embed each claim's documents (issue #148) in one extra query.
-        # Documents are owner/admin-only even under global view, so
-        # global-view readers get the claims without document metadata.
+        # The caller is the owner or an admin at this point.
         if claims:
-            if warranty[2] == user_id or is_admin:
-                claim_ids = [c['id'] for c in claims]
-                cur.execute("""
-                    SELECT id, claim_id, original_filename, file_path, paperless_document_id, created_at
-                    FROM claim_documents
-                    WHERE claim_id = ANY(%s)
-                    ORDER BY created_at, id
-                """, (claim_ids,))
-                docs_by_claim = {}
-                for drow in cur.fetchall():
-                    doc = {
-                        'id': drow[0],
-                        'claim_id': drow[1],
-                        'original_filename': drow[2],
-                        'file_path': drow[3],
-                        'paperless_document_id': drow[4],
-                        'created_at': drow[5].isoformat() if drow[5] else None
-                    }
-                    docs_by_claim.setdefault(drow[1], []).append(doc)
-                for claim in claims:
-                    claim['documents'] = docs_by_claim.get(claim['id'], [])
-            else:
-                for claim in claims:
-                    claim['documents'] = []
+            claim_ids = [c['id'] for c in claims]
+            cur.execute("""
+                SELECT id, claim_id, original_filename, file_path, paperless_document_id, created_at
+                FROM claim_documents
+                WHERE claim_id = ANY(%s)
+                ORDER BY created_at, id
+            """, (claim_ids,))
+            docs_by_claim = {}
+            for drow in cur.fetchall():
+                doc = {
+                    'id': drow[0],
+                    'claim_id': drow[1],
+                    'original_filename': drow[2],
+                    'file_path': drow[3],
+                    'paperless_document_id': drow[4],
+                    'created_at': drow[5].isoformat() if drow[5] else None
+                }
+                docs_by_claim.setdefault(drow[1], []).append(doc)
+            for claim in claims:
+                claim['documents'] = docs_by_claim.get(claim['id'], [])
 
         return jsonify(claims), 200
         
@@ -5556,8 +5543,8 @@ def _warranty_viewable_by(cur, warranty_id, user_id, is_admin):
     """Return the warranty's (id, user_id) row if the caller may view it.
 
     Admins and owners always may. Other users may only when global view
-    is enabled and not restricted to admins, matching get_warranty_debug
-    and get_claims. Returns None both when the warranty does not exist
+    is enabled and not restricted to admins, matching get_warranty_debug.
+    Returns None both when the warranty does not exist
     and when the caller may not view it, so callers answer 404 in either
     case without revealing which one it is.
     """

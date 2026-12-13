@@ -6,8 +6,8 @@ Covers:
 - Claim document upload, listing, individual deletion (with disk cleanup),
   and cascade file cleanup when deleting a claim or parent warranty
 - Cross-user authorization: non-owners cannot create/update/delete claims or
-  documents, cannot read /claims/<id>/documents even under global view, and
-  receive empty documents[] when reading claims under global view
+  documents and cannot read the claims list or /claims/<id>/documents even
+  under global view (GHSA-ccrw-mvp2-g39g)
 """
 import io
 import os
@@ -236,16 +236,19 @@ def test_claim_and_document_cross_user_privacy_and_access(
         headers=stranger["headers"],
     ).status_code == 404
 
-    # Under global view enabled: stranger can read claim summary, but
-    # embedded documents are stripped and /documents endpoint returns 404.
+    # Under global view enabled: claim metadata is still owner/admin-only,
+    # so the claims list and /documents endpoint both return 404.
     _global_view_setting("true", "false")
     r_claims_stranger = client.get(
         f"/api/warranties/{wid}/claims", headers=stranger["headers"]
     )
-    assert r_claims_stranger.status_code == 200
-    stranger_claims = r_claims_stranger.get_json()
-    assert len(stranger_claims) == 1
-    assert stranger_claims[0]["documents"] == []
+    assert r_claims_stranger.status_code == 404
+
+    # The global list also withholds the claim status summary.
+    r_global = client.get("/api/warranties/global", headers=stranger["headers"])
+    assert r_global.status_code == 200
+    global_row = next(w for w in r_global.get_json() if w["id"] == wid)
+    assert global_row["claim_status_summary"] == "NO_CLAIMS"
 
     assert client.get(
         f"/api/warranties/{wid}/claims/{cid}/documents",
