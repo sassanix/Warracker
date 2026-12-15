@@ -116,6 +116,60 @@ Total  €1.438,98
     assert res_total['fields']['currency'] == 'USD'
 
 
+def test_invoice_layout_product_on_own_line_and_labelled_price():
+    text = """\
+CANADIAN TIRE
+Halifax, Nova Scotia
+Date: 2026-11-28
+Invoice #: CT-884120
+DeWalt 20V MAX Cordless Drill
+Model: DCD771C2
+Serial: DW88412077
+Price: $179.99 CAD
+HST (15%): $27.00
+Total: $206.99 CAD
+"""
+    result = parse_invoice_text(text)
+    assert result['line_items'] == []
+    assert result['fields']['product_name'] == 'DeWalt 20V MAX Cordless Drill'
+    assert result['confidence']['product_name'] == 'medium'
+    # Labelled item price wins over the tax-inclusive grand total.
+    assert result['fields']['purchase_price'] == 179.99
+    assert result['fields']['currency'] == 'CAD'
+
+
+def test_invoice_layout_subtotal_is_item_price_without_labelled_price():
+    text = """\
+BEST BUY
+03/15/2026
+Samsung 65in QLED TV
+Model QN65Q80C
+Serial 0A3B7KXW2214
+Subtotal $1,499.00
+Tax $120.00
+TOTAL $1,619.00 USD
+"""
+    result = parse_invoice_text(text)
+    assert result['fields']['product_name'] == 'Samsung 65in QLED TV'
+    assert result['fields']['purchase_price'] == 1499.00
+    assert result['fields']['currency'] == 'USD'
+
+
+def test_explicit_total_currency_overrides_bare_dollar_items():
+    text = """\
+COSTCO WHOLESALE
+2026-12-10
+LG C4 55 OLED TV  $1,297.99
+Kirkland AA Batteries  $19.99
+Subtotal $1,317.98
+HST $197.70
+Total $1,515.68 CAD
+"""
+    result = parse_invoice_text(text)
+    assert result['fields']['currency'] == 'CAD'
+    assert [item['currency'] for item in result['line_items']] == ['CAD', 'CAD']
+
+
 def test_unreadable_text_reports_no_fields():
     result = parse_invoice_text('asdf qwer zxcv\n')
     assert 'no_fields_found' in result['warnings']

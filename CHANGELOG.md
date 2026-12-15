@@ -2,6 +2,9 @@
 
 ## 1.1.0 - Unreleased
 
+- **Invoice OCR handles invoice-style layouts:** when the product sits on its own line and the price is labelled separately, scan-to-prefill now finds the product name instead of returning a label such as "Price" or nothing, and pre-fills the labelled item price or subtotal instead of the tax-inclusive grand total. An explicit currency code on the invoice, especially on the total line, now wins over a bare `$` on item lines, so a Canadian receipt no longer pre-fills USD when its total says CAD.
+  - _Files: `backend/invoice_ocr.py`, `tests/test_invoice_ocr.py`_
+
 - **Paperless strict ownership now fails closed (GHSA-mpp9-pffj-6qp4):** missing, malformed, or unreadable `paperless_strict_ownership` settings are treated as enabled (using a savepoint-safe lookup so DB errors never abort an enclosing transaction), so a non-admin can no longer claim ownership of an unclaimed Paperless document by submitting a bare document ID and then read it through Warracker. Migration 060 turns strict ownership on once during upgrade (including installs where opening admin settings had seeded the old off default), the admin settings endpoint reseeds a missing row as enabled, and the Settings UI toggle defaults checked unless explicitly disabled. Admins running a trusted shared Paperless instance can deliberately turn **Restrict Pre-Existing Documents to Admins** off again in Settings; documents uploaded through Warracker, already-owned documents, and admin linking are unaffected.
   - _Files: `backend/admin_routes.py`, `backend/migrations/060_default_paperless_strict_ownership.sql`, `backend/paperless_access.py`, `frontend/settings-new.html`, `frontend/settings-new.js`, `tests/test_hardening_pass2.py`, `tests/test_hardening_regressions.py`, `tests/test_migration_upgrade.py`, `tests/test_paperless_security.py`, `tests/test_prop_auth_security_and_config.py`_
 
