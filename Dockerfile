@@ -55,21 +55,7 @@ RUN groupadd -r -g 999 warracker && \
 # - Exclude docs, man pages, and shell completions from extracted packages,
 #   and remove Debian's default nginx site and nginx logrotate config (which
 #   would otherwise shadow /etc/logrotate.d/nginx-warracker).
-# Optional space-separated extra Tesseract language packs at build time
-# (e.g., --build-arg OCR_EXTRA_LANGS="deu fra" or "chi-sim jpn").
-# Default image ships only English (eng) to stay slim.
-ARG OCR_EXTRA_LANGS=""
-
-RUN set -eu; \
-    EXTRA_OCR_PKGS=""; \
-    for lang in $OCR_EXTRA_LANGS; do \
-        pkg_lang=$(printf '%s' "$lang" | tr '_' '-'); \
-        case "$pkg_lang" in \
-            *[!a-z0-9-]*|""|-*) echo "Invalid OCR_EXTRA_LANGS entry: $lang" >&2; exit 1 ;; \
-            *) EXTRA_OCR_PKGS="$EXTRA_OCR_PKGS tesseract-ocr-$pkg_lang" ;; \
-        esac; \
-    done; \
-    apt-get update && \
+RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         -o Dpkg::Options::="--path-exclude=/usr/share/doc/*" \
         -o Dpkg::Options::="--path-exclude=/usr/share/man/*" \
@@ -85,8 +71,27 @@ RUN set -eu; \
         ca-certificates \
         libpq5 \
         tesseract-ocr \
+        tesseract-ocr-ara \
+        tesseract-ocr-ces \
+        tesseract-ocr-chi-sim \
+        tesseract-ocr-chi-tra \
+        tesseract-ocr-dan \
+        tesseract-ocr-deu \
         tesseract-ocr-eng \
-        $EXTRA_OCR_PKGS \
+        tesseract-ocr-fas \
+        tesseract-ocr-fra \
+        tesseract-ocr-heb \
+        tesseract-ocr-hin \
+        tesseract-ocr-ita \
+        tesseract-ocr-jpn \
+        tesseract-ocr-kor \
+        tesseract-ocr-nld \
+        tesseract-ocr-pol \
+        tesseract-ocr-por \
+        tesseract-ocr-rus \
+        tesseract-ocr-spa \
+        tesseract-ocr-tur \
+        tesseract-ocr-ukr \
         poppler-utils && \
     rm -f /etc/nginx/sites-enabled/default /etc/logrotate.d/nginx && \
     apt-get clean && \
