@@ -44,7 +44,7 @@ services:
       - WARRACKER_MEMORY_MODE=${WARRACKER_MEMORY_MODE:-optimized} # Options: optimized (default), ultra-light, performance
       - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-16} # Reduced from 32MB default for memory efficiency
       - NGINX_MAX_BODY_SIZE_VALUE=${NGINX_MAX_BODY_SIZE_VALUE:-16M} # Match upload limit
-      - OCR_LANGUAGES=${OCR_LANGUAGES:-eng} # '+'-separated Tesseract OCR language packs (e.g., eng+deu+fra)
+      - OCR_LANGUAGES=${OCR_LANGUAGES:-eng} # '+'-separated Tesseract OCR packs (image ships 'eng'; add packs via build arg OCR_EXTRA_LANGS or mounted tessdata)
     depends_on:
       warrackerdb:
         condition: service_healthy
