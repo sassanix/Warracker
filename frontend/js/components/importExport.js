@@ -150,13 +150,33 @@ export async function exportSingleWarranty(warrantyId, format = 'pdf') {
 }
 
 let currentQrObjectUrl = null;
+let currentQrWarrantyId = null;
+let currentQrLink = '';
 let qrRequestSeq = 0;
+let qrScannerStream = null;
+let qrScannerFrameId = null;
+let qrScannerOnDetected = null;
 
 function revokeCurrentQrUrl() {
   if (currentQrObjectUrl) {
     URL.revokeObjectURL(currentQrObjectUrl);
     currentQrObjectUrl = null;
   }
+}
+
+export function extractWarrantyIdFromQrValue(rawValue) {
+  const text = String(rawValue || '').trim();
+  if (!text) return null;
+  try {
+    const base = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+    const parsed = new URL(text, base);
+    const param = parsed.searchParams.get('warranty');
+    if (param && /^\d+$/.test(param)) return Number.parseInt(param, 10);
+  } catch {
+    const match = text.match(/[?&]warranty=(\d+)/);
+    if (match) return Number.parseInt(match[1], 10);
+  }
+  return null;
 }
 
 export async function showWarrantyQr(warrantyId) {
@@ -169,8 +189,10 @@ export async function showWarrantyQr(warrantyId) {
 
   const mySeq = ++qrRequestSeq;
   revokeCurrentQrUrl();
+  currentQrWarrantyId = id;
   img.removeAttribute('src');
   const fallbackLink = `${window.location.origin}/index.html?warranty=${id}`;
+  currentQrLink = fallbackLink;
   link.textContent = fallbackLink;
   link.href = fallbackLink;
   modal.classList.add('active');
@@ -183,6 +205,7 @@ export async function showWarrantyQr(warrantyId) {
     const blob = await res.blob();
     if (mySeq !== qrRequestSeq || !modal.classList.contains('active')) return;
     if (headerLink && (/^https?:\/\//i.test(headerLink) || headerLink.startsWith('/index.html?warranty='))) {
+      currentQrLink = headerLink;
       link.textContent = headerLink;
       link.href = headerLink;
     }
@@ -195,11 +218,189 @@ export async function showWarrantyQr(warrantyId) {
   }
 }
 
+export function downloadWarrantyQr() {
+  if (!currentQrObjectUrl) return;
+  const a = document.createElement('a');
+  a.href = currentQrObjectUrl;
+  a.download = `warranty-${currentQrWarrantyId || 'qr'}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+export async function copyWarrantyQrLink() {
+  const linkEl = document.getElementById('qrCodeLink');
+  const textToCopy = currentQrLink || linkEl?.href || linkEl?.textContent || '';
+  if (!textToCopy) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(textToCopy);
+    } else {
+      const textarea = document.createElement('textarea');
+      textarea.value = textToCopy;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+    }
+    showToast(tr('messages.qr_link_copied', 'Warranty link copied to clipboard'), 'success');
+  } catch (error) {
+    console.error('[importExport] Copy QR link error', error);
+    showToast(tr('messages.qr_copy_failed', 'Failed to copy link'), 'error');
+  }
+}
+
 export function closeQrModal() {
   qrRequestSeq += 1;
+  currentQrWarrantyId = null;
+  currentQrLink = '';
   revokeCurrentQrUrl();
   document.getElementById('qrCodeImage')?.removeAttribute('src');
   document.getElementById('qrModal')?.classList.remove('active');
+}
+
+function stopQrScannerStream() {
+  if (qrScannerFrameId != null) {
+    cancelAnimationFrame(qrScannerFrameId);
+    qrScannerFrameId = null;
+  }
+  if (qrScannerStream) {
+    qrScannerStream.getTracks().forEach((track) => track.stop());
+    qrScannerStream = null;
+  }
+  const video = document.getElementById('qrScannerVideo');
+  if (video) {
+    video.srcObject = null;
+    video.style.display = 'none';
+  }
+}
+
+function handleDecodedQrText(rawValue) {
+  const warrantyId = extractWarrantyIdFromQrValue(rawValue);
+  if (!warrantyId) {
+    showToast(tr('messages.qr_scanner_invalid', 'QR code does not contain a valid Warracker warranty link.'), 'warning');
+    return false;
+  }
+  const callback = qrScannerOnDetected;
+  closeQrScannerModal();
+  if (typeof callback === 'function') {
+    callback(warrantyId);
+  } else {
+    window.location.assign(`${window.location.pathname}?warranty=${warrantyId}`);
+  }
+  return true;
+}
+
+export async function openQrScannerModal(onDetected = null) {
+  const modal = document.getElementById('qrScannerModal');
+  const video = document.getElementById('qrScannerVideo');
+  const status = document.getElementById('qrScannerStatus');
+  const uploadWrap = document.getElementById('qrScannerUploadFallback');
+  if (!modal || !status) return;
+
+  stopQrScannerStream();
+  qrScannerOnDetected = typeof onDetected === 'function' ? onDetected : null;
+  modal.classList.add('active');
+
+  if (typeof window === 'undefined' || !('BarcodeDetector' in window)) {
+    if (video) video.style.display = 'none';
+    if (uploadWrap) uploadWrap.style.display = 'none';
+    status.textContent = tr(
+      'messages.qr_scanner_unsupported',
+      'In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.',
+    );
+    return;
+  }
+
+  if (uploadWrap) uploadWrap.style.display = '';
+  let detector;
+  try {
+    detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+  } catch {
+    if (uploadWrap) uploadWrap.style.display = 'none';
+    status.textContent = tr(
+      'messages.qr_scanner_unsupported',
+      'In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.',
+    );
+    return;
+  }
+
+  if (!navigator.mediaDevices?.getUserMedia || !video) {
+    status.textContent = tr('messages.qr_scanner_camera_unavailable', 'Camera unavailable. You can still upload a QR code image below.');
+    return;
+  }
+
+  status.textContent = tr('messages.qr_scanner_scanning', 'Point your camera at a Warracker QR code.');
+  try {
+    qrScannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    if (!modal.classList.contains('active')) {
+      stopQrScannerStream();
+      return;
+    }
+    video.srcObject = qrScannerStream;
+    video.style.display = 'block';
+    await video.play().catch(() => {});
+
+    let scanning = false;
+    const tick = async () => {
+      if (!modal.classList.contains('active') || !qrScannerStream) return;
+      if (!scanning && video.readyState >= 2) {
+        scanning = true;
+        try {
+          const codes = await detector.detect(video);
+          if (codes?.length && codes[0]?.rawValue) {
+            if (handleDecodedQrText(codes[0].rawValue)) return;
+          }
+        } catch { /* ignore transient frame decode errors */ }
+        scanning = false;
+      }
+      qrScannerFrameId = requestAnimationFrame(tick);
+    };
+    qrScannerFrameId = requestAnimationFrame(tick);
+  } catch {
+    stopQrScannerStream();
+    status.textContent = tr('messages.qr_scanner_camera_unavailable', 'Camera unavailable. You can still upload a QR code image below.');
+  }
+}
+
+export async function scanQrFromFile(file) {
+  if (!file) return;
+  const input = document.getElementById('qrScannerFileInput');
+  try {
+    if (typeof window === 'undefined' || !('BarcodeDetector' in window)) {
+      return showToast(
+        tr('messages.qr_scanner_unsupported', 'In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.'),
+        'warning',
+      );
+    }
+    const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+    const bitmap = await createImageBitmap(file);
+    try {
+      const codes = await detector.detect(bitmap);
+      if (!codes?.length || !codes[0]?.rawValue) {
+        return showToast(tr('messages.qr_scanner_no_code_found', 'No QR code found in the selected image.'), 'warning');
+      }
+      handleDecodedQrText(codes[0].rawValue);
+    } finally {
+      bitmap.close?.();
+    }
+  } catch (error) {
+    console.error('[importExport] QR image scan error', error);
+    showToast(tr('messages.qr_scanner_no_code_found', 'No QR code found in the selected image.'), 'warning');
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+export function closeQrScannerModal() {
+  stopQrScannerStream();
+  qrScannerOnDetected = null;
+  const input = document.getElementById('qrScannerFileInput');
+  if (input) input.value = '';
+  document.getElementById('qrScannerModal')?.classList.remove('active');
 }
 
 const CSV_MERGE_FIELD_ORDER = [
@@ -723,7 +924,11 @@ if (typeof window !== 'undefined') {
   window.exportBackupZip = exportBackupZip;
   window.exportSingleWarranty = exportSingleWarranty;
   window.showWarrantyQr = showWarrantyQr;
+  window.downloadWarrantyQr = downloadWarrantyQr;
+  window.copyWarrantyQrLink = copyWarrantyQrLink;
   window.closeQrModal = closeQrModal;
+  window.openQrScannerModal = openQrScannerModal;
+  window.closeQrScannerModal = closeQrScannerModal;
   window.closeImportMergeModal = closeImportMergeModal;
   window.handleImport = handleImport;
 }

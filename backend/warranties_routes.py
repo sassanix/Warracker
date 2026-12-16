@@ -4,6 +4,7 @@ from werkzeug.utils import secure_filename
 from datetime import UTC, datetime, date, timedelta
 from decimal import Decimal
 import calendar
+import glob
 import math
 import os
 import re
@@ -1143,6 +1144,8 @@ def export_backup_zip():
 _OCR_ALLOWED_EXTENSIONS = frozenset({'.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'})
 _OCR_MAX_DIMENSION = 3200
 _OCR_MIN_DIMENSION = 1200
+_OCR_MAX_PDF_PAGES = 5
+_OCR_LANG_RE = re.compile(r'^[a-zA-Z0-9_+-]+$')
 _OCR_RATE_LIMIT = 20
 _OCR_RATE_WINDOW_SECONDS = 300
 _ocr_tracker = _AttemptTracker(default_window=_OCR_RATE_WINDOW_SECONDS)
@@ -1160,11 +1163,35 @@ class _OcrUnavailableError(Exception):
     pass
 
 
-def _ocr_image_to_text(image_path):
+def _resolve_ocr_languages(requested_lang=None):
+    """Resolve Tesseract language string from request, OCR_LANGUAGES env, or installed packs."""
+    if requested_lang:
+        cleaned = '+'.join(part.strip() for part in re.split(r'[,+\s]+', requested_lang) if part.strip())
+        if cleaned and _OCR_LANG_RE.match(cleaned):
+            return cleaned
+    env_langs = (os.environ.get('OCR_LANGUAGES') or '').strip()
+    if env_langs:
+        cleaned = '+'.join(part.strip() for part in re.split(r'[,+\s]+', env_langs) if part.strip())
+        if cleaned and _OCR_LANG_RE.match(cleaned):
+            return cleaned
+    try:
+        import pytesseract
+        installed = [lang for lang in pytesseract.get_languages(config='') if lang and lang != 'osd']
+        if installed:
+            if 'eng' in installed:
+                installed = ['eng'] + [lang for lang in installed if lang != 'eng']
+            return '+'.join(installed)
+    except Exception:
+        pass
+    return 'eng'
+
+
+def _ocr_image_to_text(image_path, lang=None):
     """Run Tesseract on a prepared image file with EXIF correction and bounded size."""
     import pytesseract
     from PIL import Image, ImageOps, UnidentifiedImageError
 
+    ocr_lang = _resolve_ocr_languages(lang)
     try:
         with Image.open(image_path) as raw_image:
             image = ImageOps.exif_transpose(raw_image)
@@ -1181,7 +1208,7 @@ def _ocr_image_to_text(image_path):
                 scale = _OCR_MIN_DIMENSION / max_side
                 gray = gray.resize((round(width * scale), round(height * scale)), Image.Resampling.LANCZOS)
             try:
-                return pytesseract.image_to_string(gray, lang='eng', config='--psm 6', timeout=60)
+                return pytesseract.image_to_string(gray, lang=ocr_lang, config='--psm 6', timeout=60)
             except pytesseract.TesseractNotFoundError as exc:
                 raise _OcrUnavailableError('Tesseract executable not found') from exc
             except RuntimeError as exc:
@@ -1200,16 +1227,19 @@ def ocr_invoice_status():
     """Report whether server-side invoice OCR (and PDF rasterization) is available."""
     has_tesseract = shutil.which('tesseract') is not None
     has_pdftoppm = shutil.which('pdftoppm') is not None
+    languages = _resolve_ocr_languages().split('+') if has_tesseract else []
     return jsonify({
         'available': has_tesseract,
         'pdf_supported': has_tesseract and has_pdftoppm,
+        'languages': languages,
+        'max_pdf_pages': _OCR_MAX_PDF_PAGES,
     }), 200
 
 
 @warranties_bp.route('/warranties/ocr/invoice', methods=['POST'])
 @token_required
 def ocr_invoice():
-    """OCR an invoice image or PDF (first page) and suggest warranty fields.
+    """OCR an invoice image or multi-page PDF and suggest warranty fields.
 
     The scanned file is returned to the caller as the invoice document;
     this endpoint never creates a warranty. If Tesseract is not
@@ -1241,6 +1271,7 @@ def ocr_invoice():
     if is_pdf and shutil.which('pdftoppm') is None:
         return jsonify({'error': 'ocr_unavailable'}), 503
 
+    requested_lang = request.form.get('lang') or request.args.get('lang')
     _ocr_tracker.record(user_id, _OCR_RATE_WINDOW_SECONDS)
     try:
         with tempfile.TemporaryDirectory(prefix='warracker-ocr-') as tmpdir:
@@ -1252,19 +1283,21 @@ def ocr_invoice():
                     rendered = subprocess.run(
                         [
                             'pdftoppm', '-png', '-r', '250', '-scale-to', str(_OCR_MAX_DIMENSION),
-                            '-f', '1', '-l', '1', '-singlefile', source_path, os.path.join(tmpdir, 'page'),
+                            '-f', '1', '-l', str(_OCR_MAX_PDF_PAGES),
+                            source_path, os.path.join(tmpdir, 'page'),
                         ],
                         capture_output=True, timeout=60, check=False,
                     )
                 except subprocess.TimeoutExpired:
                     return jsonify({'error': 'ocr_timeout'}), 504
-                image_path = os.path.join(tmpdir, 'page.png')
-                if rendered.returncode != 0 or not os.path.isfile(image_path):
+                image_paths = sorted(glob.glob(os.path.join(tmpdir, 'page*.png')))
+                if rendered.returncode != 0 or not image_paths:
                     return jsonify({'error': 'Failed to read PDF'}), 400
             else:
-                image_path = source_path
+                image_paths = [source_path]
             try:
-                text = _ocr_image_to_text(image_path)
+                page_texts = [_ocr_image_to_text(img_path, lang=requested_lang) for img_path in image_paths]
+                text = '\n\n'.join(part for part in page_texts if part and part.strip())
             except _OcrUnavailableError:
                 return jsonify({'error': 'ocr_unavailable'}), 503
             except _OcrInvalidImageError:
@@ -1275,6 +1308,7 @@ def ocr_invoice():
                 current_app.logger.error(f'Invoice OCR failed: {exc}')
                 return jsonify({'error': 'ocr_failed'}), 500
         result = parse_invoice_text(text)
+        result['pages_scanned'] = len(image_paths)
         return jsonify(result), 200
     except Exception as exc:
         current_app.logger.error(f'Invoice OCR error: {exc}')
@@ -1292,9 +1326,12 @@ def _single_export_base_url():
     for url, host in candidates:
         if host not in ('localhost', '127.0.0.1', '::1'):
             return url
+    host_url = (request.host_url or '').strip().rstrip('/')
+    if host_url:
+        return host_url
     if candidates:
         return candidates[0][0]
-    return request.host_url.rstrip('/')
+    return ''
 
 
 def _load_single_warranty(warranty_id, *, include_claims=True):

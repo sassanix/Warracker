@@ -560,7 +560,11 @@
     "skip_duplicate": "略過重複項目",
     "confirm_import": "確認匯入",
     "show_all_fields": "顯示全部欄位",
-    "show_differences_only": "僅顯示差異"
+    "show_differences_only": "僅顯示差異",
+    "copy_link": "Copy link",
+    "download_png": "Download PNG",
+    "scan_qr": "Scan QR",
+    "scan_qr_image": "Scan QR from image"
   },
   "filters": {
     "all_status": "所有狀態",
@@ -854,7 +858,15 @@
     "import_merge_result": "已匯入 {{imported}} 項，更新 {{updated}} 項，略過 {{skipped}} 項，失敗 {{failure}} 項。",
     "import_merge_field_coverage": "保養期限",
     "import_merge_field_status": "封存 / 作廢狀態",
-    "import_merge_field_attachments": "文件與索償紀錄"
+    "import_merge_field_attachments": "文件與索償紀錄",
+    "qr_link_copied": "Warranty link copied to clipboard",
+    "qr_copy_failed": "Failed to copy link",
+    "qr_scanner_title": "Scan Warranty QR Code",
+    "qr_scanner_scanning": "Point your camera at a Warracker QR code.",
+    "qr_scanner_unsupported": "In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.",
+    "qr_scanner_camera_unavailable": "Camera unavailable. You can still upload a QR code image below.",
+    "qr_scanner_invalid": "QR code does not contain a valid Warracker warranty link.",
+    "qr_scanner_no_code_found": "No QR code found in the selected image."
   },
   "languages": {
     "en": "English",

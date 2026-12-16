@@ -71,7 +71,27 @@ RUN apt-get update && \
         ca-certificates \
         libpq5 \
         tesseract-ocr \
+        tesseract-ocr-ara \
+        tesseract-ocr-ces \
+        tesseract-ocr-chi-sim \
+        tesseract-ocr-chi-tra \
+        tesseract-ocr-dan \
+        tesseract-ocr-deu \
         tesseract-ocr-eng \
+        tesseract-ocr-fas \
+        tesseract-ocr-fra \
+        tesseract-ocr-heb \
+        tesseract-ocr-hin \
+        tesseract-ocr-ita \
+        tesseract-ocr-jpn \
+        tesseract-ocr-kor \
+        tesseract-ocr-nld \
+        tesseract-ocr-pol \
+        tesseract-ocr-por \
+        tesseract-ocr-rus \
+        tesseract-ocr-spa \
+        tesseract-ocr-tur \
+        tesseract-ocr-ukr \
         poppler-utils && \
     rm -f /etc/nginx/sites-enabled/default /etc/logrotate.d/nginx && \
     apt-get clean && \
@@ -119,7 +139,8 @@ COPY --chown=root:root --chmod=755 Docker/healthcheck.py /app/healthcheck.py
 # Additional environment variables
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    NGINX_MAX_BODY_SIZE_VALUE=32M
+    NGINX_MAX_BODY_SIZE_VALUE=32M \
+    OCR_LANGUAGES=eng
 
 # Optimized health check - probes gunicorn directly first (avoiding transient
 # nginx "Connection refused" logs during startup and supporting DISABLE_NGINX=true),

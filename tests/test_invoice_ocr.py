@@ -383,3 +383,62 @@ def test_ocr_api_end_to_end_with_real_tesseract_and_exif_rotation(client, admin_
     body = resp.get_json()
     assert '349.99' in body['text'] or body['fields']['purchase_price'] == 349.99
     assert body['fields']['purchase_date'] == '2026-02-14'
+
+
+def test_resolve_ocr_languages_precedence_and_sanitization(monkeypatch):
+    import pytesseract
+    from backend import warranties_routes
+
+    monkeypatch.setenv('OCR_LANGUAGES', 'eng+deu')
+    assert warranties_routes._resolve_ocr_languages('fra, spa') == 'fra+spa'
+    assert warranties_routes._resolve_ocr_languages('eng;rm -rf /') == 'eng+deu'
+    assert warranties_routes._resolve_ocr_languages() == 'eng+deu'
+
+    monkeypatch.delenv('OCR_LANGUAGES', raising=False)
+    monkeypatch.setattr(pytesseract, 'get_languages', lambda config='': ['osd', 'deu', 'eng'])
+    assert warranties_routes._resolve_ocr_languages() == 'eng+deu'
+
+
+def test_ocr_invoice_multi_page_pdf_and_lang_param(monkeypatch):
+    from pathlib import Path
+    from flask import Flask
+    from backend import warranties_routes
+
+    app = Flask(__name__)
+    captured_langs = []
+
+    monkeypatch.setattr(warranties_routes.shutil, 'which', lambda cmd: f'/usr/bin/{cmd}')
+
+    def fake_run(cmd, capture_output=True, timeout=60, check=False):
+        out_prefix = cmd[-1]
+        Path(f'{out_prefix}-1.png').write_bytes(b'png1')
+        Path(f'{out_prefix}-2.png').write_bytes(b'png2')
+        class Result:
+            returncode = 0
+        return Result()
+
+    monkeypatch.setattr(warranties_routes.subprocess, 'run', fake_run)
+
+    def fake_ocr(image_path, lang=None):
+        captured_langs.append(lang)
+        if image_path.endswith('-1.png'):
+            return 'BEST BUY\n2026-03-15'
+        return 'LG OLED TV  $1,299.00\nTotal $1,299.00 USD'
+
+    monkeypatch.setattr(warranties_routes, '_ocr_image_to_text', fake_ocr)
+
+    with app.test_request_context(
+        '/api/warranties/ocr/invoice',
+        method='POST',
+        data={'invoice': (io.BytesIO(b'%PDF-1.4\nfake'), 'multi.pdf'), 'lang': 'eng+fra'},
+        content_type='multipart/form-data',
+    ):
+        from flask import request
+        request.user = {'id': 999999}
+        resp, status = warranties_routes.ocr_invoice.__wrapped__()
+        assert status == 200
+        body = resp.get_json()
+        assert body['pages_scanned'] == 2
+        assert captured_langs == ['eng+fra', 'eng+fra']
+        assert body['fields']['vendor'] == 'BEST BUY'
+        assert body['fields']['purchase_price'] == 1299.0

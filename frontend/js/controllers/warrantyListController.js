@@ -9,7 +9,7 @@ import { showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showT
 import { loadTags as loadTagsModule, openTagManagementModal } from '../components/tagManager.js';
 import { renderWarrantiesList } from '../components/warrantyRenderer.js';
 import { processWarrantyData } from '../lib/warrantyProcessing.js';
-import { exportBackupZip, exportSingleWarranty, exportWarranties, handleImport as importCsv, showWarrantyQr, closeQrModal, closeImportMergeModal } from '../components/importExport.js';
+import { exportBackupZip, exportSingleWarranty, exportWarranties, handleImport as importCsv, showWarrantyQr, downloadWarrantyQr, copyWarrantyQrLink, closeQrModal, openQrScannerModal, scanQrFromFile, closeQrScannerModal, closeImportMergeModal } from '../components/importExport.js';
 import { deleteWarranty as deleteWarrantyAction, toggleArchiveStatus as toggleArchive, toggleVoidStatus as toggleVoid, confirmArchive as confirmArchiveAction } from '../components/warrantyActions.js';
 import { openEditModal } from '../components/editModal.js';
 
@@ -470,6 +470,7 @@ export function initEventListeners() {
       const modal = e.target.closest('.modal-backdrop');
       if (!modal || (nonBackdropClosable.has(modal.id) && e.target === modal)) return;
       if (modal.id === 'qrModal') { closeQrModal(); return; }
+      if (modal.id === 'qrScannerModal') { closeQrScannerModal(); return; }
       if (modal.id === 'importMergeModal') { closeImportMergeModal(); return; }
       modal.classList.remove('active');
       if (modal.id === 'addWarrantyModal') window.resetAddWarrantyWizard?.();
@@ -551,6 +552,19 @@ export function initEventListeners() {
     typeSel._wlcBound = true;
   }
 
+  bindOnce($('qrCopyLinkBtn'), 'click', copyWarrantyQrLink);
+  bindOnce($('qrDownloadBtn'), 'click', downloadWarrantyQr);
+  bindOnce($('scanQrBtn'), 'click', () => {
+    openQrScannerModal((warrantyId) => {
+      const warranty = storeGetWarranties().find((w) => w.id === warrantyId);
+      if (warranty) {
+        openEditModal(warranty);
+      } else {
+        window.location.assign(`${window.location.pathname}?warranty=${warrantyId}`);
+      }
+    });
+  });
+  bindOnce($('qrScannerFileInput'), 'change', (e) => scanQrFromFile(e.target.files?.[0]));
   bindOnce($('confirmDeleteBtn'), 'click', deleteWarrantyAction);
   bindOnce($('confirmArchiveBtn'), 'click', confirmArchiveAction);
 

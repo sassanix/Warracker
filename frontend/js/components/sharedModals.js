@@ -61,6 +61,13 @@ function docUploadGroupHtml(cfg) {
         <input type="file" id="${cfg.inputId}" name="${cfg.inputName}" class="file-input" accept="${cfg.accept}">
       </div>
       <div id="${cfg.fileNameId}" class="file-name"></div>
+      ${cfg.inputId === 'editInvoice' ? `
+      <div style="margin-top: 8px;">
+        <button type="button" id="editScanInvoiceBtn" class="btn btn-secondary btn-sm">
+          <i class="fas fa-camera"></i> <span data-i18n="actions.scan_invoice">Scan invoice</span>
+        </button>
+        <input type="file" id="editScanInvoiceInput" class="file-input" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif" style="display: none;">
+      </div>` : ''}
       <div id="${cfg.currentId}" class="mt-10"></div>
       <button type="button" id="${cfg.deleteBtnId}" class="btn btn-danger btn-sm mt-2" style="display:none;">
         <i class="fas fa-trash"></i> <span data-i18n="${cfg.deleteKey}">${cfg.deleteText}</span>

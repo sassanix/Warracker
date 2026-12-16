@@ -103,6 +103,9 @@
                                 <i class="fas fa-plus"></i> <span data-i18n="warranties.add_new">Add New Warranty</span>
                             </button>
                         </div>
+                        <button id="scanQrBtn" class="btn btn-secondary btn-sm" data-i18n-title="actions.scan_qr" title="Scan QR">
+                            <i class="fas fa-qrcode"></i> <span data-i18n="actions.scan_qr">Scan QR</span>
+                        </button>
                         <button id="refreshBtn" class="btn btn-secondary btn-sm" data-i18n-title="actions.refresh" title="Refresh List">
                             <i class="fas fa-sync-alt"></i>
                         </button>
@@ -515,7 +518,7 @@
                                             <button type="button" id="scanInvoiceBtn" class="btn btn-secondary btn-sm">
                                                 <i class="fas fa-camera"></i> <span data-i18n="actions.scan_invoice">Scan invoice</span>
                                             </button>
-                                            <input type="file" id="scanInvoiceInput" class="file-input" accept="image/*,.pdf" style="display: none;">
+                                            <input type="file" id="scanInvoiceInput" class="file-input" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif" style="display: none;">
                                         </div>
                                         <!-- Paperless Browse Button -->
                                         <div id="invoicePaperlessBrowse" class="paperless-browse-section" style="display: none;">
@@ -803,6 +806,31 @@
                 <img id="qrCodeImage" alt="Warranty QR code" style="max-width: 240px; width: 100%; height: auto;" />
                 <p><a id="qrCodeLink" href="#" target="_blank" rel="noopener noreferrer"></a></p>
                 <p data-i18n="messages.qr_code_help">Scan this code to open the warranty in Warracker. You may need to sign in first.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" id="qrCopyLinkBtn" class="btn btn-secondary" data-i18n="actions.copy_link">Copy link</button>
+                <button type="button" id="qrDownloadBtn" class="btn btn-primary" data-i18n="actions.download_png">Download PNG</button>
+                <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.close">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- QR Scanner Modal -->
+    <div id="qrScannerModal" class="modal-backdrop">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" data-i18n="messages.qr_scanner_title">Scan Warranty QR Code</h3>
+                <button class="close-btn" data-dismiss="modal">&times;</button>
+            </div>
+            <div class="modal-body" style="text-align: center;">
+                <video id="qrScannerVideo" autoplay playsinline muted style="width: 100%; max-width: 360px; border-radius: 8px; display: none; background: #000;"></video>
+                <p id="qrScannerStatus" class="text-muted" style="margin: 12px 0;"></p>
+                <div id="qrScannerUploadFallback" style="margin-top: 12px;">
+                    <label for="qrScannerFileInput" class="btn btn-secondary btn-sm" style="cursor: pointer;">
+                        <i class="fas fa-upload"></i> <span data-i18n="actions.scan_qr_image">Scan QR from image</span>
+                    </label>
+                    <input type="file" id="qrScannerFileInput" accept="image/*" style="display: none;">
+                </div>
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.close">Close</button>

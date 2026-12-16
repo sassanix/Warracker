@@ -320,3 +320,19 @@ if (bad.redirectedTo !== 'login.html' || bad.pending !== null) {{
 """
     proc = subprocess.run(['node', '-e', node_code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_single_export_base_url_prefers_request_host_over_localhost_env(monkeypatch):
+    from flask import Flask
+    from backend import warranties_routes
+
+    app = Flask(__name__)
+
+    monkeypatch.setenv('FRONTEND_URL', 'http://localhost:8005')
+    monkeypatch.setenv('APP_BASE_URL', 'http://127.0.0.1:8005')
+    with app.test_request_context('/', base_url='https://warracker.lan:8443'):
+        assert warranties_routes._single_export_base_url() == 'https://warracker.lan:8443'
+
+    monkeypatch.setenv('APP_BASE_URL', 'https://warracker.example.com/')
+    with app.test_request_context('/', base_url='https://warracker.lan:8443'):
+        assert warranties_routes._single_export_base_url() == 'https://warracker.example.com'
