@@ -881,7 +881,7 @@ def test_import_merge_locale_keys_translated_across_all_20_locales():
     )
 
     locale_files = sorted(LOCALES.glob("*/translation.json"))
-    assert len(locale_files) == 20
+    assert len(locale_files) == 21
     for loc_file in locale_files:
         lang = loc_file.parent.name
         data = json.loads(loc_file.read_text(encoding="utf-8"))
