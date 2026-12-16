@@ -622,10 +622,10 @@
     "confirm_import": "Подтвердить импорт",
     "show_all_fields": "Показать все поля",
     "show_differences_only": "Показать только отличия",
-    "copy_link": "Copy link",
-    "download_png": "Download PNG",
-    "scan_qr": "Scan QR",
-    "scan_qr_image": "Scan QR from image"
+    "copy_link": "Копировать ссылку",
+    "download_png": "Скачать PNG",
+    "scan_qr": "Сканировать QR",
+    "scan_qr_image": "Сканировать QR с изображения"
   },
   "filters": {
     "all_status": "Все статусы",
@@ -920,14 +920,14 @@
     "import_merge_field_coverage": "Срок гарантии",
     "import_merge_field_status": "Статус архива / аннулирования",
     "import_merge_field_attachments": "Документы и обращения",
-    "qr_link_copied": "Warranty link copied to clipboard",
-    "qr_copy_failed": "Failed to copy link",
-    "qr_scanner_title": "Scan Warranty QR Code",
-    "qr_scanner_scanning": "Point your camera at a Warracker QR code.",
-    "qr_scanner_unsupported": "In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.",
-    "qr_scanner_camera_unavailable": "Camera unavailable. You can still upload a QR code image below.",
-    "qr_scanner_invalid": "QR code does not contain a valid Warracker warranty link.",
-    "qr_scanner_no_code_found": "No QR code found in the selected image."
+    "qr_link_copied": "Ссылка на гарантию скопирована в буфер обмена",
+    "qr_copy_failed": "Не удалось скопировать ссылку",
+    "qr_scanner_title": "Сканировать QR-код гарантии",
+    "qr_scanner_scanning": "Наведите камеру на QR-код Warracker.",
+    "qr_scanner_unsupported": "Сканирование QR-кодов в приложении не поддерживается в этом браузере. Используйте приложение камеры на вашем устройстве.",
+    "qr_scanner_camera_unavailable": "Камера недоступна. Вы всё ещё можете загрузить изображение с QR-кодом ниже.",
+    "qr_scanner_invalid": "QR-код не содержит корректную ссылку на гарантию Warracker.",
+    "qr_scanner_no_code_found": "На выбранном изображении не найден QR-код."
   },
   "languages": {
     "en": "English",

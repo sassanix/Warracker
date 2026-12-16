@@ -561,10 +561,10 @@
     "confirm_import": "आयात की पुष्टि करें",
     "show_all_fields": "सभी फ़ील्ड दिखाएँ",
     "show_differences_only": "केवल अंतर दिखाएँ",
-    "copy_link": "Copy link",
-    "download_png": "Download PNG",
-    "scan_qr": "Scan QR",
-    "scan_qr_image": "Scan QR from image"
+    "copy_link": "लिंक कॉपी करें",
+    "download_png": "PNG डाउनलोड करें",
+    "scan_qr": "QR स्कैन करें",
+    "scan_qr_image": "छवि से QR स्कैन करें"
   },
   "filters": {
     "all_status": "सभी स्थितियाँ",
@@ -859,14 +859,14 @@
     "import_merge_field_coverage": "वारंटी अवधि",
     "import_merge_field_status": "आर्काइव / अमान्य स्थिति",
     "import_merge_field_attachments": "दस्तावेज़ और दावे",
-    "qr_link_copied": "Warranty link copied to clipboard",
-    "qr_copy_failed": "Failed to copy link",
-    "qr_scanner_title": "Scan Warranty QR Code",
-    "qr_scanner_scanning": "Point your camera at a Warracker QR code.",
-    "qr_scanner_unsupported": "In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.",
-    "qr_scanner_camera_unavailable": "Camera unavailable. You can still upload a QR code image below.",
-    "qr_scanner_invalid": "QR code does not contain a valid Warracker warranty link.",
-    "qr_scanner_no_code_found": "No QR code found in the selected image."
+    "qr_link_copied": "वारंटी लिंक क्लिपबोर्ड पर कॉपी हो गया",
+    "qr_copy_failed": "लिंक कॉपी करने में विफल",
+    "qr_scanner_title": "वारंटी QR कोड स्कैन करें",
+    "qr_scanner_scanning": "अपना कैमरा Warracker QR कोड की ओर रखें।",
+    "qr_scanner_unsupported": "इस ब्राउज़र में इन-ऐप QR स्कैनिंग समर्थित नहीं है। QR कोड स्कैन करने के लिए अपने डिवाइस के कैमरा ऐप का उपयोग करें।",
+    "qr_scanner_camera_unavailable": "कैमरा उपलब्ध नहीं है। आप नीचे अभी भी QR कोड छवि अपलोड कर सकते हैं।",
+    "qr_scanner_invalid": "QR कोड में मान्य Warracker वारंटी लिंक नहीं है।",
+    "qr_scanner_no_code_found": "चयनित छवि में कोई QR कोड नहीं मिला।"
   },
   "languages": {
     "en": "अंग्रेज़ी",

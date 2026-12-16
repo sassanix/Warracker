@@ -270,14 +270,14 @@
     "import_merge_field_coverage": "Garanti kapsamı",
     "import_merge_field_status": "Arşiv / iptal durumu",
     "import_merge_field_attachments": "Belgeler ve talepler",
-    "qr_link_copied": "Warranty link copied to clipboard",
-    "qr_copy_failed": "Failed to copy link",
-    "qr_scanner_title": "Scan Warranty QR Code",
-    "qr_scanner_scanning": "Point your camera at a Warracker QR code.",
-    "qr_scanner_unsupported": "In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.",
-    "qr_scanner_camera_unavailable": "Camera unavailable. You can still upload a QR code image below.",
-    "qr_scanner_invalid": "QR code does not contain a valid Warracker warranty link.",
-    "qr_scanner_no_code_found": "No QR code found in the selected image."
+    "qr_link_copied": "Garanti bağlantısı panoya kopyalandı",
+    "qr_copy_failed": "Bağlantı kopyalanamadı",
+    "qr_scanner_title": "Garanti QR Kodunu Tara",
+    "qr_scanner_scanning": "Kameranızı bir Warracker QR koduna doğrultun.",
+    "qr_scanner_unsupported": "Uygulama içi QR tarama bu tarayıcıda desteklenmiyor. QR kodu taramak için cihazınızın kamera uygulamasını kullanın.",
+    "qr_scanner_camera_unavailable": "Kamera kullanılamıyor. Aşağıdan yine de bir QR kod görseli yükleyebilirsiniz.",
+    "qr_scanner_invalid": "QR kodu geçerli bir Warracker garanti bağlantısı içermiyor.",
+    "qr_scanner_no_code_found": "Seçilen görselde QR kodu bulunamadı."
   },
   "settings": {
     "title": "Ayarlar",
@@ -854,10 +854,10 @@
     "confirm_import": "İçe aktarmayı onayla",
     "show_all_fields": "Tüm alanları göster",
     "show_differences_only": "Yalnızca farkları göster",
-    "copy_link": "Copy link",
-    "download_png": "Download PNG",
-    "scan_qr": "Scan QR",
-    "scan_qr_image": "Scan QR from image"
+    "copy_link": "Bağlantıyı kopyala",
+    "download_png": "PNG indir",
+    "scan_qr": "QR tara",
+    "scan_qr_image": "Görselden QR tara"
   },
   "filters": {
     "all_status": "Tüm Durumlar",

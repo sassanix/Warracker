@@ -660,10 +660,10 @@
     "confirm_import": "Conferma importazione",
     "show_all_fields": "Mostra tutti i campi",
     "show_differences_only": "Mostra solo differenze",
-    "copy_link": "Copy link",
-    "download_png": "Download PNG",
-    "scan_qr": "Scan QR",
-    "scan_qr_image": "Scan QR from image"
+    "copy_link": "Copia link",
+    "download_png": "Scarica PNG",
+    "scan_qr": "Scansiona QR",
+    "scan_qr_image": "Scansiona QR da immagine"
   },
   "filters": {
     "all_status": "Tutti gli Stati",
@@ -958,14 +958,14 @@
     "import_merge_field_coverage": "Copertura garanzia",
     "import_merge_field_status": "Stato archiviazione / annullamento",
     "import_merge_field_attachments": "Documenti e reclami",
-    "qr_link_copied": "Warranty link copied to clipboard",
-    "qr_copy_failed": "Failed to copy link",
-    "qr_scanner_title": "Scan Warranty QR Code",
-    "qr_scanner_scanning": "Point your camera at a Warracker QR code.",
-    "qr_scanner_unsupported": "In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.",
-    "qr_scanner_camera_unavailable": "Camera unavailable. You can still upload a QR code image below.",
-    "qr_scanner_invalid": "QR code does not contain a valid Warracker warranty link.",
-    "qr_scanner_no_code_found": "No QR code found in the selected image."
+    "qr_link_copied": "Link della garanzia copiato negli appunti",
+    "qr_copy_failed": "Impossibile copiare il link",
+    "qr_scanner_title": "Scansiona codice QR garanzia",
+    "qr_scanner_scanning": "Inquadra un codice QR Warracker con la fotocamera.",
+    "qr_scanner_unsupported": "La scansione QR nell'app non è supportata in questo browser. Usa l'app fotocamera del dispositivo per scansionare il codice QR.",
+    "qr_scanner_camera_unavailable": "Fotocamera non disponibile. Puoi comunque caricare un'immagine del codice QR qui sotto.",
+    "qr_scanner_invalid": "Il codice QR non contiene un link di garanzia Warracker valido.",
+    "qr_scanner_no_code_found": "Nessun codice QR trovato nell'immagine selezionata."
   },
   "claims": {
     "claims": "Reclami",

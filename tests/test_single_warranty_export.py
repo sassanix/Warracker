@@ -333,6 +333,52 @@ def test_single_export_base_url_prefers_request_host_over_localhost_env(monkeypa
     with app.test_request_context('/', base_url='https://warracker.lan:8443'):
         assert warranties_routes._single_export_base_url() == 'https://warracker.lan:8443'
 
+    # Direct localhost backend request must preserve configured localhost FRONTEND_URL port
+    with app.test_request_context('/', base_url='http://127.0.0.1:5000'):
+        assert warranties_routes._single_export_base_url() == 'http://localhost:8005'
+
     monkeypatch.setenv('APP_BASE_URL', 'https://warracker.example.com/')
     with app.test_request_context('/', base_url='https://warracker.lan:8443'):
         assert warranties_routes._single_export_base_url() == 'https://warracker.example.com'
+
+    monkeypatch.delenv('FRONTEND_URL', raising=False)
+    monkeypatch.delenv('APP_BASE_URL', raising=False)
+    with app.test_request_context('/', base_url='http://127.0.0.1:5000'):
+        assert warranties_routes._single_export_base_url() == 'http://127.0.0.1:5000'
+
+
+def test_qr_url_parser_and_shared_ocr_review_modal():
+    import_export_src = (REPO / 'frontend' / 'js' / 'components' / 'importExport.js').read_text(encoding='utf-8')
+    shared_modals_src = (REPO / 'frontend' / 'js' / 'components' / 'sharedModals.js').read_text(encoding='utf-8')
+    # Extract extractWarrantyIdFromQrValue cleanly without browser-only imports
+    start = import_export_src.index('function extractWarrantyIdFromQrValue')
+    end = import_export_src.index('\nfunction ', start + 1)
+    fn_src = import_export_src[start:end]
+
+    node_code = f"""
+globalThis.window = {{ location: {{ origin: 'https://warracker.example.com' }} }};
+{fn_src}
+const cases = [
+  ['https://warracker.example.com/index.html?warranty=42', 42],
+  ['http://192.168.1.50:8005/?warranty=7', 7],
+  ['/index.html?warranty=15', 15],
+  ['?warranty=9', 9],
+  ['https://warracker.example.com/index.html?warranty=0', null],
+  ['javascript:alert(1)?warranty=42', null],
+  ['data:text/html,?warranty=42', null],
+  ['https://example.com/not-a-warranty', null],
+  ['', null],
+];
+for (const [input, expected] of cases) {{
+  const actual = extractWarrantyIdFromQrValue(input);
+  if (actual !== expected) {{
+    throw new Error(`extractWarrantyIdFromQrValue(${{JSON.stringify(input)}}) = ${{actual}}, expected ${{expected}}`);
+  }}
+}}
+const sharedSrc = {json.dumps(shared_modals_src)};
+if (!sharedSrc.includes('id="ocrReviewModal"') || !sharedSrc.includes('ocrReviewModal:')) {{
+  throw new Error('sharedModals.js must provide ocrReviewModal builder');
+}}
+"""
+    proc = subprocess.run(['node', '-e', node_code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr or proc.stdout

@@ -376,6 +376,31 @@ const SHARED_MODAL_BUILDERS = {
         </div>
       </div>
     </div>`,
+  ocrReviewModal: () => `
+    <div id="ocrReviewModal" class="modal-backdrop">
+      <div class="modal modal-large">
+        <div class="modal-header">
+          <h3 class="modal-title" data-i18n="messages.ocr_review_title">Review scanned invoice</h3>
+          <button class="close-btn" data-dismiss="modal">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div id="ocrReviewFields"></div>
+          <div id="ocrLineItemsSection" style="margin-top: 16px;">
+            <h4 data-i18n="messages.ocr_pick_item">Pick the item being warrantied</h4>
+            <div id="ocrLineItems"></div>
+          </div>
+          <p id="ocrReviewWarnings" style="margin-top: 12px; color: var(--warning-color, #856404);"></p>
+          <details style="margin-top: 12px;">
+            <summary data-i18n="messages.ocr_raw_text">Raw scanned text</summary>
+            <pre id="ocrRawText" style="white-space: pre-wrap; max-height: 240px; overflow: auto;"></pre>
+          </details>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.cancel">Cancel</button>
+          <button id="ocrUseValuesBtn" class="btn btn-primary" data-i18n="actions.use_scanned_values">Use these values</button>
+        </div>
+      </div>
+    </div>`,
 };
 
 export function ensureSharedModals() {

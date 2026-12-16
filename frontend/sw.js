@@ -1,17 +1,17 @@
-const CACHE_NAME = 'warracker-cache-v20261215001';
+const CACHE_NAME = 'warracker-cache-v20261216001';
 const urlsToCache = [
   './',
   './index.html',
   './status.html',
   './settings-new.html',
-  './style.css?v=20261213001',
+  './style.css?v=20261216001',
   './mobile-header.css?v=20261127001',
   './js/services/authService.js?v=20261201001',
   './theme-loader.js?v=20250119001',
   './file-utils.js?v=20261127001',
   './auth-redirect.js?v=20261207003',
   './mobile-menu.js?v=20261127001',
-  './js/i18n.js?v=20261215001',
+  './js/i18n.js?v=20261216001',
   './js/lib/i18next.min.js?v=20250119001',
   './js/lib/i18nextBrowserLanguageDetector.min.js?v=20250119001',
   './manifest.json',

@@ -571,10 +571,10 @@
     "confirm_import": "אשר ייבוא",
     "show_all_fields": "הצג את כל השדות",
     "show_differences_only": "הצג הבדלים בלבד",
-    "copy_link": "Copy link",
-    "download_png": "Download PNG",
-    "scan_qr": "Scan QR",
-    "scan_qr_image": "Scan QR from image"
+    "copy_link": "העתקת קישור",
+    "download_png": "הורדת PNG",
+    "scan_qr": "סריקת QR",
+    "scan_qr_image": "סריקת QR מתמונה"
   },
   "filters": {
     "all_status": "כל המצבים",
@@ -869,14 +869,14 @@
     "import_merge_field_coverage": "כיסוי אחריות",
     "import_merge_field_status": "סטטוס ארכיון / ביטול",
     "import_merge_field_attachments": "מסמכים ותביעות",
-    "qr_link_copied": "Warranty link copied to clipboard",
-    "qr_copy_failed": "Failed to copy link",
-    "qr_scanner_title": "Scan Warranty QR Code",
-    "qr_scanner_scanning": "Point your camera at a Warracker QR code.",
-    "qr_scanner_unsupported": "In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.",
-    "qr_scanner_camera_unavailable": "Camera unavailable. You can still upload a QR code image below.",
-    "qr_scanner_invalid": "QR code does not contain a valid Warracker warranty link.",
-    "qr_scanner_no_code_found": "No QR code found in the selected image."
+    "qr_link_copied": "קישור האחריות הועתק ללוח",
+    "qr_copy_failed": "העתקת הקישור נכשלה",
+    "qr_scanner_title": "סריקת קוד QR של אחריות",
+    "qr_scanner_scanning": "כוון את המצלמה אל קוד QR של Warracker.",
+    "qr_scanner_unsupported": "סריקת קוד QR בתוך האפליקציה אינה נתמכת בדפדפן זה. השתמש באפליקציית המצלמה של המכשיר שלך כדי לסרוק את קוד ה-QR.",
+    "qr_scanner_camera_unavailable": "המצלמה אינה זמינה. עדיין ניתן להעלות תמונה של קוד QR למטה.",
+    "qr_scanner_invalid": "קוד ה-QR אינו מכיל קישור אחריות תקין של Warracker.",
+    "qr_scanner_no_code_found": "לא נמצא קוד QR בתמונה שנבחרה."
   },
   "languages": {
     "en": "אנגלית",

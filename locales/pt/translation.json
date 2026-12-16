@@ -616,10 +616,10 @@
     "confirm_import": "Confirmar importação",
     "show_all_fields": "Mostrar todos os campos",
     "show_differences_only": "Mostrar apenas diferenças",
-    "copy_link": "Copy link",
-    "download_png": "Download PNG",
-    "scan_qr": "Scan QR",
-    "scan_qr_image": "Scan QR from image"
+    "copy_link": "Copiar link",
+    "download_png": "Baixar PNG",
+    "scan_qr": "Escanear QR",
+    "scan_qr_image": "Escanear QR da imagem"
   },
   "filters": {
     "all_status": "Todos os Status",
@@ -914,14 +914,14 @@
     "import_merge_field_coverage": "Cobertura da garantia",
     "import_merge_field_status": "Status de arquivamento / anulação",
     "import_merge_field_attachments": "Documentos e acionamentos",
-    "qr_link_copied": "Warranty link copied to clipboard",
-    "qr_copy_failed": "Failed to copy link",
-    "qr_scanner_title": "Scan Warranty QR Code",
-    "qr_scanner_scanning": "Point your camera at a Warracker QR code.",
-    "qr_scanner_unsupported": "In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.",
-    "qr_scanner_camera_unavailable": "Camera unavailable. You can still upload a QR code image below.",
-    "qr_scanner_invalid": "QR code does not contain a valid Warracker warranty link.",
-    "qr_scanner_no_code_found": "No QR code found in the selected image."
+    "qr_link_copied": "Link da garantia copiado para a área de transferência",
+    "qr_copy_failed": "Falha ao copiar o link",
+    "qr_scanner_title": "Escanear código QR da garantia",
+    "qr_scanner_scanning": "Aponte a câmera para um código QR do Warracker.",
+    "qr_scanner_unsupported": "A leitura de QR no aplicativo não é suportada neste navegador. Use o aplicativo de câmera do dispositivo para ler o código QR.",
+    "qr_scanner_camera_unavailable": "Câmera indisponível. Você ainda pode enviar uma imagem com código QR abaixo.",
+    "qr_scanner_invalid": "O código QR não contém um link de garantia válido do Warracker.",
+    "qr_scanner_no_code_found": "Nenhum código QR encontrado na imagem selecionada."
   },
   "languages": {
     "en": "English",

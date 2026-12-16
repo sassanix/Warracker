@@ -5,6 +5,7 @@ from datetime import UTC, datetime, date, timedelta
 from decimal import Decimal
 import calendar
 import glob
+import inspect
 import math
 import os
 import re
@@ -14,6 +15,7 @@ import io
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 import zlib
 from dateutil.relativedelta import relativedelta
@@ -1145,10 +1147,13 @@ _OCR_ALLOWED_EXTENSIONS = frozenset({'.pdf', '.png', '.jpg', '.jpeg', '.webp', '
 _OCR_MAX_DIMENSION = 3200
 _OCR_MIN_DIMENSION = 1200
 _OCR_MAX_PDF_PAGES = 5
-_OCR_LANG_RE = re.compile(r'^[a-zA-Z0-9_+-]+$')
+_OCR_MAX_LANGUAGES = 4
+_OCR_TOTAL_TIMEOUT_SECONDS = 90
+_OCR_LANG_TOKEN_RE = re.compile(r'^[a-z]{3}(?:_[a-zA-Z0-9]+)*$')
 _OCR_RATE_LIMIT = 20
 _OCR_RATE_WINDOW_SECONDS = 300
 _ocr_tracker = _AttemptTracker(default_window=_OCR_RATE_WINDOW_SECONDS)
+_LOCALHOST_HOSTS = frozenset({'localhost', '127.0.0.1', '::1'})
 
 
 class _OcrInvalidImageError(Exception):
@@ -1163,30 +1168,58 @@ class _OcrUnavailableError(Exception):
     pass
 
 
-def _resolve_ocr_languages(requested_lang=None):
-    """Resolve Tesseract language string from request, OCR_LANGUAGES env, or installed packs."""
-    if requested_lang:
-        cleaned = '+'.join(part.strip() for part in re.split(r'[,+\s]+', requested_lang) if part.strip())
-        if cleaned and _OCR_LANG_RE.match(cleaned):
-            return cleaned
-    env_langs = (os.environ.get('OCR_LANGUAGES') or '').strip()
-    if env_langs:
-        cleaned = '+'.join(part.strip() for part in re.split(r'[,+\s]+', env_langs) if part.strip())
-        if cleaned and _OCR_LANG_RE.match(cleaned):
-            return cleaned
+def _get_installed_ocr_languages():
+    """Return installed Tesseract language packs (excluding osd), or None if probing fails."""
     try:
         import pytesseract
-        installed = [lang for lang in pytesseract.get_languages(config='') if lang and lang != 'osd']
-        if installed:
-            if 'eng' in installed:
-                installed = ['eng'] + [lang for lang in installed if lang != 'eng']
-            return '+'.join(installed)
+        langs = pytesseract.get_languages(config='')
+        return {lang for lang in langs if lang and lang != 'osd' and _OCR_LANG_TOKEN_RE.match(lang)}
     except Exception:
-        pass
+        return None
+
+
+def _parse_ocr_lang_list(raw, installed=None):
+    """Validate and normalize a Tesseract language list, filtering to installed packs when known."""
+    if not raw or not isinstance(raw, str):
+        return None
+    parts = [part.strip() for part in re.split(r'[,+\s]+', raw) if part.strip()]
+    if not parts:
+        return None
+    deduped = []
+    for part in parts:
+        if not _OCR_LANG_TOKEN_RE.match(part):
+            return None
+        if part not in deduped:
+            deduped.append(part)
+    if installed:
+        deduped = [lang for lang in deduped if lang in installed]
+    if not deduped:
+        return None
+    return '+'.join(deduped[:_OCR_MAX_LANGUAGES])
+
+
+def _resolve_ocr_languages(requested_lang=None, installed=None):
+    """Resolve Tesseract language string from request, OCR_LANGUAGES env, or default eng."""
+    if installed is None:
+        installed = _get_installed_ocr_languages()
+    for raw in (requested_lang, os.environ.get('OCR_LANGUAGES')):
+        parsed = _parse_ocr_lang_list(raw, installed=installed)
+        if parsed:
+            return parsed
+    if installed:
+        if 'eng' in installed:
+            return 'eng'
+        return sorted(installed)[0]
     return 'eng'
 
 
-def _ocr_image_to_text(image_path, lang=None):
+def _pdf_page_sort_key(path):
+    """Sort pdftoppm page-N.png outputs numerically rather than lexicographically."""
+    match = re.search(r'-(\d+)\.png$', os.path.basename(path))
+    return (int(match.group(1)), path) if match else (0, path)
+
+
+def _ocr_image_to_text(image_path, lang=None, timeout=60):
     """Run Tesseract on a prepared image file with EXIF correction and bounded size."""
     import pytesseract
     from PIL import Image, ImageOps, UnidentifiedImageError
@@ -1208,7 +1241,7 @@ def _ocr_image_to_text(image_path, lang=None):
                 scale = _OCR_MIN_DIMENSION / max_side
                 gray = gray.resize((round(width * scale), round(height * scale)), Image.Resampling.LANCZOS)
             try:
-                return pytesseract.image_to_string(gray, lang=ocr_lang, config='--psm 6', timeout=60)
+                return pytesseract.image_to_string(gray, lang=ocr_lang, config='--psm 6', timeout=timeout)
             except pytesseract.TesseractNotFoundError as exc:
                 raise _OcrUnavailableError('Tesseract executable not found') from exc
             except RuntimeError as exc:
@@ -1227,11 +1260,18 @@ def ocr_invoice_status():
     """Report whether server-side invoice OCR (and PDF rasterization) is available."""
     has_tesseract = shutil.which('tesseract') is not None
     has_pdftoppm = shutil.which('pdftoppm') is not None
-    languages = _resolve_ocr_languages().split('+') if has_tesseract else []
+    if has_tesseract:
+        installed = _get_installed_ocr_languages()
+        languages = _resolve_ocr_languages(installed=installed).split('+')
+        installed_languages = sorted(installed) if installed else []
+    else:
+        languages = []
+        installed_languages = []
     return jsonify({
         'available': has_tesseract,
         'pdf_supported': has_tesseract and has_pdftoppm,
         'languages': languages,
+        'installed_languages': installed_languages,
         'max_pdf_pages': _OCR_MAX_PDF_PAGES,
     }), 200
 
@@ -1272,7 +1312,9 @@ def ocr_invoice():
         return jsonify({'error': 'ocr_unavailable'}), 503
 
     requested_lang = request.form.get('lang') or request.args.get('lang')
+    ocr_lang = _resolve_ocr_languages(requested_lang)
     _ocr_tracker.record(user_id, _OCR_RATE_WINDOW_SECONDS)
+    deadline = time.monotonic() + _OCR_TOTAL_TIMEOUT_SECONDS
     try:
         with tempfile.TemporaryDirectory(prefix='warracker-ocr-') as tmpdir:
             source_path = os.path.join(tmpdir, f'input{ext}')
@@ -1290,13 +1332,27 @@ def ocr_invoice():
                     )
                 except subprocess.TimeoutExpired:
                     return jsonify({'error': 'ocr_timeout'}), 504
-                image_paths = sorted(glob.glob(os.path.join(tmpdir, 'page*.png')))
+                image_paths = sorted(glob.glob(os.path.join(tmpdir, 'page*.png')), key=_pdf_page_sort_key)
                 if rendered.returncode != 0 or not image_paths:
                     return jsonify({'error': 'Failed to read PDF'}), 400
             else:
                 image_paths = [source_path]
             try:
-                page_texts = [_ocr_image_to_text(img_path, lang=requested_lang) for img_path in image_paths]
+                ocr_params = inspect.signature(_ocr_image_to_text).parameters
+                accepts_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in ocr_params.values())
+                accepts_lang = accepts_varkw or 'lang' in ocr_params
+                accepts_timeout = accepts_varkw or 'timeout' in ocr_params
+                page_texts = []
+                for img_path in image_paths:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise _OcrTimeoutError('Invoice OCR exceeded total time limit')
+                    call_kwargs = {}
+                    if accepts_lang:
+                        call_kwargs['lang'] = ocr_lang
+                    if accepts_timeout:
+                        call_kwargs['timeout'] = min(60, max(1, int(remaining)))
+                    page_texts.append(_ocr_image_to_text(img_path, **call_kwargs))
                 text = '\n\n'.join(part for part in page_texts if part and part.strip())
             except _OcrUnavailableError:
                 return jsonify({'error': 'ocr_unavailable'}), 503
@@ -1324,13 +1380,17 @@ def _single_export_base_url():
         if parsed.scheme in ('http', 'https') and parsed.netloc:
             candidates.append((cleaned, (parsed.hostname or '').lower()))
     for url, host in candidates:
-        if host not in ('localhost', '127.0.0.1', '::1'):
+        if host not in _LOCALHOST_HOSTS:
             return url
     host_url = (request.host_url or '').strip().rstrip('/')
-    if host_url:
+    parsed_host = urllib.parse.urlparse(host_url)
+    host_name = (parsed_host.hostname or '').lower()
+    if host_url and parsed_host.scheme in ('http', 'https') and host_name and host_name not in _LOCALHOST_HOSTS:
         return host_url
     if candidates:
         return candidates[0][0]
+    if host_url and parsed_host.scheme in ('http', 'https') and host_name:
+        return host_url
     return ''
 
 

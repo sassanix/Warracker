@@ -1008,6 +1008,7 @@ tr.status-expiring { background-color: rgba(255, 152, 0, 0.05); }
 :root[data-theme="dark"] #tagManagementModal .modal-header,
 :root[data-theme="dark"] #tagManagementModal .modal-body,
 :root[data-theme="dark"] #tagManagementModal .modal-footer { background-color: var(--modal-background) !important; color: var(--text-color) !important; }
+#ocrReviewModal.modal-backdrop { z-index: 1060 !important; }
 :root[data-theme="dark"] #tagManagementModal .form-control { background-color: var(--input-background) !important; color: var(--text-color) !important; border-color: var(--border-color) !important; }
 :root[data-theme="dark"] #tagManagementModal .form-control:focus { border-color: var(--primary-color) !important; box-shadow: 0 0 0 2px rgba(52, 152, 219, 0.25) !important; }
 :root[data-theme="dark"] #tagManagementModal label,

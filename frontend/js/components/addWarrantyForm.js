@@ -6,6 +6,7 @@ import { getCurrencySymbol, getCurrencySymbolByCode, getCurrencyCode, getCurrenc
 import { getSelectedTags, setSelectedTags, StoreEvents } from '../store.js';
 import { renderSelectedTags } from './tagManager.js';
 import { setupPhotoCapture } from '../lib/photoCapture.js';
+import { ensureSharedModals } from './sharedModals.js';
 
 const $ = (id) => document.getElementById(id);
 const val = (id) => ($(id)?.value || '').trim();
@@ -85,8 +86,7 @@ function bindEvents() {
   setupPhotoCapture('productPhoto');
   bindOnce($('scanInvoiceBtn'), 'click', () => $('scanInvoiceInput')?.click());
   bindOnce($('scanInvoiceInput'), 'change', (e) => handleScanInvoiceFileForTarget(e, 'add'));
-  bindOnce($('ocrUseValuesBtn'), 'click', applyOcrValues);
-  document.querySelectorAll('#ocrReviewModal [data-dismiss="modal"]').forEach((btn) => bindOnce(btn, 'click', closeOcrReviewModal));
+  ensureOcrReviewModalBound();
   bindOnce(state.nextBtn, 'click', () => handleTabClick(state.currentTabIndex + 1));
   bindOnce(state.prevBtn, 'click', () => switchToTab(state.currentTabIndex - 1));
 
@@ -461,7 +461,37 @@ export function resetAddWarrantyWizard() {
   updateSummary();
 }
 
+const UI_LANG_TO_TESSERACT = {
+  en: 'eng', fr: 'fra', es: 'spa', de: 'deu', it: 'ita', cs: 'ces', nl: 'nld',
+  hi: 'hin', fa: 'fas', ar: 'ara', ru: 'rus', uk: 'ukr', zh_CN: 'chi_sim',
+  zh_HK: 'chi_tra', ja: 'jpn', pt: 'por', ko: 'kor', tr: 'tur', pl: 'pol',
+  he: 'heb', da: 'dan',
+};
+
 let ocrStatusResult = null;
+let ocrStatusPromise = null;
+
+function ensureOcrReviewModalBound() {
+  ensureSharedModals();
+  const modal = $('ocrReviewModal');
+  if (!modal) return;
+  bindOnce($('ocrUseValuesBtn'), 'click', applyOcrValues);
+  modal.querySelectorAll('[data-dismiss="modal"]').forEach((btn) => bindOnce(btn, 'click', closeOcrReviewModal));
+  bindOnce(modal, 'click', (e) => { if (e.target === modal) closeOcrReviewModal(); });
+  bindOnce(modal.querySelector('.modal'), 'click', (e) => e.stopPropagation());
+}
+
+function resolveOcrRequestLang() {
+  const uiLang = window.i18n?.getCurrentLanguage?.() || '';
+  if (!uiLang || uiLang === 'en') return null;
+  const uiTess = UI_LANG_TO_TESSERACT[uiLang];
+  if (!uiTess) return null;
+  const installed = Array.isArray(ocrStatusResult?.installed_languages) ? ocrStatusResult.installed_languages : [];
+  if (!installed.includes(uiTess)) return null;
+  const configured = Array.isArray(ocrStatusResult?.languages) ? ocrStatusResult.languages : [];
+  if (configured.includes(uiTess)) return null;
+  return [...configured.filter((code) => code !== uiTess).slice(0, 3), uiTess].join('+');
+}
 
 export async function syncOcrButtonAvailability() {
   const buttons = [$('scanInvoiceBtn'), $('editScanInvoiceBtn')].filter(Boolean);
@@ -481,14 +511,18 @@ export async function syncOcrButtonAvailability() {
   }
   const token = localStorage.getItem('auth_token');
   if (!token) return;
-  try {
-    const res = await fetch('/api/warranties/ocr/status', { headers: { Authorization: `Bearer ${token}` } });
-    if (!res.ok) return;
-    const data = await res.json().catch(() => null);
-    if (!data) return;
-    ocrStatusResult = data;
-    applyStatus(data);
-  } catch { /* keep button visible and fall back on 503 if needed */ }
+  if (!ocrStatusPromise) {
+    ocrStatusPromise = fetch('/api/warranties/ocr/status', { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json().catch(() => null) : null))
+      .then((data) => {
+        if (data) ocrStatusResult = data;
+        return data;
+      })
+      .catch(() => null)
+      .finally(() => { ocrStatusPromise = null; });
+  }
+  const data = await ocrStatusPromise;
+  applyStatus(data);
 }
 
 function openModal() {
@@ -601,11 +635,14 @@ export async function handleScanInvoiceFileForTarget(event, target = 'add') {
   try {
     const token = localStorage.getItem('auth_token');
     if (!token) throw new Error('Authentication required');
+    if (!ocrStatusResult) await syncOcrButtonAvailability();
     // Rebuild the file as a Blob from its bytes: some browsers send an
     // empty part for a File object whose contents are lazily backed.
     const blob = new Blob([await file.arrayBuffer()], { type: file.type });
     const formData = new FormData();
     formData.append('invoice', blob, file.name);
+    const ocrLang = resolveOcrRequestLang();
+    if (ocrLang) formData.append('lang', ocrLang);
     const res = await fetch('/api/warranties/ocr/invoice', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: formData });
     const result = await res.json().catch(() => ({}));
     if (res.status === 503) {
@@ -617,6 +654,10 @@ export async function handleScanInvoiceFileForTarget(event, target = 'add') {
     if (res.status === 413) {
       ocrFile = null;
       return showToast(result.error || tr('messages.file_too_large', 'File is too large'), 'error');
+    }
+    if (res.status === 400) {
+      ocrFile = null;
+      return showToast(result.error || tr('messages.invalid_file_type', 'Invalid file type'), 'error');
     }
     if (res.status === 429) {
       attachScannedInvoice();
@@ -646,6 +687,8 @@ function attachScannedInvoice() {
     if (!editInput) return;
     try {
       clearPaperlessSelection('edit_invoice');
+      const deleteBtn = $('deleteInvoiceBtn');
+      if (deleteBtn) deleteBtn.dataset.delete = 'false';
       const dt = new DataTransfer();
       dt.items.add(ocrFile);
       editInput.files = dt.files;
@@ -676,6 +719,7 @@ function ocrFieldRow(label, value, confidence, fieldKey = '') {
 }
 
 function showOcrReview(result) {
+  ensureOcrReviewModalBound();
   const modal = $('ocrReviewModal');
   const fieldsEl = $('ocrReviewFields');
   const itemsEl = $('ocrLineItems');
@@ -749,7 +793,10 @@ function applyOcrValues() {
   if (ocrTarget === 'edit') {
     if (fields.product_name) setVal('editProductName', fields.product_name);
     if (fields.vendor) setVal('editVendor', fields.vendor);
-    if (fields.purchase_date) setVal('editPurchaseDate', fields.purchase_date);
+    if (fields.purchase_date) {
+      setVal('editPurchaseDate', fields.purchase_date);
+      $('editPurchaseDate')?.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     if (fields.purchase_price != null && fields.purchase_price !== '') setVal('editPurchasePrice', String(fields.purchase_price));
     if (fields.currency) {
       const currencySelect = $('editCurrency');

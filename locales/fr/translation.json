@@ -561,10 +561,10 @@
     "confirm_import": "Confirmer l'importation",
     "show_all_fields": "Afficher tous les champs",
     "show_differences_only": "Afficher uniquement les différences",
-    "copy_link": "Copy link",
-    "download_png": "Download PNG",
-    "scan_qr": "Scan QR",
-    "scan_qr_image": "Scan QR from image"
+    "copy_link": "Copier le lien",
+    "download_png": "Télécharger PNG",
+    "scan_qr": "Scanner un QR",
+    "scan_qr_image": "Scanner un QR depuis une image"
   },
   "filters": {
     "all_status": "Tous les Statuts",
@@ -859,14 +859,14 @@
     "import_merge_field_coverage": "Couverture de garantie",
     "import_merge_field_status": "Statut d'archivage / annulation",
     "import_merge_field_attachments": "Documents et réclamations",
-    "qr_link_copied": "Warranty link copied to clipboard",
-    "qr_copy_failed": "Failed to copy link",
-    "qr_scanner_title": "Scan Warranty QR Code",
-    "qr_scanner_scanning": "Point your camera at a Warracker QR code.",
-    "qr_scanner_unsupported": "In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.",
-    "qr_scanner_camera_unavailable": "Camera unavailable. You can still upload a QR code image below.",
-    "qr_scanner_invalid": "QR code does not contain a valid Warracker warranty link.",
-    "qr_scanner_no_code_found": "No QR code found in the selected image."
+    "qr_link_copied": "Lien de garantie copié dans le presse-papiers",
+    "qr_copy_failed": "Échec de la copie du lien",
+    "qr_scanner_title": "Scanner le code QR de garantie",
+    "qr_scanner_scanning": "Dirigez votre caméra vers un code QR Warracker.",
+    "qr_scanner_unsupported": "La numérisation QR intégrée n'est pas prise en charge dans ce navigateur. Utilisez l'application appareil photo de votre appareil.",
+    "qr_scanner_camera_unavailable": "Caméra indisponible. Vous pouvez toujours importer une image de code QR ci-dessous.",
+    "qr_scanner_invalid": "Le code QR ne contient pas de lien de garantie Warracker valide.",
+    "qr_scanner_no_code_found": "Aucun code QR trouvé dans l'image sélectionnée."
   },
   "languages": {
     "en": "English",

@@ -156,6 +156,9 @@ let qrRequestSeq = 0;
 let qrScannerStream = null;
 let qrScannerFrameId = null;
 let qrScannerOnDetected = null;
+let qrScannerEscapeHandler = null;
+let qrScannerLastInvalid = '';
+let qrScannerLastInvalidAt = 0;
 
 function revokeCurrentQrUrl() {
   if (currentQrObjectUrl) {
@@ -167,29 +170,55 @@ function revokeCurrentQrUrl() {
 export function extractWarrantyIdFromQrValue(rawValue) {
   const text = String(rawValue || '').trim();
   if (!text) return null;
+  // Reject non-HTTP(S) schemes such as javascript:, data:, or file:.
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(text) && !/^https?:/i.test(text)) {
+    return null;
+  }
   try {
     const base = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
     const parsed = new URL(text, base);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
     const param = parsed.searchParams.get('warranty');
-    if (param && /^\d+$/.test(param)) return Number.parseInt(param, 10);
+    if (param && /^\d+$/.test(param)) {
+      const id = Number.parseInt(param, 10);
+      return Number.isSafeInteger(id) && id > 0 ? id : null;
+    }
   } catch {
     const match = text.match(/[?&]warranty=(\d+)/);
-    if (match) return Number.parseInt(match[1], 10);
+    if (match) {
+      const id = Number.parseInt(match[1], 10);
+      return Number.isSafeInteger(id) && id > 0 ? id : null;
+    }
   }
   return null;
 }
 
+async function createQrBarcodeDetector() {
+  if (typeof window === 'undefined' || typeof window.BarcodeDetector !== 'function') return null;
+  try {
+    if (typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+      const formats = await window.BarcodeDetector.getSupportedFormats();
+      if (Array.isArray(formats) && !formats.includes('qr_code')) return null;
+    }
+    return new window.BarcodeDetector({ formats: ['qr_code'] });
+  } catch {
+    return null;
+  }
+}
+
 export async function showWarrantyQr(warrantyId) {
   const id = Number.parseInt(warrantyId, 10);
-  if (!Number.isFinite(id)) return;
+  if (!Number.isFinite(id) || id <= 0) return;
   const modal = document.getElementById('qrModal');
   const img = document.getElementById('qrCodeImage');
   const link = document.getElementById('qrCodeLink');
+  const downloadBtn = document.getElementById('qrDownloadBtn');
   if (!modal || !img || !link) return;
 
   const mySeq = ++qrRequestSeq;
   revokeCurrentQrUrl();
   currentQrWarrantyId = id;
+  if (downloadBtn) downloadBtn.disabled = true;
   img.removeAttribute('src');
   const fallbackLink = `${window.location.origin}/index.html?warranty=${id}`;
   currentQrLink = fallbackLink;
@@ -211,6 +240,7 @@ export async function showWarrantyQr(warrantyId) {
     }
     currentQrObjectUrl = URL.createObjectURL(blob);
     img.src = currentQrObjectUrl;
+    if (downloadBtn) downloadBtn.disabled = false;
   } catch (error) {
     if (mySeq !== qrRequestSeq) return;
     console.error('[importExport] QR code error', error);
@@ -243,8 +273,9 @@ export async function copyWarrantyQrLink() {
       textarea.style.opacity = '0';
       document.body.appendChild(textarea);
       textarea.select();
-      document.execCommand('copy');
+      const copied = document.execCommand('copy');
       textarea.remove();
+      if (!copied) throw new Error('Clipboard copy failed');
     }
     showToast(tr('messages.qr_link_copied', 'Warranty link copied to clipboard'), 'success');
   } catch (error) {
@@ -258,6 +289,8 @@ export function closeQrModal() {
   currentQrWarrantyId = null;
   currentQrLink = '';
   revokeCurrentQrUrl();
+  const downloadBtn = document.getElementById('qrDownloadBtn');
+  if (downloadBtn) downloadBtn.disabled = false;
   document.getElementById('qrCodeImage')?.removeAttribute('src');
   document.getElementById('qrModal')?.classList.remove('active');
 }
@@ -271,6 +304,12 @@ function stopQrScannerStream() {
     qrScannerStream.getTracks().forEach((track) => track.stop());
     qrScannerStream = null;
   }
+  if (qrScannerEscapeHandler && typeof document !== 'undefined') {
+    document.removeEventListener('keydown', qrScannerEscapeHandler);
+    qrScannerEscapeHandler = null;
+  }
+  qrScannerLastInvalid = '';
+  qrScannerLastInvalidAt = 0;
   const video = document.getElementById('qrScannerVideo');
   if (video) {
     video.srcObject = null;
@@ -278,10 +317,24 @@ function stopQrScannerStream() {
   }
 }
 
-function handleDecodedQrText(rawValue) {
+function handleDecodedQrText(rawValue, { live = false } = {}) {
   const warrantyId = extractWarrantyIdFromQrValue(rawValue);
   if (!warrantyId) {
-    showToast(tr('messages.qr_scanner_invalid', 'QR code does not contain a valid Warracker warranty link.'), 'warning');
+    const msg = tr('messages.qr_scanner_invalid', 'QR code does not contain a valid Warracker warranty link.');
+    if (live) {
+      // Avoid flooding the toast container at ~60 fps while pointing at a non-Warracker QR code.
+      const status = document.getElementById('qrScannerStatus');
+      if (status) status.textContent = msg;
+      const now = Date.now();
+      const normalized = String(rawValue || '').trim();
+      if (normalized !== qrScannerLastInvalid || (now - qrScannerLastInvalidAt) > 3000) {
+        qrScannerLastInvalid = normalized;
+        qrScannerLastInvalidAt = now;
+        showToast(msg, 'warning');
+      }
+    } else {
+      showToast(msg, 'warning');
+    }
     return false;
   }
   const callback = qrScannerOnDetected;
@@ -304,8 +357,14 @@ export async function openQrScannerModal(onDetected = null) {
   stopQrScannerStream();
   qrScannerOnDetected = typeof onDetected === 'function' ? onDetected : null;
   modal.classList.add('active');
+  qrScannerEscapeHandler = (e) => {
+    if (e.key === 'Escape' && modal.classList.contains('active')) closeQrScannerModal();
+  };
+  document.addEventListener('keydown', qrScannerEscapeHandler);
 
-  if (typeof window === 'undefined' || !('BarcodeDetector' in window)) {
+  const detector = await createQrBarcodeDetector();
+  if (!modal.classList.contains('active')) return;
+  if (!detector) {
     if (video) video.style.display = 'none';
     if (uploadWrap) uploadWrap.style.display = 'none';
     status.textContent = tr(
@@ -316,18 +375,6 @@ export async function openQrScannerModal(onDetected = null) {
   }
 
   if (uploadWrap) uploadWrap.style.display = '';
-  let detector;
-  try {
-    detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-  } catch {
-    if (uploadWrap) uploadWrap.style.display = 'none';
-    status.textContent = tr(
-      'messages.qr_scanner_unsupported',
-      'In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.',
-    );
-    return;
-  }
-
   if (!navigator.mediaDevices?.getUserMedia || !video) {
     status.textContent = tr('messages.qr_scanner_camera_unavailable', 'Camera unavailable. You can still upload a QR code image below.');
     return;
@@ -352,7 +399,7 @@ export async function openQrScannerModal(onDetected = null) {
         try {
           const codes = await detector.detect(video);
           if (codes?.length && codes[0]?.rawValue) {
-            if (handleDecodedQrText(codes[0].rawValue)) return;
+            if (handleDecodedQrText(codes[0].rawValue, { live: true })) return;
           }
         } catch { /* ignore transient frame decode errors */ }
         scanning = false;
@@ -362,6 +409,12 @@ export async function openQrScannerModal(onDetected = null) {
     qrScannerFrameId = requestAnimationFrame(tick);
   } catch {
     stopQrScannerStream();
+    if (modal.classList.contains('active')) {
+      qrScannerEscapeHandler = (e) => {
+        if (e.key === 'Escape' && modal.classList.contains('active')) closeQrScannerModal();
+      };
+      document.addEventListener('keydown', qrScannerEscapeHandler);
+    }
     status.textContent = tr('messages.qr_scanner_camera_unavailable', 'Camera unavailable. You can still upload a QR code image below.');
   }
 }
@@ -370,20 +423,20 @@ export async function scanQrFromFile(file) {
   if (!file) return;
   const input = document.getElementById('qrScannerFileInput');
   try {
-    if (typeof window === 'undefined' || !('BarcodeDetector' in window)) {
+    const detector = await createQrBarcodeDetector();
+    if (!detector) {
       return showToast(
         tr('messages.qr_scanner_unsupported', 'In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.'),
         'warning',
       );
     }
-    const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
     const bitmap = await createImageBitmap(file);
     try {
       const codes = await detector.detect(bitmap);
       if (!codes?.length || !codes[0]?.rawValue) {
         return showToast(tr('messages.qr_scanner_no_code_found', 'No QR code found in the selected image.'), 'warning');
       }
-      handleDecodedQrText(codes[0].rawValue);
+      handleDecodedQrText(codes[0].rawValue, { live: false });
     } finally {
       bitmap.close?.();
     }

@@ -568,10 +568,10 @@
     "confirm_import": "Potvrdit import",
     "show_all_fields": "Zobrazit všechna pole",
     "show_differences_only": "Zobrazit pouze rozdíly",
-    "copy_link": "Copy link",
-    "download_png": "Download PNG",
-    "scan_qr": "Scan QR",
-    "scan_qr_image": "Scan QR from image"
+    "copy_link": "Kopírovat odkaz",
+    "download_png": "Stáhnout PNG",
+    "scan_qr": "Naskenovat QR",
+    "scan_qr_image": "Naskenovat QR z obrázku"
   },
   "filters": {
     "all_status": "Všechny stavy",
@@ -866,14 +866,14 @@
     "import_merge_field_coverage": "Platnost záruky",
     "import_merge_field_status": "Stav archivace / zrušení",
     "import_merge_field_attachments": "Dokumenty a reklamace",
-    "qr_link_copied": "Warranty link copied to clipboard",
-    "qr_copy_failed": "Failed to copy link",
-    "qr_scanner_title": "Scan Warranty QR Code",
-    "qr_scanner_scanning": "Point your camera at a Warracker QR code.",
-    "qr_scanner_unsupported": "In-app QR scanning is not supported in this browser. Use your device camera app to scan the QR code.",
-    "qr_scanner_camera_unavailable": "Camera unavailable. You can still upload a QR code image below.",
-    "qr_scanner_invalid": "QR code does not contain a valid Warracker warranty link.",
-    "qr_scanner_no_code_found": "No QR code found in the selected image."
+    "qr_link_copied": "Odkaz na záruku byl zkopírován do schránky",
+    "qr_copy_failed": "Nepodařilo se zkopírovat odkaz",
+    "qr_scanner_title": "Naskenovat QR kód záruky",
+    "qr_scanner_scanning": "Namiřte fotoaparát na QR kód Warracker.",
+    "qr_scanner_unsupported": "Skenování QR kódů v aplikaci není v tomto prohlížeči podporováno. Použijte aplikaci fotoaparátu v zařízení.",
+    "qr_scanner_camera_unavailable": "Fotoaparát není k dispozici. Níže můžete stále nahrát obrázek QR kódu.",
+    "qr_scanner_invalid": "QR kód neobsahuje platný odkaz na záruku Warracker.",
+    "qr_scanner_no_code_found": "Ve vybraném obrázku nebyl nalezen žádný QR kód."
   },
   "languages": {
     "en": "Angličtina",

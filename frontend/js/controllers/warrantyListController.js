@@ -82,20 +82,8 @@ function commitLoadedWarranties(isGlobal, list, meta) {
 
 let deepLinkHandled = false;
 
-async function openDeepLinkedWarranty() {
-  if (deepLinkHandled) return;
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get('warranty');
-  if (!raw || !/^\d+$/.test(raw)) return;
-  const id = Number.parseInt(raw, 10);
-  if (!Number.isFinite(id)) return;
-  deepLinkHandled = true;
-  try {
-    params.delete('warranty');
-    const qs = params.toString();
-    window.history.replaceState({}, document.title, qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
-  } catch {}
-
+async function openWarrantyById(id) {
+  if (!Number.isFinite(id) || id <= 0) return;
   let warranty = getWarrantyById(id);
   if (!warranty) {
     try {
@@ -108,7 +96,7 @@ async function openDeepLinkedWarranty() {
         }
       }
     } catch (err) {
-      console.error('[controller.openDeepLinkedWarranty] Fetch fallback error:', err);
+      console.error('[controller.openWarrantyById] Fetch fallback error:', err);
     }
   }
   if (!warranty) {
@@ -119,6 +107,22 @@ async function openDeepLinkedWarranty() {
   const canEdit = Boolean(user?.is_admin) || (warranty.user_id != null && user?.id != null && Number(warranty.user_id) === Number(user.id));
   if (canEdit) openEditModal(warranty);
   else window.showNotesModal?.(warranty.notes, warranty);
+}
+
+async function openDeepLinkedWarranty() {
+  if (deepLinkHandled) return;
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('warranty');
+  if (!raw || !/^\d+$/.test(raw)) return;
+  const id = Number.parseInt(raw, 10);
+  if (!Number.isFinite(id) || id <= 0) return;
+  deepLinkHandled = true;
+  try {
+    params.delete('warranty');
+    const qs = params.toString();
+    window.history.replaceState({}, document.title, qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+  } catch {}
+  await openWarrantyById(id);
 }
 
 export async function loadWarranties(isAuthenticatedOverride, options = {}) {
@@ -555,14 +559,7 @@ export function initEventListeners() {
   bindOnce($('qrCopyLinkBtn'), 'click', copyWarrantyQrLink);
   bindOnce($('qrDownloadBtn'), 'click', downloadWarrantyQr);
   bindOnce($('scanQrBtn'), 'click', () => {
-    openQrScannerModal((warrantyId) => {
-      const warranty = storeGetWarranties().find((w) => w.id === warrantyId);
-      if (warranty) {
-        openEditModal(warranty);
-      } else {
-        window.location.assign(`${window.location.pathname}?warranty=${warrantyId}`);
-      }
-    });
+    openQrScannerModal((warrantyId) => openWarrantyById(warrantyId));
   });
   bindOnce($('qrScannerFileInput'), 'change', (e) => scanQrFromFile(e.target.files?.[0]));
   bindOnce($('confirmDeleteBtn'), 'click', deleteWarrantyAction);
