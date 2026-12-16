@@ -116,6 +116,152 @@ Total  €1.438,98
     assert res_total['fields']['currency'] == 'USD'
 
 
+def test_invoice_layout_product_on_own_line_and_labelled_price():
+    text = """\
+CANADIAN TIRE
+Halifax, Nova Scotia
+Date: 2026-11-28
+Invoice #: CT-884120
+DeWalt 20V MAX Cordless Drill
+Model: DCD771C2
+Serial: DW88412077
+Price: $179.99 CAD
+HST (15%): $27.00
+Total: $206.99 CAD
+"""
+    result = parse_invoice_text(text)
+    assert result['line_items'] == []
+    assert result['fields']['product_name'] == 'DeWalt 20V MAX Cordless Drill'
+    assert result['confidence']['product_name'] == 'medium'
+    # Labelled item price wins over the tax-inclusive grand total.
+    assert result['fields']['purchase_price'] == 179.99
+    assert result['fields']['currency'] == 'CAD'
+
+
+def test_invoice_layout_subtotal_is_item_price_without_labelled_price():
+    text = """\
+BEST BUY
+03/15/2026
+Samsung 65in QLED TV
+Model QN65Q80C
+Serial 0A3B7KXW2214
+Subtotal $1,499.00
+Tax $120.00
+TOTAL $1,619.00 USD
+"""
+    result = parse_invoice_text(text)
+    assert result['fields']['product_name'] == 'Samsung 65in QLED TV'
+    assert result['fields']['purchase_price'] == 1499.00
+    assert result['fields']['currency'] == 'USD'
+
+
+def test_explicit_total_currency_overrides_bare_dollar_items():
+    text = """\
+COSTCO WHOLESALE
+2026-12-10
+LG C4 55 OLED TV  $1,297.99
+Kirkland AA Batteries  $19.99
+Subtotal $1,317.98
+HST $197.70
+Total $1,515.68 CAD
+"""
+    result = parse_invoice_text(text)
+    assert result['fields']['currency'] == 'CAD'
+    assert [item['currency'] for item in result['line_items']] == ['CAD', 'CAD']
+
+
+def test_cost_or_price_brand_prefixes_are_not_misread_as_labelled_prices():
+    # Line items starting with "Costco" / "Costway" / "PriceSmart" must stay line items.
+    receipt = """\
+COSTCO WHOLESALE
+2026-12-10
+Costco Kirkland AA Batteries  $19.99
+Subtotal $19.99
+Total $22.59 CAD
+"""
+    res = parse_invoice_text(receipt)
+    assert len(res['line_items']) == 1
+    assert res['line_items'][0]['description'] == 'Costco Kirkland AA Batteries'
+    assert res['fields']['product_name'] == 'Costco Kirkland AA Batteries'
+    assert res['fields']['purchase_price'] == 19.99
+    assert res['fields']['currency'] == 'CAD'
+
+    # Standalone product line starting with "Costway" (and containing 8000 BTU)
+    # or containing "ave" (Microwave) must not be rejected as price/address lines.
+    invoice = """\
+COSTWAY
+2026-12-01
+Costway 8000 BTU Portable AC
+Price: $299.00 USD
+Total: $325.00 USD
+"""
+    res_inv = parse_invoice_text(invoice)
+    assert res_inv['fields']['product_name'] == 'Costway 8000 BTU Portable AC'
+    assert res_inv['fields']['purchase_price'] == 299.00
+    assert res_inv['fields']['currency'] == 'USD'
+
+    microwave = """\
+HOME DEPOT
+123 Main Street
+2026-12-01
+Panasonic 1200W Microwave Oven
+Price: $189.00 CAD
+Total: $217.35 CAD
+"""
+    res_mw = parse_invoice_text(microwave)
+    assert res_mw['fields']['vendor'] == 'HOME DEPOT'
+    assert res_mw['fields']['product_name'] == 'Panasonic 1200W Microwave Oven'
+    assert res_mw['fields']['purchase_price'] == 189.00
+    assert res_mw['fields']['currency'] == 'CAD'
+
+
+def test_footer_policy_metadata_and_amount_paid_edge_cases():
+    # Long return policy / thank-you footer must not outscore the actual product line,
+    # and "Amount Paid" (tax-inclusive grand total) must not override "Subtotal".
+    text = """\
+BEST BUY
+Toronto, ON M5V 2T6
+www.bestbuy.ca
+03/15/2026
+Purchase #: 884120
+Samsung 65in QLED TV
+Model QN65Q80C
+Cost of delivery: $15.00
+Subtotal: $1,499.00
+Tax: $120.00
+Amount Paid: $1,619.00 USD
+Thank you for shopping at Best Buy! Returns accepted within 30 days with receipt.
+"""
+    res = parse_invoice_text(text)
+    assert res['fields']['product_name'] == 'Samsung 65in QLED TV'
+    assert res['fields']['purchase_price'] == 1499.00
+    assert res['fields']['currency'] == 'USD'
+
+    # Lowercase "try" on a total line must not be misread as Turkish Lira (TRY).
+    try_text = """\
+SHOP
+2026-12-01
+Widget Pro  $50.00
+Total (try online pay): $50.00
+"""
+    res_try = parse_invoice_text(try_text)
+    assert res_try['fields']['currency'] == 'USD'
+    assert res_try['line_items'][0]['currency'] == 'USD'
+
+    # Explicit currency on a labelled price wins when total has no currency code.
+    eur_price = """\
+TECH STORE
+2026-12-01
+Bosch Cordless Jigsaw
+Price: €149,00
+Total: 177,31
+"""
+    res_eur = parse_invoice_text(eur_price)
+    assert res_eur['fields']['product_name'] == 'Bosch Cordless Jigsaw'
+    assert res_eur['fields']['purchase_price'] == 149.00
+    assert res_eur['fields']['currency'] == 'EUR'
+
+
 def test_unreadable_text_reports_no_fields():
     result = parse_invoice_text('asdf qwer zxcv\n')
     assert 'no_fields_found' in result['warnings']

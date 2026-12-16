@@ -48,7 +48,14 @@ _NON_ITEM_LINE_RE = re.compile(
     r'payment|paid|tendered|credit\s+card|debit\s+card|card\s+ending|visa|mastercard|amex|discover)\b',
     re.I,
 )
-_ADDRESS_LIKE = re.compile(r'\d{3,}\s+\w|street|st\.|ave|avenue|road|rd\.|blvd|suite|unit\s+#|p\.o\. box', re.I)
+_ADDRESS_LIKE = re.compile(
+    r'^\d{3,}\s+[A-Za-z]|'
+    r'\b(?:street|avenue|road|boulevard|suite|lane|p\.o\.\s*box)\b|'
+    r'\b(?:st|ave|rd|blvd|dr|ln)\.(?=\s|,|$)|'
+    r'\b(?:ave|blvd)\b|'
+    r'\bunit\s*#',
+    re.I,
+)
 _PHONE_LIKE = re.compile(r'(\+\d[\d\s\-()]{7,})|(\(\d{3}\)\s*\d{3}[- ]\d{4})')
 _TAX_LIKE = re.compile(r'(tax|vat|gst|hst|pst|invoice|receipt|order)\s*(no\.?|#|id)?\s*[:#]?\s*[A-Z0-9\-]{3,}', re.I)
 _GENERIC_HEADER_RE = re.compile(
@@ -84,6 +91,36 @@ _LABELLED_STOPWORDS = frozenset({
     'name', 'number', 'no', 'description', 'desc', 'type', 'date', 'price',
     'total', 'qty', 'quantity', 'code', 'item', 'id', 'status', 'info', 'details',
 })
+_LABELLED_PRICE_RE = re.compile(
+    r'^(?:unit\s+price|item\s+price|purchase\s+price|sale\s+price|price|cost)\b(?:\s*[:#]\s*|\s+)',
+    re.I,
+)
+_METADATA_LINE_RE = re.compile(
+    r'^(?:invoice|receipt|order|purchase|transaction|bill|sale)?\s*'
+    r'(?:no\.(?=\s|[:#\d]|$)|no\b|number\b|#|id\b|date\b)|'
+    r'^(?:model\b|part\b|mfg\.(?=\s|[:#\d]|$)|mfg\b|serial\b|s/n\b|sn\b)|'
+    r'^(?:bill|ship|deliver|sold)\s+to\b|'
+    r'^(?:customer|account|phone|email|address|qty|quantity|store|branch|cashier|register|clerk|terminal|sku|upc)\b|'
+    r'^item\s*(?:no\.(?=\s|[:#\d]|$)|no\b|#|id\b|code\b)',
+    re.I,
+)
+_GENERIC_DESCRIPTION_RE = re.compile(
+    r'^(?:unit\s+price|item\s+price|purchase\s+price|sale\s+price|price|amount(?:\s+paid)?|cost|total|subtotal)$',
+    re.I,
+)
+_URL_OR_EMAIL_RE = re.compile(r'(?:https?://|www\.|\S+@\S+\.\S+)', re.I)
+_POSTAL_CODE_RE = re.compile(
+    r'(?:,\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?\b|\b[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]\s+\d[ABCEGHJ-NPRSTV-Z]\d\b)',
+)
+_FOOTER_OR_POLICY_RE = re.compile(
+    r'\b(?:thank\s+you|thanks\s+for|please\s+(?:keep|retain|visit|contact|call)|'
+    r'return\s+policy|returns?\s+(?:accepted|within|require|policy)|'
+    r'exchange\s+within|refund|all\s+sales\s+final|keep\s+(?:this|your)\s+receipt|'
+    r'customer\s+service|store\s+hours|have\s+a\s+(?:great|nice|good)\s+day|'
+    r'manufacturer\s+warranty|limited\s+warranty|warranty\s+(?:included|period|terms|valid)|'
+    r'questions\?\s*call|visit\s+us\s+at|follow\s+us)\b',
+    re.I,
+)
 
 
 def _clean_lines(text):
@@ -176,7 +213,59 @@ def _currency_for(match):
     return ''
 
 
-def find_line_items(lines):
+def _explicit_currency_for(match):
+    """Currency stated by code or qualified symbol, ignoring a bare dollar sign."""
+    for key in ('pre_code', 'post_code'):
+        code = (match.group(key) or '').strip().upper()
+        if code in CURRENCY_CODES:
+            return code
+    for key in ('pre_sym', 'post_sym'):
+        symbol = (match.group(key) or '').strip()
+        if symbol and symbol != '$' and symbol in CURRENCY_SYMBOLS:
+            return CURRENCY_SYMBOLS[symbol]
+    return ''
+
+
+def find_document_currency(lines):
+    """Explicit currency for the document, preferring total lines.
+
+    A bare ``$`` is ambiguous across USD, CAD, AUD, and others. When the
+    invoice states a code anywhere, especially on the total line, that code
+    wins over the bare-symbol default for item lines.
+    """
+    total_currencies = []
+    other_currencies = []
+    for line in lines:
+        is_total = bool(_TOTAL_LINE_RE.search(line)) and not _SUBTOTAL_RE.search(line)
+        for match in _AMOUNT_RE.finditer(line):
+            currency = _explicit_currency_for(match)
+            if currency:
+                (total_currencies if is_total else other_currencies).append(currency)
+        # Codes can sit beside a total without touching the amount, as in
+        # "Total CAD: $206.99" or "Total: 206.99 (CAD)". Match uppercase ISO
+        # codes only so prose words such as "try" do not match TRY.
+        if is_total:
+            for code in re.findall(rf'\b{_CURRENCY_CODE_PAT}\b', line):
+                if code in CURRENCY_CODES:
+                    total_currencies.append(code)
+    if total_currencies:
+        return total_currencies[-1]
+    if other_currencies:
+        return other_currencies[0]
+    return ''
+
+
+def _is_labelled_price_line(line, matches):
+    """True when a line is purely a price label followed directly by an amount."""
+    label_match = _LABELLED_PRICE_RE.match(line)
+    if not label_match or not matches:
+        return False
+    if _NON_ITEM_LINE_RE.search(line):
+        return False
+    return matches[0].start() == label_match.end()
+
+
+def find_line_items(lines, document_currency=''):
     """Lines ending in a price are treated as receipt line items."""
     items = []
     for line in lines:
@@ -184,6 +273,8 @@ def find_line_items(lines):
             continue
         matches = list(_AMOUNT_RE.finditer(line))
         if not matches:
+            continue
+        if _is_labelled_price_line(line, matches):
             continue
         # Use the last price on the line (line total) and take description before the first price.
         price_match = matches[-1]
@@ -193,10 +284,18 @@ def find_line_items(lines):
         description = _TRAILING_QTY_RE.sub('', description).strip(' -:·•|')
         if len(description) < 3 or len(description) > 120:
             continue
+        if _GENERIC_DESCRIPTION_RE.match(description):
+            continue
         value = _amount_value(price_match)
         if value is None or value <= 0:
             continue
-        currency = _currency_for(price_match) or _currency_for(matches[0])
+        currency = (
+            _explicit_currency_for(price_match)
+            or _explicit_currency_for(matches[0])
+            or document_currency
+            or _currency_for(price_match)
+            or _currency_for(matches[0])
+        )
         items.append({
             'description': description,
             'price': round(value, 2),
@@ -246,6 +345,79 @@ def find_vendor(lines):
     return ''
 
 
+def find_labelled_price(lines, document_currency='', *, include_subtotal=False):
+    """Item price from a labelled line, else the subtotal, else nothing.
+
+    Invoice-style layouts put the product on its own line and label the
+    price separately. That labelled price, not the tax-inclusive grand
+    total, is the purchase price to pre-fill.
+    """
+    subtotal = None
+    for line in lines:
+        matches = list(_AMOUNT_RE.finditer(line))
+        if not matches:
+            continue
+        match = matches[-1]
+        value = _amount_value(match)
+        if value is None or value <= 0:
+            continue
+        currency = _explicit_currency_for(match) or document_currency or _currency_for(match)
+        if _is_labelled_price_line(line, matches):
+            return round(value, 2), currency
+        if include_subtotal and _SUBTOTAL_RE.search(line) and subtotal is None:
+            subtotal = (round(value, 2), currency)
+    return subtotal if subtotal is not None else (None, '')
+
+
+def find_product_name(lines, vendor=''):
+    """Best product-like line for invoice layouts without priced item lines."""
+    best = ''
+    best_score = 0
+    for index, line in enumerate(lines):
+        if vendor and line.lower() == vendor.lower():
+            continue
+        if _GENERIC_HEADER_RE.match(line) or _METADATA_LINE_RE.match(line):
+            continue
+        if _GENERIC_DESCRIPTION_RE.match(line.rstrip(' :#')):
+            continue
+        if _NON_ITEM_LINE_RE.search(line) or _TOTAL_LINE_RE.search(line) or _SUBTOTAL_RE.search(line):
+            continue
+        if _AMOUNT_RE.search(line):
+            continue
+        if (
+            _ADDRESS_LIKE.search(line)
+            or _POSTAL_CODE_RE.search(line)
+            or _PHONE_LIKE.search(line)
+            or _TAX_LIKE.search(line)
+            or _URL_OR_EMAIL_RE.search(line)
+            or _FOOTER_OR_POLICY_RE.search(line)
+        ):
+            continue
+        if any(pattern.search(line) for pattern in _DATE_PATTERNS):
+            continue
+        words = line.split()
+        if len(line) < 8 or len(line) > 120 or len(words) < 2:
+            continue
+        if not any(ch.isalpha() for ch in line):
+            continue
+        score = min(len(words), 6) * 2
+        if any(ch.isdigit() for ch in line):
+            score += 4
+        if index <= 10:
+            score += 2
+        # Store headers are usually short and fully capitalised; product
+        # names usually are not.
+        if line.upper() == line and len(words) <= 3:
+            score -= 6
+        # Long prose sentences / exclamations are usually footers or policies.
+        if len(words) > 10 or '!' in line or '. ' in line:
+            score -= 8
+        if score > best_score:
+            best = line
+            best_score = score
+    return best
+
+
 def _find_labelled_all(text, labels, *, max_items=10):
     pattern = re.compile(
         r'(?:' + '|'.join(labels) + r')(?P<sep>\s*[:#]\s*|\s+)(?P<val>[A-Za-z0-9][A-Za-z0-9\-_/]{2,40})',
@@ -278,8 +450,11 @@ def parse_invoice_text(text):
     purchase_date, ambiguous_date, _all_dates = find_dates(text)
     if ambiguous_date:
         warnings.append('date_ambiguous')
-    line_items = find_line_items(lines)
+    document_currency = find_document_currency(lines)
+    line_items = find_line_items(lines, document_currency)
     total_price, total_currency = find_total(lines)
+    if document_currency:
+        total_currency = document_currency
     vendor = find_vendor(lines)
     models = _find_labelled_all(
         text,
@@ -292,15 +467,19 @@ def parse_invoice_text(text):
         [r'\bserial(?:\s+(?:no\.?|number|#))?', r'\bs/n\b', r'\bSN\b'],
         max_items=10,
     )
+    product_from_line_item = bool(line_items)
     if line_items:
         picked = max(line_items, key=lambda item: item['price'])
         product_name = picked['description']
         purchase_price = picked['price']
         currency = picked['currency'] or total_currency
     else:
-        product_name = ''
-        purchase_price = total_price
-        currency = total_currency
+        product_name = find_product_name(lines, vendor)
+        labelled_price, labelled_currency = find_labelled_price(
+            lines, document_currency, include_subtotal=bool(product_name)
+        )
+        purchase_price = labelled_price if labelled_price is not None else total_price
+        currency = labelled_currency or document_currency or total_currency
         warnings.append('no_line_items')
     fields = {
         'product_name': product_name,
@@ -312,7 +491,7 @@ def parse_invoice_text(text):
         'serial_numbers': serial_numbers,
     }
     confidence = {
-        'product_name': 'high' if line_items else 'low',
+        'product_name': 'high' if product_from_line_item else ('medium' if product_name else 'low'),
         'vendor': 'high' if vendor else 'low',
         'purchase_date': 'medium' if ambiguous_date else ('high' if purchase_date else 'low'),
         'purchase_price': 'high' if purchase_price is not None else 'low',
