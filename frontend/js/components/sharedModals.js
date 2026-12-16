@@ -61,6 +61,13 @@ function docUploadGroupHtml(cfg) {
         <input type="file" id="${cfg.inputId}" name="${cfg.inputName}" class="file-input" accept="${cfg.accept}">
       </div>
       <div id="${cfg.fileNameId}" class="file-name"></div>
+      ${cfg.inputId === 'editInvoice' ? `
+      <div style="margin-top: 8px;">
+        <button type="button" id="editScanInvoiceBtn" class="btn btn-secondary btn-sm">
+          <i class="fas fa-camera"></i> <span data-i18n="actions.scan_invoice">Scan invoice</span>
+        </button>
+        <input type="file" id="editScanInvoiceInput" class="file-input" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif" style="display: none;">
+      </div>` : ''}
       <div id="${cfg.currentId}" class="mt-10"></div>
       <button type="button" id="${cfg.deleteBtnId}" class="btn btn-danger btn-sm mt-2" style="display:none;">
         <i class="fas fa-trash"></i> <span data-i18n="${cfg.deleteKey}">${cfg.deleteText}</span>
@@ -366,6 +373,31 @@ const SHARED_MODAL_BUILDERS = {
           <button id="selectPaperlessDocBtn" class="btn btn-primary" style="display: none;">
             <i class="fas fa-check"></i> <span data-i18n="paperless.select_document">Select Document</span>
           </button>
+        </div>
+      </div>
+    </div>`,
+  ocrReviewModal: () => `
+    <div id="ocrReviewModal" class="modal-backdrop">
+      <div class="modal modal-large">
+        <div class="modal-header">
+          <h3 class="modal-title" data-i18n="messages.ocr_review_title">Review scanned invoice</h3>
+          <button class="close-btn" data-dismiss="modal">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div id="ocrReviewFields"></div>
+          <div id="ocrLineItemsSection" style="margin-top: 16px;">
+            <h4 data-i18n="messages.ocr_pick_item">Pick the item being warrantied</h4>
+            <div id="ocrLineItems"></div>
+          </div>
+          <p id="ocrReviewWarnings" style="margin-top: 12px; color: var(--warning-color, #856404);"></p>
+          <details style="margin-top: 12px;">
+            <summary data-i18n="messages.ocr_raw_text">Raw scanned text</summary>
+            <pre id="ocrRawText" style="white-space: pre-wrap; max-height: 240px; overflow: auto;"></pre>
+          </details>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-dismiss="modal" data-i18n="actions.cancel">Cancel</button>
+          <button id="ocrUseValuesBtn" class="btn btn-primary" data-i18n="actions.use_scanned_values">Use these values</button>
         </div>
       </div>
     </div>`,

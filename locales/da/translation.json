@@ -560,7 +560,11 @@
     "skip_duplicate": "Spring dublet over",
     "confirm_import": "Bekræft import",
     "show_all_fields": "Vis alle felter",
-    "show_differences_only": "Vis kun forskelle"
+    "show_differences_only": "Vis kun forskelle",
+    "copy_link": "Kopiér link",
+    "download_png": "Download PNG-fil",
+    "scan_qr": "Scan QR-kode",
+    "scan_qr_image": "Scan QR-kode fra billede"
   },
   "filters": {
     "all_status": "Alle statusser",
@@ -854,7 +858,15 @@
     "import_merge_result": "{{imported}} importeret, {{updated}} opdateret, {{skipped}} sprunget over, {{failure}} mislykkedes.",
     "import_merge_field_coverage": "Dækning",
     "import_merge_field_status": "Arkiv-/ugyldighedsstatus",
-    "import_merge_field_attachments": "Dokumenter & reklamationer"
+    "import_merge_field_attachments": "Dokumenter & reklamationer",
+    "qr_link_copied": "Garantilink kopieret til udklipsholderen",
+    "qr_copy_failed": "Kunne ikke kopiere linket",
+    "qr_scanner_title": "Scan garanti-QR-kode",
+    "qr_scanner_scanning": "Ret kameraet mod en Warracker-QR-kode.",
+    "qr_scanner_unsupported": "QR-scanning i appen understøttes ikke i denne browser. Brug kameraappen på din enhed til at scanne QR-koden.",
+    "qr_scanner_camera_unavailable": "Kameraet er ikke tilgængeligt. Du kan stadig uploade et billede af en QR-kode nedenfor.",
+    "qr_scanner_invalid": "QR-koden indeholder ikke et gyldigt Warracker-garantilink.",
+    "qr_scanner_no_code_found": "Der blev ikke fundet nogen QR-kode på det valgte billede."
   },
   "languages": {
     "en": "English",

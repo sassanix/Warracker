@@ -560,7 +560,11 @@
     "skip_duplicate": "رد کردن تکراری",
     "confirm_import": "تأیید درون‌ریزی",
     "show_all_fields": "نمایش همه فیلدها",
-    "show_differences_only": "نمایش فقط تفاوت‌ها"
+    "show_differences_only": "نمایش فقط تفاوت‌ها",
+    "copy_link": "کپی پیوند",
+    "download_png": "دانلود PNG",
+    "scan_qr": "اسکن کد QR",
+    "scan_qr_image": "اسکن کد QR از تصویر"
   },
   "filters": {
     "all_status": "همه وضعیت‌ها",
@@ -854,7 +858,15 @@
     "import_merge_result": "{{imported}} وارد شد، {{updated}} به‌روزرسانی شد، {{skipped}} رد شد، {{failure}} ناموفق.",
     "import_merge_field_coverage": "پوشش گارانتی",
     "import_merge_field_status": "وضعیت بایگانی / ابطال",
-    "import_merge_field_attachments": "اسناد و درخواست‌ها"
+    "import_merge_field_attachments": "اسناد و درخواست‌ها",
+    "qr_link_copied": "پیوند گارانتی در حافظه کپی شد",
+    "qr_copy_failed": "کپی پیوند ناموفق بود",
+    "qr_scanner_title": "اسکن کد QR گارانتی",
+    "qr_scanner_scanning": "دوربین خود را به سمت کد QR برنامه Warracker بگیرید.",
+    "qr_scanner_unsupported": "اسکن کد QR درون برنامه در این مرورگر پشتیبانی نمی‌شود. برای اسکن کد QR از برنامه دوربین دستگاه خود استفاده کنید.",
+    "qr_scanner_camera_unavailable": "دوربین در دسترس نیست. همچنان می‌توانید تصویر کد QR را در زیر بارگذاری کنید.",
+    "qr_scanner_invalid": "کد QR حاوی پیوند معتبر گارانتی Warracker نیست.",
+    "qr_scanner_no_code_found": "هیچ کد QR در تصویر انتخاب‌شده یافت نشد."
   },
   "languages": {
     "en": "انگلیسی",

@@ -567,7 +567,11 @@
     "skip_duplicate": "Přeskočit duplikát",
     "confirm_import": "Potvrdit import",
     "show_all_fields": "Zobrazit všechna pole",
-    "show_differences_only": "Zobrazit pouze rozdíly"
+    "show_differences_only": "Zobrazit pouze rozdíly",
+    "copy_link": "Kopírovat odkaz",
+    "download_png": "Stáhnout PNG",
+    "scan_qr": "Naskenovat QR",
+    "scan_qr_image": "Naskenovat QR z obrázku"
   },
   "filters": {
     "all_status": "Všechny stavy",
@@ -861,7 +865,15 @@
     "import_merge_result": "Importováno {{imported}}, aktualizováno {{updated}}, přeskočeno {{skipped}}, selhalo {{failure}}.",
     "import_merge_field_coverage": "Platnost záruky",
     "import_merge_field_status": "Stav archivace / zrušení",
-    "import_merge_field_attachments": "Dokumenty a reklamace"
+    "import_merge_field_attachments": "Dokumenty a reklamace",
+    "qr_link_copied": "Odkaz na záruku byl zkopírován do schránky",
+    "qr_copy_failed": "Nepodařilo se zkopírovat odkaz",
+    "qr_scanner_title": "Naskenovat QR kód záruky",
+    "qr_scanner_scanning": "Namiřte fotoaparát na QR kód Warracker.",
+    "qr_scanner_unsupported": "Skenování QR kódů v aplikaci není v tomto prohlížeči podporováno. Použijte aplikaci fotoaparátu v zařízení.",
+    "qr_scanner_camera_unavailable": "Fotoaparát není k dispozici. Níže můžete stále nahrát obrázek QR kódu.",
+    "qr_scanner_invalid": "QR kód neobsahuje platný odkaz na záruku Warracker.",
+    "qr_scanner_no_code_found": "Ve vybraném obrázku nebyl nalezen žádný QR kód."
   },
   "languages": {
     "en": "Angličtina",

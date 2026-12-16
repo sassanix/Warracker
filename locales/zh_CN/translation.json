@@ -560,7 +560,11 @@
     "skip_duplicate": "跳过重复项",
     "confirm_import": "确认导入",
     "show_all_fields": "显示全部字段",
-    "show_differences_only": "仅显示差异"
+    "show_differences_only": "仅显示差异",
+    "copy_link": "复制链接",
+    "download_png": "下载 PNG",
+    "scan_qr": "扫描二维码",
+    "scan_qr_image": "从图片扫描二维码"
   },
   "filters": {
     "all_status": "所有状态",
@@ -854,7 +858,15 @@
     "import_merge_result": "已导入 {{imported}} 条，更新 {{updated}} 条，跳过 {{skipped}} 条，失败 {{failure}} 条。",
     "import_merge_field_coverage": "保修期限",
     "import_merge_field_status": "归档 / 作废状态",
-    "import_merge_field_attachments": "文档与理赔记录"
+    "import_merge_field_attachments": "文档与理赔记录",
+    "qr_link_copied": "保修链接已复制到剪贴板",
+    "qr_copy_failed": "复制链接失败",
+    "qr_scanner_title": "扫描保修二维码",
+    "qr_scanner_scanning": "请将摄像头对准 Warracker 二维码。",
+    "qr_scanner_unsupported": "此浏览器不支持应用内扫描二维码。请使用设备的相机应用扫描二维码。",
+    "qr_scanner_camera_unavailable": "无法使用摄像头。您仍可在下方上传二维码图片。",
+    "qr_scanner_invalid": "该二维码不包含有效的 Warracker 保修链接。",
+    "qr_scanner_no_code_found": "所选图片中未找到二维码。"
   },
   "languages": {
     "en": "English",

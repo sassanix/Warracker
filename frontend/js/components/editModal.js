@@ -9,6 +9,7 @@ import { loadCurrencies } from '../lib/currency.js';
 import { initEditExpiryTracking, getEditExpiryChangeReason } from './expiryHistory.js';
 import { setupPhotoCapture } from '../lib/photoCapture.js';
 import { ensureSharedModals } from './sharedModals.js';
+import { syncOcrButtonAvailability, handleScanInvoiceFileForTarget, registerEditOcrSerialsHandler } from './addWarrantyForm.js';
 
 const tx = (i18n, key, fallback, opts) => (i18n?.t ? i18n.t(key, opts ? { defaultValue: fallback, ...opts } : { defaultValue: fallback }) : fallback);
 
@@ -161,6 +162,9 @@ function ensureInitialized() {
     });
   }
   setupPhotoCapture('editProductPhoto');
+  registerEditOcrSerialsHandler((serials) => renderSerialNumbers($('editSerialNumbersContainer'), serials, window.i18next));
+  bindOnce($('editScanInvoiceBtn'), 'click', () => $('editScanInvoiceInput')?.click());
+  bindOnce($('editScanInvoiceInput'), 'change', (e) => handleScanInvoiceFileForTarget(e, 'edit'));
   editState.initialized = true;
 }
 
@@ -263,6 +267,7 @@ export async function openEditModal(warranty) {
   if (typeof window !== 'undefined') window.currentWarrantyId = warranty.id;
   fillWarrantyFields(warranty);
   populateDocuments(warranty);
+  syncOcrButtonAvailability();
   activateTab('edit-product-info');
   editState.modal?.classList.add('active');
   setTimeout(() => loadSecureImages(), 100);

@@ -560,7 +560,11 @@
     "skip_duplicate": "略過重複項目",
     "confirm_import": "確認匯入",
     "show_all_fields": "顯示全部欄位",
-    "show_differences_only": "僅顯示差異"
+    "show_differences_only": "僅顯示差異",
+    "copy_link": "複製連結",
+    "download_png": "下載 PNG",
+    "scan_qr": "掃描二維碼",
+    "scan_qr_image": "從圖片掃描二維碼"
   },
   "filters": {
     "all_status": "所有狀態",
@@ -854,7 +858,15 @@
     "import_merge_result": "已匯入 {{imported}} 項，更新 {{updated}} 項，略過 {{skipped}} 項，失敗 {{failure}} 項。",
     "import_merge_field_coverage": "保養期限",
     "import_merge_field_status": "封存 / 作廢狀態",
-    "import_merge_field_attachments": "文件與索償紀錄"
+    "import_merge_field_attachments": "文件與索償紀錄",
+    "qr_link_copied": "保養連結已複製到剪貼簿",
+    "qr_copy_failed": "複製連結失敗",
+    "qr_scanner_title": "掃描保養二維碼",
+    "qr_scanner_scanning": "請將鏡頭對準 Warracker 二維碼。",
+    "qr_scanner_unsupported": "此瀏覽器不支援應用程式內掃描二維碼。請使用裝置的相機應用程式掃描二維碼。",
+    "qr_scanner_camera_unavailable": "無法使用鏡頭。您仍可在下方上載二維碼圖片。",
+    "qr_scanner_invalid": "此二維碼不包含有效的 Warracker 保養連結。",
+    "qr_scanner_no_code_found": "所選圖片中找不到二維碼。"
   },
   "languages": {
     "en": "English",

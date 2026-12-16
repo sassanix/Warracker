@@ -560,7 +560,11 @@
     "skip_duplicate": "Ignorer le doublon",
     "confirm_import": "Confirmer l'importation",
     "show_all_fields": "Afficher tous les champs",
-    "show_differences_only": "Afficher uniquement les différences"
+    "show_differences_only": "Afficher uniquement les différences",
+    "copy_link": "Copier le lien",
+    "download_png": "Télécharger PNG",
+    "scan_qr": "Scanner un QR",
+    "scan_qr_image": "Scanner un QR depuis une image"
   },
   "filters": {
     "all_status": "Tous les Statuts",
@@ -854,7 +858,15 @@
     "import_merge_result": "{{imported}} importée(s), {{updated}} mise(s) à jour, {{skipped}} ignorée(s), {{failure}} échec(s).",
     "import_merge_field_coverage": "Couverture de garantie",
     "import_merge_field_status": "Statut d'archivage / annulation",
-    "import_merge_field_attachments": "Documents et réclamations"
+    "import_merge_field_attachments": "Documents et réclamations",
+    "qr_link_copied": "Lien de garantie copié dans le presse-papiers",
+    "qr_copy_failed": "Échec de la copie du lien",
+    "qr_scanner_title": "Scanner le code QR de garantie",
+    "qr_scanner_scanning": "Dirigez votre caméra vers un code QR Warracker.",
+    "qr_scanner_unsupported": "La numérisation QR intégrée n'est pas prise en charge dans ce navigateur. Utilisez l'application appareil photo de votre appareil.",
+    "qr_scanner_camera_unavailable": "Caméra indisponible. Vous pouvez toujours importer une image de code QR ci-dessous.",
+    "qr_scanner_invalid": "Le code QR ne contient pas de lien de garantie Warracker valide.",
+    "qr_scanner_no_code_found": "Aucun code QR trouvé dans l'image sélectionnée."
   },
   "languages": {
     "en": "English",

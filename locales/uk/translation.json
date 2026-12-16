@@ -566,7 +566,11 @@
     "skip_duplicate": "Пропустити дублікат",
     "confirm_import": "Підтвердити імпорт",
     "show_all_fields": "Показати всі поля",
-    "show_differences_only": "Показати лише відмінності"
+    "show_differences_only": "Показати лише відмінності",
+    "copy_link": "Копіювати посилання",
+    "download_png": "Завантажити PNG",
+    "scan_qr": "Сканувати QR",
+    "scan_qr_image": "Сканувати QR із зображення"
   },
   "filters": {
     "all_status": "Всі статуси",
@@ -860,7 +864,15 @@
     "import_merge_result": "Імпортовано {{imported}}, оновлено {{updated}}, пропущено {{skipped}}, помилок {{failure}}.",
     "import_merge_field_coverage": "Термін гарантії",
     "import_merge_field_status": "Статус архіву / анулювання",
-    "import_merge_field_attachments": "Документи та звернення"
+    "import_merge_field_attachments": "Документи та звернення",
+    "qr_link_copied": "Посилання на гарантію скопійовано до буфера обміну",
+    "qr_copy_failed": "Не вдалося скопіювати посилання",
+    "qr_scanner_title": "Сканувати QR-код гарантії",
+    "qr_scanner_scanning": "Наведіть камеру на QR-код Warracker.",
+    "qr_scanner_unsupported": "Сканування QR-кодів у додатку не підтримується в цьому браузері. Скористайтеся додатком камери на вашому пристрої.",
+    "qr_scanner_camera_unavailable": "Камера недоступна. Ви все ще можете завантажити зображення з QR-кодом нижче.",
+    "qr_scanner_invalid": "QR-код не містить дійсного посилання на гарантію Warracker.",
+    "qr_scanner_no_code_found": "На вибраному зображенні не знайдено QR-код."
   },
   "languages": {
     "en": "English",

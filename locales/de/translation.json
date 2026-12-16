@@ -560,7 +560,11 @@
     "skip_duplicate": "Duplikat überspringen",
     "confirm_import": "Import bestätigen",
     "show_all_fields": "Alle Felder anzeigen",
-    "show_differences_only": "Nur Unterschiede anzeigen"
+    "show_differences_only": "Nur Unterschiede anzeigen",
+    "copy_link": "Link kopieren",
+    "download_png": "PNG herunterladen",
+    "scan_qr": "QR scannen",
+    "scan_qr_image": "QR aus Bild scannen"
   },
   "filters": {
     "all_status": "Alle Status",
@@ -854,7 +858,15 @@
     "import_merge_result": "{{imported}} importiert, {{updated}} aktualisiert, {{skipped}} übersprungen, {{failure}} fehlgeschlagen.",
     "import_merge_field_coverage": "Garantielaufzeit",
     "import_merge_field_status": "Archiv- / Ungültigkeitsstatus",
-    "import_merge_field_attachments": "Dokumente & Ansprüche"
+    "import_merge_field_attachments": "Dokumente & Ansprüche",
+    "qr_link_copied": "Garantielink in die Zwischenablage kopiert",
+    "qr_copy_failed": "Link konnte nicht kopiert werden",
+    "qr_scanner_title": "Garantie-QR-Code scannen",
+    "qr_scanner_scanning": "Richten Sie Ihre Kamera auf einen Warracker-QR-Code.",
+    "qr_scanner_unsupported": "Das Scannen von QR-Codes in der App wird von diesem Browser nicht unterstützt. Verwenden Sie die Kamera-App Ihres Geräts.",
+    "qr_scanner_camera_unavailable": "Kamera nicht verfügbar. Sie können unten weiterhin ein QR-Code-Bild hochladen.",
+    "qr_scanner_invalid": "Der QR-Code enthält keinen gültigen Warracker-Garantielink.",
+    "qr_scanner_no_code_found": "Im ausgewählten Bild wurde kein QR-Code gefunden."
   },
   "languages": {
     "en": "Englisch",

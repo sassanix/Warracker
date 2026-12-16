@@ -560,7 +560,11 @@
     "skip_duplicate": "डुप्लिकेट छोड़ें",
     "confirm_import": "आयात की पुष्टि करें",
     "show_all_fields": "सभी फ़ील्ड दिखाएँ",
-    "show_differences_only": "केवल अंतर दिखाएँ"
+    "show_differences_only": "केवल अंतर दिखाएँ",
+    "copy_link": "लिंक कॉपी करें",
+    "download_png": "PNG डाउनलोड करें",
+    "scan_qr": "QR स्कैन करें",
+    "scan_qr_image": "छवि से QR स्कैन करें"
   },
   "filters": {
     "all_status": "सभी स्थितियाँ",
@@ -854,7 +858,15 @@
     "import_merge_result": "{{imported}} आयातित, {{updated}} अपडेटेड, {{skipped}} छोड़ी गईं, {{failure}} विफल।",
     "import_merge_field_coverage": "वारंटी अवधि",
     "import_merge_field_status": "आर्काइव / अमान्य स्थिति",
-    "import_merge_field_attachments": "दस्तावेज़ और दावे"
+    "import_merge_field_attachments": "दस्तावेज़ और दावे",
+    "qr_link_copied": "वारंटी लिंक क्लिपबोर्ड पर कॉपी हो गया",
+    "qr_copy_failed": "लिंक कॉपी करने में विफल",
+    "qr_scanner_title": "वारंटी QR कोड स्कैन करें",
+    "qr_scanner_scanning": "अपना कैमरा Warracker QR कोड की ओर रखें।",
+    "qr_scanner_unsupported": "इस ब्राउज़र में इन-ऐप QR स्कैनिंग समर्थित नहीं है। QR कोड स्कैन करने के लिए अपने डिवाइस के कैमरा ऐप का उपयोग करें।",
+    "qr_scanner_camera_unavailable": "कैमरा उपलब्ध नहीं है। आप नीचे अभी भी QR कोड छवि अपलोड कर सकते हैं।",
+    "qr_scanner_invalid": "QR कोड में मान्य Warracker वारंटी लिंक नहीं है।",
+    "qr_scanner_no_code_found": "चयनित छवि में कोई QR कोड नहीं मिला।"
   },
   "languages": {
     "en": "अंग्रेज़ी",

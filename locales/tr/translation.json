@@ -269,7 +269,15 @@
     "import_merge_result": "{{imported}} içe aktarıldı, {{updated}} güncellendi, {{skipped}} atlandı, {{failure}} başarısız.",
     "import_merge_field_coverage": "Garanti kapsamı",
     "import_merge_field_status": "Arşiv / iptal durumu",
-    "import_merge_field_attachments": "Belgeler ve talepler"
+    "import_merge_field_attachments": "Belgeler ve talepler",
+    "qr_link_copied": "Garanti bağlantısı panoya kopyalandı",
+    "qr_copy_failed": "Bağlantı kopyalanamadı",
+    "qr_scanner_title": "Garanti QR Kodunu Tara",
+    "qr_scanner_scanning": "Kameranızı bir Warracker QR koduna doğrultun.",
+    "qr_scanner_unsupported": "Uygulama içi QR tarama bu tarayıcıda desteklenmiyor. QR kodu taramak için cihazınızın kamera uygulamasını kullanın.",
+    "qr_scanner_camera_unavailable": "Kamera kullanılamıyor. Aşağıdan yine de bir QR kod görseli yükleyebilirsiniz.",
+    "qr_scanner_invalid": "QR kodu geçerli bir Warracker garanti bağlantısı içermiyor.",
+    "qr_scanner_no_code_found": "Seçilen görselde QR kodu bulunamadı."
   },
   "settings": {
     "title": "Ayarlar",
@@ -845,7 +853,11 @@
     "skip_duplicate": "Yineleneni atla",
     "confirm_import": "İçe aktarmayı onayla",
     "show_all_fields": "Tüm alanları göster",
-    "show_differences_only": "Yalnızca farkları göster"
+    "show_differences_only": "Yalnızca farkları göster",
+    "copy_link": "Bağlantıyı kopyala",
+    "download_png": "PNG indir",
+    "scan_qr": "QR tara",
+    "scan_qr_image": "Görselden QR tara"
   },
   "filters": {
     "all_status": "Tüm Durumlar",

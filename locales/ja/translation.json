@@ -560,7 +560,11 @@
     "skip_duplicate": "重複をスキップ",
     "confirm_import": "インポートを確定",
     "show_all_fields": "すべての項目を表示",
-    "show_differences_only": "差分のみ表示"
+    "show_differences_only": "差分のみ表示",
+    "copy_link": "リンクをコピー",
+    "download_png": "PNGをダウンロード",
+    "scan_qr": "QRをスキャン",
+    "scan_qr_image": "画像からQRをスキャン"
   },
   "filters": {
     "all_status": "すべてのステータス",
@@ -854,7 +858,15 @@
     "import_merge_result": "{{imported}} 件追加、{{updated}} 件更新、{{skipped}} 件スキップ、{{failure}} 件失敗。",
     "import_merge_field_coverage": "保証期間",
     "import_merge_field_status": "アーカイブ / 無効状態",
-    "import_merge_field_attachments": "書類と請求"
+    "import_merge_field_attachments": "書類と請求",
+    "qr_link_copied": "保証リンクをクリップボードにコピーしました",
+    "qr_copy_failed": "リンクのコピーに失敗しました",
+    "qr_scanner_title": "保証QRコードをスキャン",
+    "qr_scanner_scanning": "カメラをWarrackerのQRコードに向けてください。",
+    "qr_scanner_unsupported": "このブラウザではアプリ内QRスキャンに対応していません。端末のカメラアプリでQRコードをスキャンしてください。",
+    "qr_scanner_camera_unavailable": "カメラを利用できません。下からQRコード画像をアップロードできます。",
+    "qr_scanner_invalid": "このQRコードには有効なWarrackerの保証リンクが含まれていません。",
+    "qr_scanner_no_code_found": "選択した画像からQRコードが見つかりませんでした。"
   },
   "languages": {
     "en": "English",

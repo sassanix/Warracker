@@ -278,11 +278,20 @@ def test_ocr_api_status_validation_error_handling_and_non_ascii_pdf(
     assert client.get('/api/warranties/ocr/status').status_code == 401
     assert client.post('/api/warranties/ocr/invoice').status_code == 401
 
-    # Status endpoint reflects tesseract/pdftoppm presence
+    # Status endpoint reflects tesseract/pdftoppm presence and bounded language config
+    import pytesseract
+    monkeypatch.delenv('OCR_LANGUAGES', raising=False)
+    monkeypatch.setattr(pytesseract, 'get_languages', lambda config='': ['osd', 'deu', 'eng'])
     monkeypatch.setattr(warranties_routes.shutil, 'which', lambda name: '/usr/bin/' + name)
     status_ok = client.get('/api/warranties/ocr/status', headers=headers)
     assert status_ok.status_code == 200
-    assert status_ok.get_json() == {'available': True, 'pdf_supported': True}
+    assert status_ok.get_json() == {
+        'available': True,
+        'pdf_supported': True,
+        'languages': ['eng'],
+        'installed_languages': ['deu', 'eng'],
+        'max_pdf_pages': warranties_routes._OCR_MAX_PDF_PAGES,
+    }
 
     # Missing file, empty file, disallowed archive (.zip), corrupt PNG -> 400 (never 500)
     assert client.post('/api/warranties/ocr/invoice', headers=headers).status_code == 400
@@ -338,6 +347,9 @@ def test_ocr_api_status_validation_error_handling_and_non_ascii_pdf(
     assert client.get('/api/warranties/ocr/status', headers=headers).get_json() == {
         'available': False,
         'pdf_supported': False,
+        'languages': [],
+        'installed_languages': [],
+        'max_pdf_pages': warranties_routes._OCR_MAX_PDF_PAGES,
     }
     assert client.post(
         '/api/warranties/ocr/invoice',
@@ -383,3 +395,139 @@ def test_ocr_api_end_to_end_with_real_tesseract_and_exif_rotation(client, admin_
     body = resp.get_json()
     assert '349.99' in body['text'] or body['fields']['purchase_price'] == 349.99
     assert body['fields']['purchase_date'] == '2026-02-14'
+
+
+def test_resolve_ocr_languages_precedence_and_sanitization(monkeypatch):
+    import pytesseract
+    from backend import warranties_routes
+
+    monkeypatch.setattr(
+        pytesseract,
+        'get_languages',
+        lambda config='': ['osd', 'eng', 'deu', 'fra', 'spa', 'ita', 'pol', 'chi_sim'],
+    )
+    monkeypatch.setenv('OCR_LANGUAGES', 'eng+deu')
+    assert warranties_routes._resolve_ocr_languages('fra, spa') == 'fra+spa'
+    assert warranties_routes._resolve_ocr_languages('chi_sim+eng') == 'chi_sim+eng'
+    assert warranties_routes._resolve_ocr_languages('eng;rm -rf /') == 'eng+deu'
+    assert warranties_routes._resolve_ocr_languages('--psm 3') == 'eng+deu'
+    assert warranties_routes._resolve_ocr_languages('eng+deu+fra+spa+ita+pol') == 'eng+deu+fra+spa'
+    assert warranties_routes._resolve_ocr_languages('eng+zzx') == 'eng'
+    assert warranties_routes._resolve_ocr_languages('zzx') == 'eng+deu'
+    assert warranties_routes._resolve_ocr_languages() == 'eng+deu'
+
+    # Unset OCR_LANGUAGES must default to 'eng' rather than loading all installed packs at once
+    monkeypatch.delenv('OCR_LANGUAGES', raising=False)
+    assert warranties_routes._resolve_ocr_languages() == 'eng'
+
+    # Fallback to first sorted installed pack if eng is absent
+    monkeypatch.setattr(pytesseract, 'get_languages', lambda config='': ['osd', 'fra', 'deu'])
+    assert warranties_routes._resolve_ocr_languages() == 'deu'
+
+    # Fallback cleanly if get_languages fails
+    def raise_err(config=''):
+        raise RuntimeError('probe failed')
+
+    monkeypatch.setattr(pytesseract, 'get_languages', raise_err)
+    assert warranties_routes._resolve_ocr_languages() == 'eng'
+    assert warranties_routes._resolve_ocr_languages('fra+spa') == 'fra+spa'
+
+
+def test_ocr_invoice_multi_page_pdf_and_lang_param(monkeypatch):
+    from pathlib import Path
+    import pytesseract
+    from flask import Flask
+    from backend import warranties_routes
+
+    app = Flask(__name__)
+    captured_langs = []
+
+    monkeypatch.setattr(warranties_routes.shutil, 'which', lambda cmd: f'/usr/bin/{cmd}')
+    monkeypatch.setattr(pytesseract, 'get_languages', lambda config='': ['osd', 'eng', 'fra'])
+
+    def fake_run(cmd, capture_output=True, timeout=60, check=False):
+        out_prefix = cmd[-1]
+        Path(f'{out_prefix}-1.png').write_bytes(b'png1')
+        Path(f'{out_prefix}-2.png').write_bytes(b'png2')
+        class Result:
+            returncode = 0
+        return Result()
+
+    monkeypatch.setattr(warranties_routes.subprocess, 'run', fake_run)
+
+    def fake_ocr(image_path, lang=None):
+        captured_langs.append(lang)
+        if image_path.endswith('-1.png'):
+            return 'BEST BUY\n2026-03-15'
+        return 'LG OLED TV  $1,299.00\nTotal $1,299.00 USD'
+
+    monkeypatch.setattr(warranties_routes, '_ocr_image_to_text', fake_ocr)
+
+    with app.test_request_context(
+        '/api/warranties/ocr/invoice',
+        method='POST',
+        data={'invoice': (io.BytesIO(b'%PDF-1.4\nfake'), 'multi.pdf'), 'lang': 'eng+fra'},
+        content_type='multipart/form-data',
+    ):
+        from flask import request
+        request.user = {'id': 999999}
+        resp, status = warranties_routes.ocr_invoice.__wrapped__()
+        assert status == 200
+        body = resp.get_json()
+        assert body['pages_scanned'] == 2
+        assert captured_langs == ['eng+fra', 'eng+fra']
+        assert body['fields']['vendor'] == 'BEST BUY'
+        assert body['fields']['purchase_price'] == 1299.0
+
+
+def test_ocr_invoice_pdf_numeric_page_order_and_shared_deadline(monkeypatch):
+    from pathlib import Path
+    import pytesseract
+    from flask import Flask
+    from backend import warranties_routes
+
+    ordered = sorted(
+        ['/tmp/page-10.png', '/tmp/page-2.png', '/tmp/page-1.png'],
+        key=warranties_routes._pdf_page_sort_key,
+    )
+    assert ordered == ['/tmp/page-1.png', '/tmp/page-2.png', '/tmp/page-10.png']
+
+    app = Flask(__name__)
+    monkeypatch.setattr(warranties_routes.shutil, 'which', lambda cmd: f'/usr/bin/{cmd}')
+    monkeypatch.setattr(pytesseract, 'get_languages', lambda config='': ['osd', 'eng'])
+
+    clock = {'now': 100.0}
+    monkeypatch.setattr(warranties_routes.time, 'monotonic', lambda: clock['now'])
+
+    def fake_run(cmd, capture_output=True, timeout=60, check=False):
+        out_prefix = cmd[-1]
+        Path(f'{out_prefix}-1.png').write_bytes(b'png1')
+        Path(f'{out_prefix}-2.png').write_bytes(b'png2')
+        clock['now'] += 50.0  # 50s elapsed -> 40s remaining for page 1
+        class Result:
+            returncode = 0
+        return Result()
+
+    monkeypatch.setattr(warranties_routes.subprocess, 'run', fake_run)
+
+    seen = []
+
+    def fake_ocr(image_path, lang=None, timeout=60):
+        seen.append((Path(image_path).name, lang, timeout))
+        clock['now'] += 45.0  # 95s elapsed -> past 90s shared deadline before page 2
+        return 'PAGE 1'
+
+    monkeypatch.setattr(warranties_routes, '_ocr_image_to_text', fake_ocr)
+
+    with app.test_request_context(
+        '/api/warranties/ocr/invoice',
+        method='POST',
+        data={'invoice': (io.BytesIO(b'%PDF-1.4\nfake'), 'slow.pdf')},
+        content_type='multipart/form-data',
+    ):
+        from flask import request
+        request.user = {'id': 999998}
+        resp, status = warranties_routes.ocr_invoice.__wrapped__()
+        assert status == 504
+        assert resp.get_json() == {'error': 'ocr_timeout'}
+        assert seen == [('page-1.png', 'eng', 40)]

@@ -659,7 +659,11 @@
     "skip_duplicate": "Salta duplicato",
     "confirm_import": "Conferma importazione",
     "show_all_fields": "Mostra tutti i campi",
-    "show_differences_only": "Mostra solo differenze"
+    "show_differences_only": "Mostra solo differenze",
+    "copy_link": "Copia link",
+    "download_png": "Scarica PNG",
+    "scan_qr": "Scansiona QR",
+    "scan_qr_image": "Scansiona QR da immagine"
   },
   "filters": {
     "all_status": "Tutti gli Stati",
@@ -953,7 +957,15 @@
     "import_merge_result": "{{imported}} importate, {{updated}} aggiornate, {{skipped}} saltate, {{failure}} non riuscite.",
     "import_merge_field_coverage": "Copertura garanzia",
     "import_merge_field_status": "Stato archiviazione / annullamento",
-    "import_merge_field_attachments": "Documenti e reclami"
+    "import_merge_field_attachments": "Documenti e reclami",
+    "qr_link_copied": "Link della garanzia copiato negli appunti",
+    "qr_copy_failed": "Impossibile copiare il link",
+    "qr_scanner_title": "Scansiona codice QR garanzia",
+    "qr_scanner_scanning": "Inquadra un codice QR Warracker con la fotocamera.",
+    "qr_scanner_unsupported": "La scansione QR nell'app non è supportata in questo browser. Usa l'app fotocamera del dispositivo per scansionare il codice QR.",
+    "qr_scanner_camera_unavailable": "Fotocamera non disponibile. Puoi comunque caricare un'immagine del codice QR qui sotto.",
+    "qr_scanner_invalid": "Il codice QR non contiene un link di garanzia Warracker valido.",
+    "qr_scanner_no_code_found": "Nessun codice QR trovato nell'immagine selezionata."
   },
   "claims": {
     "claims": "Reclami",

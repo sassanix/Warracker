@@ -566,7 +566,11 @@
     "skip_duplicate": "Pomiń duplikat",
     "confirm_import": "Potwierdź import",
     "show_all_fields": "Pokaż wszystkie pola",
-    "show_differences_only": "Pokaż tylko różnice"
+    "show_differences_only": "Pokaż tylko różnice",
+    "copy_link": "Kopiuj link",
+    "download_png": "Pobierz PNG",
+    "scan_qr": "Skanuj QR",
+    "scan_qr_image": "Skanuj QR z obrazu"
   },
   "filters": {
     "all_status": "Wszystkie statusy",
@@ -860,7 +864,15 @@
     "import_merge_result": "Zaimportowano {{imported}}, zaktualizowano {{updated}}, pominięto {{skipped}}, błędów {{failure}}.",
     "import_merge_field_coverage": "Zakres gwarancji",
     "import_merge_field_status": "Status archiwizacji / unieważnienia",
-    "import_merge_field_attachments": "Dokumenty i roszczenia"
+    "import_merge_field_attachments": "Dokumenty i roszczenia",
+    "qr_link_copied": "Link do gwarancji skopiowano do schowka",
+    "qr_copy_failed": "Nie udało się skopiować linku",
+    "qr_scanner_title": "Skanuj kod QR gwarancji",
+    "qr_scanner_scanning": "Skieruj aparat na kod QR Warracker.",
+    "qr_scanner_unsupported": "Skanowanie kodów QR w aplikacji nie jest obsługiwane w tej przeglądarce. Użyj aplikacji aparatu na urządzeniu.",
+    "qr_scanner_camera_unavailable": "Aparat jest niedostępny. Nadal możesz przesłać obraz z kodem QR poniżej.",
+    "qr_scanner_invalid": "Kod QR nie zawiera prawidłowego linku do gwarancji Warracker.",
+    "qr_scanner_no_code_found": "Nie znaleziono kodu QR na wybranym obrazie."
   },
   "languages": {
     "en": "English",
