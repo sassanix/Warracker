@@ -1,5 +1,5 @@
 """Property-based tests for real frontend JavaScript code (via persistent Node.js
-worker) and universal codebase invariants across all 20 locales, HTML pages,
+worker) and universal codebase invariants across all supported locales, HTML pages,
 CSS assets, Service Worker, database migrations, Compose files, Nginx, and deps.
 
 Historical bugs turned into universal properties:
@@ -18,8 +18,8 @@ Historical bugs turned into universal properties:
   - Global-to-Personal scope-switch ownership defense-in-depth (e3ded97 1.0.8).
   - Expired/malformed JWT redirect gate (#225 / 5f6a3dd).
   - Secure file path rewriting (file-utils.js).
-  - 20-locale completeness, {{placeholder}} parity, Polish CLDR plurals, no raw
-    <strong> tags, Hebrew display name (de77441, c88e834, #304).
+  - Full-locale completeness, {{placeholder}} parity, Polish CLDR plurals, no raw
+    <strong> tags, Hebrew & Danish display names (de77441, c88e834, #304, #337).
   - HTML/CSS/SW invariants: no 404 asset refs (styles.css, i18n-debug.js), no
     duplicate script includes (status.js, auth.js), no remote CDN FontAwesome /
     BuyMeACoffee / broken Unsplash URLs, mobile-menu.js coverage, single
@@ -430,7 +430,7 @@ def test_prop_secure_file_path_rewrites_uploads_prefixes_identically(fname: str)
 
 
 # ---------------------------------------------------------------------------
-# 7. Universal Invariants: All 20 Locales (de77441, c88e834, #304)
+# 7. Universal Invariants: All Locales (de77441, c88e834, #304, #337)
 # ---------------------------------------------------------------------------
 
 def _flatten_locale(obj, prefix=""):
@@ -444,8 +444,8 @@ def _flatten_locale(obj, prefix=""):
     return out
 
 
-def test_prop_all_20_locales_complete_placeholder_parity_plurals_and_api_names(client):
-    """Exhaustive property over all 20 locales & every key in en/translation.json."""
+def test_prop_all_locales_complete_placeholder_parity_plurals_and_api_names(client):
+    """Exhaustive property over all supported locales & every key in en/translation.json."""
     en_flat = _flatten_locale(json.loads((LOCALES_DIR / "en" / "translation.json").read_text(encoding="utf-8")))
     placeholder_re = re.compile(r"\{\{\s*([^}\s]+)\s*\}\}")
 
@@ -472,7 +472,7 @@ def test_prop_all_20_locales_complete_placeholder_parity_plurals_and_api_names(c
         assert f"warranties.{unit}_few" in pl_flat
         assert f"warranties.{unit}_many" in pl_flat
 
-    # /api/locales must return a non-empty display name for EVERY language (incl. Hebrew, de77441).
+    # /api/locales must return a non-empty display name for EVERY language (incl. Hebrew, Danish).
     r = client.get("/api/locales")
     assert r.status_code == 200
     body = r.get_json()
@@ -481,6 +481,7 @@ def test_prop_all_20_locales_complete_placeholder_parity_plurals_and_api_names(c
     for lang in SUPPORTED_LANGUAGES:
         assert by_code.get(lang, "").strip(), f"/api/locales missing name for {lang}"
     assert by_code["he"] == "עברית"
+    assert by_code["da"] == "Dansk"
 
 
 # ---------------------------------------------------------------------------

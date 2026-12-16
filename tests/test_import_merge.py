@@ -850,7 +850,9 @@ console.log(JSON.stringify({ payload, formatted }));
     assert out["formatted"]["att"] == "2 doc(s), 1 claim(s), 1 Paperless"
 
 
-def test_import_merge_locale_keys_translated_across_all_20_locales():
+def test_import_merge_locale_keys_translated_across_all_locales():
+    from backend.localization import SUPPORTED_LANGUAGES
+
     en = json.loads((LOCALES / "en" / "translation.json").read_text(encoding="utf-8"))
     action_keys = (
         "keep_existing",
@@ -881,7 +883,7 @@ def test_import_merge_locale_keys_translated_across_all_20_locales():
     )
 
     locale_files = sorted(LOCALES.glob("*/translation.json"))
-    assert len(locale_files) == 21
+    assert len(locale_files) == len(SUPPORTED_LANGUAGES)
     for loc_file in locale_files:
         lang = loc_file.parent.name
         data = json.loads(loc_file.read_text(encoding="utf-8"))
