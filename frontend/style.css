@@ -1691,10 +1691,11 @@ tr.status-expiring { background-color: rgba(255, 152, 0, 0.05); }
   .panel-header h2 { font-size: 1.25rem; }
   .filter-controls .action-btn { height: 38px; padding: 6px 8px; }
   .filter-sort-container { gap: 8px; }
-  .panel-header-actions { width: 100%; justify-content: space-between; gap: 8px; }
+  .warranties-panel { padding: 16px; }
+  .panel-header-actions { width: 100%; justify-content: space-between; gap: 6px; }
   .panel-header-actions .add-warranty-button-container { flex: 1 1 auto; min-width: 0; }
   .panel-header-actions #showAddWarrantyBtn { width: 100%; }
-  .panel-header-actions .btn { padding: 8px 10px; font-size: 0.85rem; white-space: nowrap; }
+  .panel-header-actions .btn { padding: 8px; font-size: 0.82rem; white-space: nowrap; }
   .panel-header-actions #scanQrBtn, .panel-header-actions #refreshBtn { width: auto; flex-shrink: 0; }
   .table-view .warranty-content, .table-view .warranty-status-row, .table-view .document-links-row { padding: 10px 12px; }
 
