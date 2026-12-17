@@ -2,6 +2,9 @@
 
 ## 1.1.0 - Unreleased
 
+- **Mobile warranties header no longer overflows with the Scan QR button:** on narrow screens the Add New Warranty, Scan QR, and Refresh buttons now share the row width with tighter padding instead of pushing Scan QR and Refresh off-screen and widening the whole page. Frontend asset and Service Worker cache versions bumped (`warracker-cache-v20261217001`).
+  - _Files: `frontend/style.css`, `frontend/*.html`, `frontend/sw.js`_
+
 - **Multi-language & multi-page invoice OCR, edit-modal prefill, and QR modal/scanner improvements (#339):**
   - **Multi-language & multi-page OCR:** installs all 21 Tesseract language packs matching Warracker's UI locales in `Dockerfile` (53.8 MB uncompressed total) while defaulting `OCR_LANGUAGES=eng` (`Dockerfile`, `docker-compose.yml`, `env.example`) and bounding active OCR language resolution to at most 4 validated, installed packs (never loading all installed packs simultaneously). `GET /api/warranties/ocr/status` exposes `languages`, `installed_languages`, and `max_pdf_pages`, and the frontend automatically includes the user's active UI language pack when installed alongside configured languages. `POST /api/warranties/ocr/invoice` now scans up to 5 PDF pages in numeric page order under a shared 90-second wall-clock deadline (`504` on timeout) and rejects corrupt `400` uploads without attaching them.
   - **Edit-modal OCR prefill:** adds **Scan invoice** inside the Edit Warranty modal (`sharedModals.js` + `editModal.js`), moves `#ocrReviewModal` into `sharedModals.js` with `z-index: 1060` and lazy bindings so edit OCR works on both `index.html` and `status.html`, and resets any pending invoice deletion flag when attaching a scanned replacement invoice.
