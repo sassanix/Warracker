@@ -552,6 +552,7 @@
     "export_zip": "Export ZIP",
     "show_qr_code": "Show QR code",
     "scan_invoice": "Scan invoice",
+    "scan_invoice_first_hint": "Have the invoice? Scan it and we will fill this in.",
     "use_scanned_values": "Use these values",
     "keep_existing": "Keep existing",
     "overwrite_existing": "Overwrite existing",

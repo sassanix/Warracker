@@ -85,6 +85,7 @@ function bindEvents() {
   state.modal?.querySelectorAll('[data-dismiss="modal"], .close-btn').forEach((btn) => bindOnce(btn, 'click', closeModal));
   setupPhotoCapture('productPhoto');
   bindOnce($('scanInvoiceBtn'), 'click', () => $('scanInvoiceInput')?.click());
+  bindOnce($('scanInvoiceFirstBtn'), 'click', () => $('scanInvoiceInput')?.click());
   bindOnce($('scanInvoiceInput'), 'change', (e) => handleScanInvoiceFileForTarget(e, 'add'));
   ensureOcrReviewModalBound();
   bindOnce(state.nextBtn, 'click', () => handleTabClick(state.currentTabIndex + 1));
@@ -494,13 +495,15 @@ function resolveOcrRequestLang() {
 }
 
 export async function syncOcrButtonAvailability() {
-  const buttons = [$('scanInvoiceBtn'), $('editScanInvoiceBtn')].filter(Boolean);
+  const buttons = [$('scanInvoiceBtn'), $('scanInvoiceFirstBtn'), $('editScanInvoiceBtn')].filter(Boolean);
   const inputs = [$('scanInvoiceInput'), $('editScanInvoiceInput')].filter(Boolean);
   if (!buttons.length) return;
   const applyStatus = (data) => {
     if (!data) return;
     if (data.available === false) {
       buttons.forEach((btn) => { btn.style.display = 'none'; });
+      const banner = $('scanFirstBanner');
+      if (banner) banner.style.display = 'none';
     } else if (data.pdf_supported === false) {
       inputs.forEach((input) => input.setAttribute('accept', '.png,.jpg,.jpeg,.webp,.gif'));
     }
@@ -648,6 +651,7 @@ export async function handleScanInvoiceFileForTarget(event, target = 'add') {
     if (res.status === 503) {
       attachScannedInvoice();
       $('scanInvoiceBtn')?.remove();
+      $('scanFirstBanner')?.remove();
       $('editScanInvoiceBtn')?.remove();
       return showToast(tr('messages.ocr_unavailable', 'Invoice scanning is unavailable on this server'), 'warning');
     }

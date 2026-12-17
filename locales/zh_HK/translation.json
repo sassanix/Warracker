@@ -552,6 +552,7 @@
     "export_zip": "匯出 ZIP",
     "show_qr_code": "顯示二維碼",
     "scan_invoice": "掃描發票",
+    "scan_invoice_first_hint": "有發票嗎？掃描後我們會為您填寫表格。",
     "use_scanned_values": "使用這些值",
     "keep_existing": "保留現有資料",
     "overwrite_existing": "覆蓋現有資料",
