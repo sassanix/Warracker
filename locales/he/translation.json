@@ -562,6 +562,7 @@
     "export_zip": "ייצוא ZIP",
     "show_qr_code": "הצגת קוד QR",
     "scan_invoice": "סריקת חשבונית",
+    "scan_invoice_first_hint": "יש לכם את החשבונית? סרקו אותה ונמלא את הטופס עבורכם.",
     "use_scanned_values": "שימוש בערכים אלה",
     "keep_existing": "שמור קיים",
     "overwrite_existing": "דרוס קיים",

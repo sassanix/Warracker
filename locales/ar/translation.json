@@ -562,6 +562,7 @@
     "export_zip": "تصدير ZIP",
     "show_qr_code": "عرض رمز QR",
     "scan_invoice": "مسح الفاتورة",
+    "scan_invoice_first_hint": "هل لديك الفاتورة؟ امسحها وسنملأ البيانات نيابة عنك.",
     "use_scanned_values": "استخدام هذه القيم",
     "keep_existing": "الاحتفاظ بالحالي",
     "overwrite_existing": "استبدال الحالي",

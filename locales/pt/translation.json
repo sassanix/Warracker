@@ -607,6 +607,7 @@
     "export_zip": "Exportar ZIP",
     "show_qr_code": "Mostrar código QR",
     "scan_invoice": "Digitalizar fatura",
+    "scan_invoice_first_hint": "Tem a fatura? Digitalize-a e preencheremos o formulário por você.",
     "use_scanned_values": "Usar estes valores",
     "keep_existing": "Manter existente",
     "overwrite_existing": "Substituir existente",

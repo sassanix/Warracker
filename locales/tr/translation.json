@@ -845,6 +845,7 @@
     "export_zip": "ZIP olarak dışa aktar",
     "show_qr_code": "QR kodunu göster",
     "scan_invoice": "Faturayı tara",
+    "scan_invoice_first_hint": "Faturanız var mı? Tarayın, formu sizin için dolduralım.",
     "use_scanned_values": "Bu değerleri kullan",
     "keep_existing": "Mevcut olanı koru",
     "overwrite_existing": "Mevcut olanın üzerine yaz",

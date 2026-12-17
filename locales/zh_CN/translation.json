@@ -552,6 +552,7 @@
     "export_zip": "导出 ZIP",
     "show_qr_code": "显示二维码",
     "scan_invoice": "扫描发票",
+    "scan_invoice_first_hint": "有发票吗？扫描后我们会为您填写表单。",
     "use_scanned_values": "使用这些值",
     "keep_existing": "保留现有数据",
     "overwrite_existing": "覆盖现有数据",

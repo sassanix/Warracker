@@ -552,6 +552,7 @@
     "export_zip": "Eksporter ZIP",
     "show_qr_code": "Vis QR-kode",
     "scan_invoice": "Scan faktura",
+    "scan_invoice_first_hint": "Har du fakturaen? Scan den, så udfylder vi formularen for dig.",
     "use_scanned_values": "Brug disse værdier",
     "keep_existing": "Behold eksisterende",
     "overwrite_existing": "Overskriv eksisterende",
