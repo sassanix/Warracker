@@ -613,6 +613,7 @@
     "export_zip": "Экспорт в ZIP",
     "show_qr_code": "Показать QR-код",
     "scan_invoice": "Сканировать счёт",
+    "scan_invoice_first_hint": "Есть счёт? Отсканируйте его, и мы заполним форму за вас.",
     "use_scanned_values": "Использовать эти значения",
     "keep_existing": "Оставить текущие",
     "overwrite_existing": "Перезаписать текущие",

@@ -552,6 +552,7 @@
     "export_zip": "ZIP にエクスポート",
     "show_qr_code": "QR コードを表示",
     "scan_invoice": "請求書をスキャン",
+    "scan_invoice_first_hint": "請求書をお持ちですか？スキャンすれば自動で入力します。",
     "use_scanned_values": "これらの値を使用",
     "keep_existing": "既存を保持",
     "overwrite_existing": "既存を上書き",

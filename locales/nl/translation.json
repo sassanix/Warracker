@@ -552,6 +552,7 @@
     "export_zip": "ZIP exporteren",
     "show_qr_code": "QR-code weergeven",
     "scan_invoice": "Factuur scannen",
+    "scan_invoice_first_hint": "Heeft u de factuur? Scan deze en wij vullen het formulier voor u in.",
     "use_scanned_values": "Deze waarden gebruiken",
     "keep_existing": "Bestaande behouden",
     "overwrite_existing": "Bestaande overschrijven",

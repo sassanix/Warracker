@@ -552,6 +552,7 @@
     "export_zip": "ZIP으로 내보내기",
     "show_qr_code": "QR 코드 표시",
     "scan_invoice": "송장 스캔",
+    "scan_invoice_first_hint": "영수증이 있으신가요? 스캔하면 양식을 대신 채워 드립니다.",
     "use_scanned_values": "이 값 사용",
     "keep_existing": "기존 유지",
     "overwrite_existing": "기존 덮어쓰기",

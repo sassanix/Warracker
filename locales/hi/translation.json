@@ -552,6 +552,7 @@
     "export_zip": "ZIP निर्यात करें",
     "show_qr_code": "QR कोड दिखाएं",
     "scan_invoice": "चालान स्कैन करें",
+    "scan_invoice_first_hint": "क्या आपके पास चालान है? उसे स्कैन करें और हम फ़ॉर्म भर देंगे।",
     "use_scanned_values": "इन मानों का उपयोग करें",
     "keep_existing": "मौजूदा रखें",
     "overwrite_existing": "मौजूदा बदलें",

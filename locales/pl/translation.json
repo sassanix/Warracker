@@ -558,6 +558,7 @@
     "export_zip": "Eksportuj ZIP",
     "show_qr_code": "Pokaż kod QR",
     "scan_invoice": "Skanuj fakturę",
+    "scan_invoice_first_hint": "Masz fakturę? Zeskanuj ją, a wypełnimy formularz za Ciebie.",
     "use_scanned_values": "Użyj tych wartości",
     "keep_existing": "Zachowaj istniejące",
     "overwrite_existing": "Nadpisz istniejące",

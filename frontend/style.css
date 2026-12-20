@@ -350,6 +350,16 @@ input:checked + .toggle-slider:before { transform: translateX(26px); }
 }
 .panel-header h2 { margin: 0; font-size: 1.4rem; color: var(--primary-color); flex-grow: 1; }
 .panel-header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.scan-first-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 14px; margin-bottom: 16px; border: 1px dashed var(--border-color);
+  border-radius: var(--border-radius); background-color: var(--card-bg);
+}
+.scan-first-banner .btn { width: auto; flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 425px) {
+  .scan-first-banner { flex-direction: column; align-items: stretch; text-align: center; }
+  .scan-first-banner .btn { width: 100%; }
+}
 
 .refresh-btn { background: none; border: none; color: var(--primary-color); cursor: pointer; font-size: 1.2rem; transition: var(--transition); }
 .refresh-btn:hover { transform: rotate(90deg); }

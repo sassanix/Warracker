@@ -558,6 +558,7 @@
     "export_zip": "Експорт у ZIP",
     "show_qr_code": "Показати QR-код",
     "scan_invoice": "Сканувати рахунок",
+    "scan_invoice_first_hint": "Маєте рахунок? Відскануйте його, і ми заповнимо форму за вас.",
     "use_scanned_values": "Використати ці значення",
     "keep_existing": "Залишити наявні",
     "overwrite_existing": "Перезаписати наявні",

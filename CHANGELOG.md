@@ -2,6 +2,9 @@
 
 ## 1.1.0 - Unreleased
 
+- **Scan-first invoice entry in Add Warranty:** the first tab of the Add Warranty modal now offers **Scan invoice** up front ("Have the invoice? Scan it and we will fill this in."), reusing the existing OCR review modal and pre-fill so product name, vendor, purchase date, price, currency, model, and serial are filled before manual typing instead of only from the Documents tab at step 3. The Documents tab and Edit modal scan buttons remain, the banner hides when OCR is unavailable, the hint is translated in all 21 locales, and frontend asset/Service Worker cache versions are bumped (`warracker-cache-v20261217002`).
+  - _Files: `frontend/index.html`, `frontend/style.css`, `frontend/js/components/addWarrantyForm.js`, `frontend/*.html`, `frontend/sw.js`, `locales/*/translation.json`_
+
 - **Mobile warranties header no longer overflows with the Scan QR button:** on narrow screens the Add New Warranty, Scan QR, and Refresh buttons now share the row width with tighter padding instead of pushing Scan QR and Refresh off-screen and widening the whole page. Frontend asset and Service Worker cache versions bumped (`warracker-cache-v20261217001`).
   - _Files: `frontend/style.css`, `frontend/*.html`, `frontend/sw.js`_
 

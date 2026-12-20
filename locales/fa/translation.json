@@ -552,6 +552,7 @@
     "export_zip": "خروجی ZIP",
     "show_qr_code": "نمایش کد QR",
     "scan_invoice": "اسکن فاکتور",
+    "scan_invoice_first_hint": "فاکتور را دارید؟ آن را اسکن کنید تا فرم را برایتان پر کنیم.",
     "use_scanned_values": "استفاده از این مقادیر",
     "keep_existing": "نگه‌داشتن مورد فعلی",
     "overwrite_existing": "بازنویسی مورد فعلی",
