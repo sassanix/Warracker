@@ -50,8 +50,8 @@ _JOB_DEFAULTS = {'coalesce': True, 'max_instances': 1, 'misfire_grace_time': 300
 
 def _resolve_email_base_url(get_db_connection=None, release_db_connection=None):
     """Resolve email base URL with precedence: APP_BASE_URL > site_settings > default."""
-    base_url = os.environ.get('APP_BASE_URL')
-    if base_url is not None:
+    base_url = (os.environ.get('APP_BASE_URL') or '').strip()
+    if base_url:
         return base_url.rstrip('/')
     if get_db_connection is not None and release_db_connection is not None:
         conn = None

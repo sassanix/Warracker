@@ -328,7 +328,7 @@ def get_site_settings():
 
             defaults = {
                 'registration_enabled': 'true',
-                'email_base_url': os.environ.get('APP_BASE_URL', 'http://localhost:8080'),
+                'email_base_url': (os.environ.get('APP_BASE_URL') or '').strip() or 'http://localhost:8080',
                 'global_view_enabled': 'false',
                 'global_view_admin_only': 'true',
                 'oidc_enabled': 'false',
