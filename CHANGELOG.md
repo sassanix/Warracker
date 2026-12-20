@@ -2,6 +2,9 @@
 
 ## 1.1.0 - Unreleased
 
+- **SSO login codes, sessions, and password resets now work in non-UTC PostgreSQL timezones (#342):** migration `062_auth_timestamps_timestamptz.sql` converts `expires_at` and `created_at` on `oidc_login_codes`, `user_sessions`, and `password_reset_tokens` from naive `TIMESTAMP` to `TIMESTAMP WITH TIME ZONE` (preserving pre-existing rows in the database's configured timezone), auth expiry queries now compare directly against `NOW()` instead of `(NOW() AT TIME ZONE 'UTC')`, and pooled DB connections pin `TimeZone=UTC`. Previously, inserting timezone-aware UTC datetimes into naive `TIMESTAMP` columns stored local DB wall-clock time, causing SSO code exchange (and password resets/sessions) to fail with `400` on databases west of UTC or outlive their expiry east of UTC.
+  - _Files: `backend/migrations/062_auth_timestamps_timestamptz.sql`, `backend/auth_routes.py`, `backend/auth_utils.py`, `backend/db_handler.py`, `tests/test_auth_timezone.py`, `tests/test_migration_upgrade.py`_
+
 - **Scan-first invoice entry in Add Warranty:** the first tab of the Add Warranty modal now offers **Scan invoice** up front ("Have the invoice? Scan it and we will fill this in."), reusing the existing OCR review modal and pre-fill so product name, vendor, purchase date, price, currency, model, and serial are filled before manual typing instead of only from the Documents tab at step 3. The Documents tab and Edit modal scan buttons remain, the banner hides when OCR is unavailable, the hint is translated in all 21 locales, and frontend asset/Service Worker cache versions are bumped (`warracker-cache-v20261217002`).
   - _Files: `frontend/index.html`, `frontend/style.css`, `frontend/js/components/addWarrantyForm.js`, `frontend/*.html`, `frontend/sw.js`, `locales/*/translation.json`_
 
