@@ -98,6 +98,7 @@ def test_upgrade_from_pre_104_schema(scratch_db, tmp_path):
         assert "053_add_voided_at_to_warranties.sql" in applied
         assert "054_create_paperless_document_ownership.sql" in applied
         assert "060_default_paperless_strict_ownership.sql" in applied
+        assert "062_auth_timestamps_timestamptz.sql" in applied
 
         cur.execute(
             "SELECT product_name, voided_at FROM warranties WHERE id = %s",

@@ -127,7 +127,7 @@ def init_db_pool(max_retries=5, retry_delay=5):
                 **_connection_kwargs(),
                 connect_timeout=10,
                 application_name='warracker_optimized',
-                options='-c statement_timeout=30000',
+                options='-c statement_timeout=30000 -c TimeZone=UTC',
                 keepalives=1,
                 keepalives_idle=30,
                 keepalives_interval=10,

@@ -407,10 +407,10 @@ def oidc_exchange():
 
     try:
         with db_cursor() as (cur, conn):
-            cur.execute("DELETE FROM oidc_login_codes WHERE expires_at <= (NOW() AT TIME ZONE 'UTC')")
+            cur.execute("DELETE FROM oidc_login_codes WHERE expires_at <= NOW()")
             cur.execute(
                 "DELETE FROM oidc_login_codes "
-                "WHERE code_hash = %s AND expires_at > (NOW() AT TIME ZONE 'UTC') "
+                "WHERE code_hash = %s AND expires_at > NOW() "
                 "RETURNING user_id, is_new_user",
                 (code_hash,),
             )
@@ -689,7 +689,7 @@ def reset_password():
         with db_cursor() as (cur, conn):
             cur.execute(
                 "DELETE FROM password_reset_tokens "
-                "WHERE token = %s AND expires_at > (NOW() AT TIME ZONE 'UTC') "
+                "WHERE token = %s AND expires_at > NOW() "
                 "RETURNING user_id",
                 (_hash_reset_token(token),),
             )

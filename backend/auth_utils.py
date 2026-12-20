@@ -68,7 +68,7 @@ _SESSION_EXISTS_EXPR = (
     "SELECT 1 FROM user_sessions s "
     "WHERE s.user_id = u.id "
     "AND s.session_token = %s "
-    "AND s.expires_at > (NOW() AT TIME ZONE 'UTC')"
+    "AND s.expires_at > NOW()"
     ") AS session_valid"
 )
 
