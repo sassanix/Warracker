@@ -9,17 +9,24 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/sassanix/Warracker/issues</Support>
   <Project>https://github.com/sassanix/Warracker</Project>
-  <Overview>Warracker is a self-hosted warranty tracker. Keep track of all your warranties, receipts, and manuals in one place — with expiry notifications, document storage (local or Paperless-ngx), tags, claims, and CSV import/export.
+  <Overview>Warracker is a self-hosted warranty tracker. Keep track of all your warranties, receipts, and manuals in one place — with invoice OCR scanning, QR code labels &amp; scanning, expiry notifications, document storage (local or Paperless-ngx), tags, claims, and CSV/ZIP import &amp; export.
   &#10;&#10;REQUIRES PostgreSQL: install a PostgreSQL container first (e.g. the official postgres template), create a database and user, then point DB_HOST/DB_NAME/DB_USER/DB_PASSWORD below at it.</Overview>
   <Category>Tools:System</Category>
-  <WebUI>http://[IP]:[PORT:8005]</WebUI>
+  <WebUI>http://[IP]:[PORT:80]</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/sassanix/Warracker/main/unraid/warracker.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/sassanix/Warracker/main/frontend/img/favicon-512x512.png</Icon>
   <ExtraParams/>
   <PostArgs/>
   <CPUset/>
-  <Date>2026-10-03</Date>
-  <Changes>Initial Unraid template release.</Changes>
+  <Date>2026-12-20</Date>
+  <Changes>
+    2026-12-20:
+    - Fixed WebUI port macro to reference container port 80 ([PORT:80]) so remapped host ports work cleanly.
+    - Left FRONTEND_URL and APP_BASE_URL blank by default instead of passing unexpanded [IP]/[PORT] placeholders into the container.
+    - Added optional OCR_LANGUAGES variable for multi-language invoice OCR.
+    2026-10-03:
+    - Initial Unraid template release.
+  </Changes>
   <Description>Warracker is a self-hosted warranty tracker. Keep track of all your warranties, receipts, and manuals in one place.</Description>
 
   <Config Name="WebUI Port" Target="80" Default="8005" Mode="tcp"
@@ -62,13 +69,13 @@
     Description="Secret key for Flask sessions and JWT. Generate a random string (e.g. openssl rand -hex 32)." Type="Variable"
     Display="always" Required="true" Mask="true"></Config>
 
-  <Config Name="FRONTEND_URL" Target="FRONTEND_URL" Default="http://[IP]:[PORT:8005]" Mode=""
-    Description="Public URL of the frontend (used for redirects)." Type="Variable"
-    Display="advanced" Required="false" Mask="false">http://[IP]:[PORT:8005]</Config>
+  <Config Name="FRONTEND_URL" Target="FRONTEND_URL" Default="" Mode=""
+    Description="Optional public URL of the frontend (e.g. http://192.168.1.100:8005 or https://warracker.example.com). Leave blank for automatic LAN host detection." Type="Variable"
+    Display="advanced" Required="false" Mask="false"></Config>
 
-  <Config Name="APP_BASE_URL" Target="APP_BASE_URL" Default="http://[IP]:[PORT:8005]" Mode=""
-    Description="Public base URL of the application (used in email links)." Type="Variable"
-    Display="advanced" Required="false" Mask="false">http://[IP]:[PORT:8005]</Config>
+  <Config Name="APP_BASE_URL" Target="APP_BASE_URL" Default="" Mode=""
+    Description="Optional public base URL used in email links and OIDC callbacks (e.g. https://warracker.example.com). Leave blank to use the Email Base URL configured in Settings." Type="Variable"
+    Display="advanced" Required="false" Mask="false"></Config>
 
   <Config Name="SMTP_HOST" Target="SMTP_HOST" Default="localhost" Mode=""
     Description="SMTP host for password resets and notifications (optional)." Type="Variable"
@@ -81,6 +88,10 @@
   <Config Name="SMTP_FROM_ADDRESS" Target="SMTP_FROM_ADDRESS" Default="" Mode=""
     Description="Sender address for outgoing mail (optional)." Type="Variable"
     Display="advanced" Required="false" Mask="false"></Config>
+
+  <Config Name="OCR_LANGUAGES" Target="OCR_LANGUAGES" Default="eng" Mode=""
+    Description="Optional '+'-separated Tesseract language codes for invoice OCR (e.g. eng+deu+fra). Default: eng." Type="Variable"
+    Display="advanced" Required="false" Mask="false">eng</Config>
 
   <Config Name="WARRACKER_MEMORY_MODE" Target="WARRACKER_MEMORY_MODE" Default="optimized" Mode=""
     Description="Memory profile: optimized (default), ultra-light, or performance." Type="Variable"

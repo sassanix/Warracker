@@ -37,7 +37,12 @@ def _env_or_db(env_var, db_settings, db_key, default=''):
 
 
 def _frontend_base_url():
-    return os.environ.get('FRONTEND_URL', current_app.config.get('APP_BASE_URL', 'http://localhost:8080')).rstrip('/')
+    base = (
+        (os.environ.get('FRONTEND_URL') or '').strip()
+        or (os.environ.get('APP_BASE_URL') or '').strip()
+        or (current_app.config.get('APP_BASE_URL') or '').strip()
+    )
+    return base.rstrip('/')
 
 
 def _oidc_error_redirect(error_query):

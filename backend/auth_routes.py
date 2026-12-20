@@ -502,14 +502,14 @@ def request_password_reset():
             conn.commit()
             record_reset_request(stored_email)
 
-            email_base_url = os.environ.get('APP_BASE_URL')
-            if email_base_url is None:
+            email_base_url = (os.environ.get('APP_BASE_URL') or '').strip()
+            if not email_base_url:
                 email_base_url = 'http://localhost:8080'
                 try:
                     cur.execute("SELECT value FROM site_settings WHERE key = 'email_base_url'")
                     row = cur.fetchone()
-                    if row:
-                        email_base_url = row[0]
+                    if row and row[0] and row[0].strip():
+                        email_base_url = row[0].strip()
                 except Exception as e:
                     current_app.logger.error(f"Error fetching email_base_url: {e}")
 
