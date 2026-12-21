@@ -49,17 +49,19 @@ Full guides live in the [Warracker Wiki](https://github.com/sassanix/Warracker/w
 | 🗃️ **Centralized Management**   | Track all your product warranties in one place                                                           |
 | 🧾 **Detailed Records**          | Store purchase dates, durations, notes and team notes, expiry change history, multiple serial numbers, and product photos with thumbnail previews |
 | 📄 **Document Storage**          | Upload receipts, invoices, and manuals securely                                                          |
+| 🧾 **[Invoice OCR Scan](https://github.com/sassanix/Warracker/wiki/User-Guide#scan-the-invoice-first-ocr)** | Scan an invoice or receipt when adding a warranty and the form fills itself in: product, vendor, date, price, currency, model, and serial, with a review step before anything is saved. Multi-language OCR with all 21 Tesseract packs bundled, PDFs up to 5 pages, and scanning in the Edit form too |
 | 📝 **[Warranty Claims](https://github.com/sassanix/Warracker/wiki/User-Guide#-claims)** | Manage warranty claims end-to-end with statuses, dates, resolutions, attached documents, and full lifecycle visibility |
 | 🔔 **[Proactive Alerts](https://github.com/sassanix/Warracker/wiki/Notifications)** | Get alerts for upcoming expirations via email or 100+ push services (Discord, Slack, etc.) using Apprise — each threshold notifies once, never daily repeats |
 | 🔍 **Quick Search and Filter**   | Search by product name, serial number, vendor, and more with real-time filtering, and organize with custom tags |
 | 👥 **Multi-User & Global View**  | Multiple accounts with admin controls; authenticated users can view global warranty data with role-based permissions and add attributed team notes |
-| 📤 **[Data Export/Import](https://github.com/sassanix/Warracker/wiki/User-Guide#-csv-import-and-export)** | Import/export warranty data via CSV or Backup ZIP (CSV + local invoices, manuals, photos, claim documents, and restore manifest) |
+| 📤 **[Data Export/Import](https://github.com/sassanix/Warracker/wiki/User-Guide#-csv-import-and-export)** | Import/export warranty data via CSV or Backup ZIP (CSV + local invoices, manuals, photos, claim documents, and restore manifest), with [duplicate detection and merge choices](https://github.com/sassanix/Warracker/wiki/User-Guide#duplicate-detection-on-import) on import |
+| 📑 **[Single-Warranty Export & QR Codes](https://github.com/sassanix/Warracker/wiki/User-Guide#-exporting-one-warranty-and-qr-codes)** | Export one warranty as PDF, Excel, CSV, or ZIP with its documents, print a QR label that links straight to it (Copy link and Download PNG included), and open warranties with the in-app Scan QR camera or image upload |
 | ⚙️ **Customizable Settings**     | Configure currency, date formats, notification timing, and branding                                      |
 | 📦 **Archiving**                 | Archive expired or unused warranties for better organization, while keeping records accessible when needed |
 | 🔑 **[OIDC SSO](https://github.com/sassanix/Warracker/wiki/Authentication#-oidc-single-sign-on)** | Single sign-on with providers like Google, GitHub, and Keycloak                                          |
 | 📊 **[Status Dashboard](https://github.com/sassanix/Warracker/wiki/User-Guide#-status-dashboard)** | Visual analytics and stats with charts, tables, and global/user views — including Total Value (in your default currency) and Archived summary cards, plus CSV export of the filtered view |
 | 📦 **[Paperless-ngx Integration](https://github.com/sassanix/Warracker/wiki/Paperless-ngx)** | Store/manage documents directly in Paperless-ngx with file-level control                                 |
-| 📖 **Localization Support**      | [Full multilingual UI with 21 languages](https://github.com/sassanix/Warracker/wiki/User-Guide#-languages), RTL support, instant language switching, and native name display |
+| 📖 **Localization Support**      | [Full multilingual UI with 21 languages](https://github.com/sassanix/Warracker/wiki/User-Guide#-languages), including Danish, RTL support, instant language switching, and native name display |
 
 
 ---
@@ -182,9 +184,9 @@ The [User Guide](https://github.com/sassanix/Warracker/wiki/User-Guide) walks th
 
 ### Adding a Warranty
 
-1. Fill in the product details by clicking on **Add Warranty**.  
-2. Enter the purchase date and warranty duration.  
-3. Optionally upload receipt/documentation.  
+1. Click **Add New Warranty**. If you have the invoice, use **Scan invoice** at the top of the form: Warracker reads it with [OCR](https://github.com/sassanix/Warracker/wiki/User-Guide#scan-the-invoice-first-ocr), shows a review step, and pre-fills the product, vendor, purchase date, price, model, and serial. The scanned file is attached as the invoice document.
+2. Check the pre-filled values, or fill in the product details manually.
+3. Enter the warranty duration, and optionally upload a manual or other documentation.
 4. Click the **Add Warranty** button.  
 
 ### Managing Warranties
@@ -195,7 +197,7 @@ The [User Guide](https://github.com/sassanix/Warracker/wiki/User-Guide) walks th
 - A warranty that expires today is still counted as active (not expired) across the dashboard, warranty lists, and expiry notifications.  
 
 
-To export or back up your warranties, open the **Data** menu and choose **Export** (CSV) or **Backup ZIP** (CSV, local documents, claims, and restore manifest). To import, click **Data** > **Import** and choose a `.csv` or Backup `.zip` file. The full field reference — formats, which fields are required, and how exports encode values — is in the [User Guide](https://github.com/sassanix/Warracker/wiki/User-Guide#csv-import-and-export).
+To export or back up your warranties, open the **Data** menu and choose **Export** (CSV) or **Backup ZIP** (CSV, local documents, claims, and restore manifest). A single warranty can also be exported on its own as PDF, Excel, CSV, or ZIP from its card menu, next to **Show QR code** for a printable QR label; the **Scan QR** button in the header opens a warranty from its label. To import, click **Data** > **Import** and choose a `.csv` or Backup `.zip` file. If imported rows match warranties you already have, a [duplicate resolution step](https://github.com/sassanix/Warracker/wiki/User-Guide#duplicate-detection-on-import) lets you keep, overwrite, merge field by field, or keep both before anything is written. The full field reference, covering formats, which fields are required, and how exports encode values, is in the [User Guide](https://github.com/sassanix/Warracker/wiki/User-Guide#csv-import-and-export).
 
 ---
 
