@@ -11,7 +11,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd
+        image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
         env:
           POSTGRES_USER: warranty_user
           POSTGRES_PASSWORD: ci-test-password
