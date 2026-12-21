@@ -2,6 +2,9 @@
 
 ## 1.1.0 - Unreleased
 
+- **List View product photo no longer overlaps serial numbers or overflows card sections:** in List View, `.product-photo-thumbnail` now sits in normal flex flow (`position: static`, `order: 2`, `96×96px` instead of an out-of-flow `180×180px` absolute overlay), while `.warranty-info` fills the remaining space (`flex: 1 1 0; min-width: 0;`) and wraps cleanly before the thumbnail across desktop, tablet, mobile, and RTL layouts. Multi-serial lists in List View also align cleanly without clipped bullets, and frontend asset/Service Worker cache versions are bumped (`warracker-cache-v20261220001`).
+  - _Files: `frontend/style.css`, `frontend/js/components/warrantyRenderer.js`, `frontend/*.html`, `frontend/js/i18n.js`, `frontend/sw.js`, `tests/test_qa_fixes_regressions.py`_
+
 - **Unraid Community Apps template fixes & blank URL env-var fallbacks:** fixed `<WebUI>` in `unraid/warracker.xml` to reference container port `[PORT:80]` (matching `Target="80"`) so remapped host ports work properly; cleared literal `http://[IP]:[PORT:8005]` defaults from `FRONTEND_URL` and `APP_BASE_URL` (which Unraid passes unexpanded to containers, breaking QR deep links, OIDC redirects, and email links); added optional `OCR_LANGUAGES` (`eng`) and updated `unraid/warracker.xml` and `ca_profile.xml` descriptions. Backend URL helpers (`_resolve_email_base_url`, password reset link builder, admin settings default, and `_frontend_base_url`) now treat blank/whitespace `FRONTEND_URL` and `APP_BASE_URL` env vars as unset so Unraid's `-e VAR=""` falls back cleanly to Settings or same-origin URLs.
   - _Files: `unraid/warracker.xml`, `ca_profile.xml`, `backend/notifications.py`, `backend/auth_routes.py`, `backend/admin_routes.py`, `backend/oidc_handler.py`, `tests/test_unraid_template.py`_
 

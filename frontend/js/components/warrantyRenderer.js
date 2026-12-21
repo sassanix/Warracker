@@ -7,7 +7,7 @@ import { loadSecureImages } from './paperless.js';
 
 const PHOTO_CONFIG = {
   grid: { size: 80, radius: 8, border: '2px solid var(--border-color)' },
-  list: { size: 180, radius: 6, border: '2px solid var(--border-color)' },
+  list: { size: 96, radius: 6, border: '2px solid var(--border-color)' },
   table: { size: 55, radius: 4, border: '1px solid var(--border-color)' },
 };
 
@@ -211,7 +211,7 @@ function buildDocumentLinks(w, notesLinkHtml, ctx) {
 function buildSerialNumberHtml(serials, L) {
   if (!serials.length) return '';
   const extra = serials.length > 1
-    ? `<div style="margin-left: 28px;"><ul style="margin-top: 5px;">${serials.slice(1).map((sn) => `<li>${escapeHtml(sn)}</li>`).join('')}</ul></div>`
+    ? `<div class="serial-number-extra" style="margin-left: 28px;"><ul style="margin-top: 5px;">${serials.slice(1).map((sn) => `<li>${escapeHtml(sn)}</li>`).join('')}</ul></div>`
     : '';
   return `<div><i class="fas fa-barcode"></i> ${L.serialNumber}: <span>${escapeHtml(serials[0])}</span></div>${extra}`;
 }

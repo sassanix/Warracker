@@ -270,11 +270,17 @@ def test_style_css_and_settings_cleanup_invariants():
     css = (FRONTEND / "style.css").read_text(encoding="utf-8")
     assert "photo-1586920740199-47ce3734a7a2" not in css
     assert ".grid-view .warranty-content:has(.product-photo-thumbnail)" in css
+    assert ".list-view .product-photo-thumbnail { position: static;" in css
+    assert ".list-view .product-photo-thumbnail img { width: 96px; height: 96px; }" in css
+    assert ".list-view .warranty-info { flex: 1 1 0; min-width: 0;" in css
     assert ".table-view .warranty-card.archived .product-name-header .action-btn i" in css
     assert ":root[data-theme=\"dark\"] .status-void" in css
     assert ".table-actions .search-box" in css
     assert "min-width: 44px !important;" in css
     assert "grid-column: 1 / -1;" in css
+
+    renderer_js = (FRONTEND / "js" / "components" / "warrantyRenderer.js").read_text(encoding="utf-8")
+    assert "list: { size: 96," in renderer_js
 
     settings_html = (FRONTEND / "settings-new.html").read_text(encoding="utf-8")
     assert "emergencyDeleteBtn" not in settings_html
