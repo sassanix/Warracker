@@ -817,11 +817,15 @@ tr.status-expiring { background-color: rgba(255, 152, 0, 0.05); }
 /* List View */
 .warranties-list.list-view { display: flex; flex-direction: column; gap: 15px; margin-top: 20px; }
 .list-view .warranty-card { display: flex; flex-direction: column; margin-bottom: 15px; content-visibility: auto; contain-intrinsic-size: auto 150px; }
-.list-view .warranty-content { flex-direction: row; justify-content: space-between; align-items: center; }
-.list-view .warranty-info { flex-direction: row; flex-wrap: wrap; gap: 15px; }
-.list-view .warranty-info > div { margin: 0 15px 0 0; display: flex; align-items: center; }
+.list-view .warranty-content { flex-direction: row; justify-content: space-between; align-items: center; gap: 20px; }
+.list-view .warranty-info { flex: 1 1 0; min-width: 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 10px 24px; }
+.list-view .warranty-info > div { margin: 0; display: flex; align-items: center; min-width: 0; }
 .list-view .warranty-info > div i { width: auto; margin-right: 5px; }
 .list-view .warranty-info > div span { margin-left: 5px; font-weight: 500; }
+.list-view .warranty-info > .serial-number-extra { margin-left: 0 !important; }
+.list-view .warranty-info > .serial-number-extra ul { display: flex; flex-wrap: wrap; gap: 4px 12px; list-style: none; margin: 0 !important; padding: 0; }
+.list-view .warranty-info > .serial-number-extra li { font-weight: 500; color: var(--text-color); }
+.list-view .warranty-info > .serial-number-extra li::before { content: "• "; opacity: 0.6; }
 .list-view .warranty-status-row { text-align: center; justify-content: center; padding-inline: 20px; }
 .list-view .warranty-card .tags-row { margin-top: 0; width: 100%; }
 .list-view .tag { margin-block: 4px; }
@@ -859,6 +863,7 @@ tr.status-expiring { background-color: rgba(255, 152, 0, 0.05); }
 /* ===== PRODUCT PHOTOS ===== */
 .product-photo-thumbnail { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; justify-content: center; z-index: 10; }
 [dir="rtl"] .product-photo-thumbnail { right: auto; left: 8px; }
+.list-view .product-photo-thumbnail { position: static; top: auto; right: auto; left: auto; order: 2; flex-shrink: 0; align-self: center; }
 .grid-view .warranty-content:has(.product-photo-thumbnail) .warranty-info > div:nth-child(-n+3) {
   padding-inline-end: 94px; flex-wrap: wrap;
 }
@@ -874,7 +879,7 @@ tr.status-expiring { background-color: rgba(255, 152, 0, 0.05); }
 .product-photo-thumbnail img:hover { transform: scale(1.05); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); }
 .product-photo-thumbnail a, .product-photo-thumbnail a:hover { display: block; text-decoration: none; }
 .grid-view .product-photo-thumbnail img { width: 80px; height: 80px; }
-.list-view .product-photo-thumbnail img { width: 180px; height: 180px; }
+.list-view .product-photo-thumbnail img { width: 96px; height: 96px; }
 .table-view .product-photo-thumbnail img { width: 55px; height: 55px; }
 .photo-preview { margin-top: 10px; text-align: center; }
 .photo-preview img { border: 2px solid var(--border-color); border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1); }
@@ -1564,7 +1569,9 @@ tr.status-expiring { background-color: rgba(255, 152, 0, 0.05); }
   .warranty-content { flex-direction: column; }
 
   .warranties-list.list-view { gap: 10px !important; margin-top: 15px !important; }
-  .list-view .warranty-info { flex-direction: column; gap: 5px; }
+  .list-view .warranty-info { flex-direction: column; align-items: flex-start; gap: 5px; }
+  .list-view .warranty-info > .serial-number-extra { padding-inline-start: 24px; }
+  .list-view .product-photo-thumbnail { order: 0; }
   .list-view .warranty-card { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1) !important; border: 1px solid var(--border-color) !important; }
   .list-view .warranty-card:hover { transform: none !important; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1) !important; }
 
