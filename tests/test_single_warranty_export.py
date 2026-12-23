@@ -382,3 +382,31 @@ if (!sharedSrc.includes('id="ocrReviewModal"') || !sharedSrc.includes('ocrReview
 """
     proc = subprocess.run(['node', '-e', node_code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_single_pdf_skips_oversized_photo_instead_of_decoding_it(tmp_path, monkeypatch):
+    import backend.warranty_single_export as single_export
+
+    photo_file = tmp_path / 'oversized.png'
+    PilImage.new('RGB', (8000, 8000), color=(40, 120, 200)).save(photo_file)
+    assert photo_file.stat().st_size < 300_000
+
+    qr = build_qr_png('https://example.com/index.html?warranty=1')
+    with_photo = build_single_pdf(WARRANTY, [], [], qr, 'active', str(photo_file))
+    assert with_photo[:5] == b'%PDF-'
+    # Only the QR code image is embedded; the oversized photo is skipped.
+    assert with_photo.count(b'/Subtype /Image') == 1
+
+    # A normal photo under the cap is still embedded alongside the QR code.
+    normal_file = tmp_path / 'normal.jpg'
+    PilImage.new('RGB', (400, 300), color=(40, 120, 200)).save(normal_file)
+    normal_pdf = build_single_pdf(WARRANTY, [], [], qr, 'active', str(normal_file))
+    assert normal_pdf.count(b'/Subtype /Image') == 2
+
+    # Boundary: exactly at a lowered cap embeds, one pixel over skips.
+    monkeypatch.setattr(single_export, '_MAX_PHOTO_PIXELS', 120_000)
+    at_cap = build_single_pdf(WARRANTY, [], [], qr, 'active', str(normal_file))
+    assert at_cap.count(b'/Subtype /Image') == 2
+    monkeypatch.setattr(single_export, '_MAX_PHOTO_PIXELS', 119_999)
+    over_cap = build_single_pdf(WARRANTY, [], [], qr, 'active', str(normal_file))
+    assert over_cap.count(b'/Subtype /Image') == 1

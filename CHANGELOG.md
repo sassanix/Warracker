@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Invoice OCR rejects oversized image dimensions before decoding (GHSA-cch8-fx37-qrr3):** the OCR endpoint used to decode, EXIF-transpose, and convert uploads at full dimensions before thumbnailing to 3200 px, so a small compressed image with huge dimensions (for example a 493 kB 13000x13000 PNG) could drive a roughly 1.6 GB memory spike in a backend worker. Dimensions are now checked from the image header right after opening, before any bitmap allocation: images over 50M pixels (still above 48 MP phone photos) or over 20,000 px on a side are rejected with the existing `400` invalid-image response, and allowed images are downscaled to the 3200 px OCR target before the EXIF transpose and grayscale conversion, with EXIF orientation handling unchanged. The same header check guards product photos in single-warranty PDF export, where oversized photos are skipped like unreadable ones instead of being decoded. Normal invoices and photos are unaffected. Reported by Antoine Gaubil (Konvu).
+  - _Files: `backend/warranties_routes.py`, `backend/warranty_single_export.py`, `tests/test_invoice_ocr.py`, `tests/test_single_warranty_export.py`_
+
 ## 1.1.0 - 2026-12-20
 
 - **List View product photo no longer overlaps serial numbers or overflows card sections:** in List View, `.product-photo-thumbnail` now sits in normal flex flow (`position: static`, `order: 2`, `96×96px` instead of an out-of-flow `180×180px` absolute overlay), while `.warranty-info` fills the remaining space (`flex: 1 1 0; min-width: 0;`) and wraps cleanly before the thumbnail across desktop, tablet, mobile, and RTL layouts. Multi-serial lists in List View also align cleanly without clipped bullets, and frontend asset/Service Worker cache versions are bumped (`warracker-cache-v20261220001`).

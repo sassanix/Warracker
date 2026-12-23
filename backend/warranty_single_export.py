@@ -34,6 +34,12 @@ CSV_HEADERS = [
 
 _XLSX_ILLEGAL_CHARS_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
 
+# Same decompression-bomb guard as the OCR endpoint (GHSA-cch8-fx37-qrr3):
+# reject stored photos over 50M pixels from the header, before decoding.
+# Oversized photos are skipped, matching unreadable-photo handling below.
+_MAX_PHOTO_PIXELS = 50_000_000
+_MAX_PHOTO_SIDE_PIXELS = 20_000
+
 
 def warranty_deep_link(base_url, warranty_id):
     """Return the Warracker URL that opens one warranty.
@@ -234,8 +240,18 @@ def build_single_pdf(warranty, claims, documents, qr_png, status='', photo_path=
     if photo_path:
         try:
             with PilImage.open(photo_path) as raw_image:
+                photo_width, photo_height = raw_image.size
+                if (
+                    photo_width <= 0
+                    or photo_height <= 0
+                    or photo_width * photo_height > _MAX_PHOTO_PIXELS
+                    or max(photo_width, photo_height) > _MAX_PHOTO_SIDE_PIXELS
+                ):
+                    raise ValueError('Photo dimensions are too large to export')
+                # Square target box, so downscaling before the EXIF transpose
+                # stays orientation-safe and avoids full-size transforms.
+                raw_image.thumbnail((1200, 1200))
                 image = ImageOps.exif_transpose(raw_image)
-                image.thumbnail((1200, 1200))
                 photo_buffer = io.BytesIO()
                 image.convert('RGB').save(photo_buffer, format='JPEG', quality=80)
                 photo_buffer.seek(0)

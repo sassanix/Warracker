@@ -531,3 +531,56 @@ def test_ocr_invoice_pdf_numeric_page_order_and_shared_deadline(monkeypatch):
         assert status == 504
         assert resp.get_json() == {'error': 'ocr_timeout'}
         assert seen == [('page-1.png', 'eng', 40)]
+
+
+def test_ocr_rejects_oversized_dimensions_from_header_before_decode(tmp_path, monkeypatch):
+    import pytesseract
+
+    monkeypatch.setattr(warranties_routes, '_resolve_ocr_languages', lambda lang=None: 'eng')
+    monkeypatch.setattr(
+        pytesseract, 'image_to_string',
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('must not decode or OCR')),
+    )
+
+    # Solid-color PNGs compress to a few kB regardless of dimensions, which
+    # is exactly the decompression-bomb shape from GHSA-cch8-fx37-qrr3.
+    oversized = tmp_path / 'oversized.png'
+    Image.new('L', (8000, 8000), color=255).save(oversized)
+    assert oversized.stat().st_size < 200_000
+    assert 8000 * 8000 > warranties_routes._OCR_MAX_PIXELS
+    with pytest.raises(warranties_routes._OcrInvalidImageError):
+        warranties_routes._ocr_image_to_text(str(oversized))
+
+    # A single absurd side is rejected even under the total pixel cap.
+    wide = tmp_path / 'wide.png'
+    Image.new('L', (warranties_routes._OCR_MAX_SIDE_PIXELS + 1, 10), color=255).save(wide)
+    with pytest.raises(warranties_routes._OcrInvalidImageError):
+        warranties_routes._ocr_image_to_text(str(wide))
+
+
+def test_ocr_accepts_image_at_pixel_cap_and_downscales_before_ocr(tmp_path, monkeypatch):
+    import pytesseract
+
+    monkeypatch.setattr(warranties_routes, '_resolve_ocr_languages', lambda lang=None: 'eng')
+    monkeypatch.setattr(warranties_routes, '_OCR_MAX_PIXELS', 40_000)
+    seen_sizes = []
+    monkeypatch.setattr(
+        pytesseract, 'image_to_string',
+        lambda image, **kwargs: seen_sizes.append(image.size) or 'ACME Total $1.00',
+    )
+
+    at_cap = tmp_path / 'at_cap.png'
+    Image.new('L', (200, 200), color=255).save(at_cap)  # exactly 40,000 pixels
+    assert warranties_routes._ocr_image_to_text(str(at_cap)) == 'ACME Total $1.00'
+
+    over_cap = tmp_path / 'over_cap.png'
+    Image.new('L', (201, 200), color=255).save(over_cap)
+    with pytest.raises(warranties_routes._OcrInvalidImageError):
+        warranties_routes._ocr_image_to_text(str(over_cap))
+
+    # Large but allowed images reach Tesseract already bounded to 3200 px.
+    monkeypatch.setattr(warranties_routes, '_OCR_MAX_PIXELS', 50_000_000)
+    large = tmp_path / 'large.png'
+    Image.new('L', (6400, 3200), color=255).save(large)
+    warranties_routes._ocr_image_to_text(str(large))
+    assert max(seen_sizes[-1]) == warranties_routes._OCR_MAX_DIMENSION

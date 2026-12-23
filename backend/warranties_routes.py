@@ -1146,6 +1146,11 @@ def export_backup_zip():
 _OCR_ALLOWED_EXTENSIONS = frozenset({'.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'})
 _OCR_MAX_DIMENSION = 3200
 _OCR_MIN_DIMENSION = 1200
+# Reject decompression bombs from the image header before any bitmap is
+# allocated (GHSA-cch8-fx37-qrr3). 50M pixels still covers 48 MP phone
+# photos, and OCR downscales to _OCR_MAX_DIMENSION anyway.
+_OCR_MAX_PIXELS = 50_000_000
+_OCR_MAX_SIDE_PIXELS = 20_000
 _OCR_MAX_PDF_PAGES = 5
 _OCR_MAX_LANGUAGES = 4
 _OCR_TOTAL_TIMEOUT_SECONDS = 90
@@ -1227,17 +1232,28 @@ def _ocr_image_to_text(image_path, lang=None, timeout=60):
     ocr_lang = _resolve_ocr_languages(lang)
     try:
         with Image.open(image_path) as raw_image:
+            # Header-only check: raw_image.size is known before decoding, so
+            # an oversized image is rejected without allocating its bitmap.
+            width, height = raw_image.size
+            if width <= 0 or height <= 0:
+                raise _OcrInvalidImageError('Empty image dimensions')
+            if width * height > _OCR_MAX_PIXELS or max(width, height) > _OCR_MAX_SIDE_PIXELS:
+                raise _OcrInvalidImageError('Image dimensions are too large to scan')
+            # Downscale before the EXIF transpose and grayscale conversion so
+            # those transforms never run at full photo dimensions. The square
+            # target box makes this orientation-safe: EXIF rotation swaps the
+            # sides, and both sides are bounded by the same limit.
+            if max(width, height) > _OCR_MAX_DIMENSION:
+                raw_image.thumbnail(
+                    (_OCR_MAX_DIMENSION, _OCR_MAX_DIMENSION), Image.Resampling.LANCZOS
+                )
             image = ImageOps.exif_transpose(raw_image)
             if image.mode not in ('L', 'RGB'):
                 image = image.convert('RGB')
             gray = image.convert('L')
             width, height = gray.size
             max_side = max(width, height)
-            if width <= 0 or height <= 0:
-                raise _OcrInvalidImageError('Empty image dimensions')
-            if max_side > _OCR_MAX_DIMENSION:
-                gray.thumbnail((_OCR_MAX_DIMENSION, _OCR_MAX_DIMENSION), Image.Resampling.LANCZOS)
-            elif max_side < _OCR_MIN_DIMENSION:
+            if max_side < _OCR_MIN_DIMENSION:
                 scale = _OCR_MIN_DIMENSION / max_side
                 gray = gray.resize((round(width * scale), round(height * scale)), Image.Resampling.LANCZOS)
             try:
