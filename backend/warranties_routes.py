@@ -1144,13 +1144,21 @@ def export_backup_zip():
 
 
 _OCR_ALLOWED_EXTENSIONS = frozenset({'.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'})
+_OCR_ALLOWED_IMAGE_FORMATS = ('PNG', 'JPEG', 'WEBP', 'GIF')
 _OCR_MAX_DIMENSION = 3200
 _OCR_MIN_DIMENSION = 1200
 # Reject decompression bombs from the image header before any bitmap is
-# allocated (GHSA-cch8-fx37-qrr3). 50M pixels still covers 48 MP phone
-# photos, and OCR downscales to _OCR_MAX_DIMENSION anyway.
+# allocated (GHSA-cch8-fx37-qrr3). 50M pixels covers 48 MP JPEG phone
+# photos (which libjpeg DCT-drafts in grayscale to ~50-90 MB); non-JPEG
+# formats (PNG, WebP, GIF) cannot use DCT draft scaling and decode full
+# bitmaps in RAM, so they are capped tighter at 25M pixels.
 _OCR_MAX_PIXELS = 50_000_000
+_OCR_MAX_NON_JPEG_PIXELS = 25_000_000
 _OCR_MAX_SIDE_PIXELS = 20_000
+# Pillow raises DecompressionBombError strictly above 2 * MAX_IMAGE_PIXELS.
+# A 25M ceiling ensures Image.open() itself rejects >50M-pixel inputs before
+# format plugins such as WebPAnimDecoder allocate canvas buffers.
+_PILLOW_MAX_IMAGE_PIXELS = 25_000_000
 _OCR_MAX_PDF_PAGES = 5
 _OCR_MAX_LANGUAGES = 4
 _OCR_TOTAL_TIMEOUT_SECONDS = 90
@@ -1224,46 +1232,79 @@ def _pdf_page_sort_key(path):
     return (int(match.group(1)), path) if match else (0, path)
 
 
+def _ensure_pillow_pixel_limit():
+    """Bound Pillow's global decompression-bomb cutoff before Image.open()."""
+    from PIL import Image
+
+    if Image.MAX_IMAGE_PIXELS is None or Image.MAX_IMAGE_PIXELS > _PILLOW_MAX_IMAGE_PIXELS:
+        Image.MAX_IMAGE_PIXELS = _PILLOW_MAX_IMAGE_PIXELS
+
+
+def _prepare_ocr_image(image_path):
+    """Open, validate header dimensions, downscale, EXIF-transpose, and grayscale an image.
+
+    Keeping Image.open() scoped to this helper releases raw_image (including
+    libwebp's WebPAnimDecoder canvas buffers, which Image.close() does not free
+    until the image object is collected) before Tesseract runs.
+    """
+    from PIL import Image, ImageOps
+
+    _ensure_pillow_pixel_limit()
+    with Image.open(image_path, formats=_OCR_ALLOWED_IMAGE_FORMATS) as raw_image:
+        # Header-only check: raw_image.size is known before decoding, so
+        # an oversized image is rejected without allocating its bitmap.
+        width, height = raw_image.size
+        if width <= 0 or height <= 0:
+            raise _OcrInvalidImageError('Empty image dimensions')
+        is_jpeg = raw_image.format in ('JPEG', 'MPO')
+        max_pixels = (
+            _OCR_MAX_PIXELS
+            if is_jpeg
+            else min(_OCR_MAX_PIXELS, _OCR_MAX_NON_JPEG_PIXELS)
+        )
+        if width * height > max_pixels or max(width, height) > _OCR_MAX_SIDE_PIXELS:
+            raise _OcrInvalidImageError('Image dimensions are too large to scan')
+        if is_jpeg:
+            # Let libjpeg decode directly to grayscale at a reduced DCT scale
+            # so large phone JPEGs do not allocate full RGB bitmaps.
+            raw_image.draft('L', (_OCR_MAX_DIMENSION, _OCR_MAX_DIMENSION))
+        # Downscale before the EXIF transpose and grayscale conversion so
+        # those transforms never run at full photo dimensions. The square
+        # target box makes this orientation-safe: EXIF rotation swaps the
+        # sides, and both sides are bounded by the same limit.
+        if max(raw_image.size) > _OCR_MAX_DIMENSION:
+            raw_image.thumbnail(
+                (_OCR_MAX_DIMENSION, _OCR_MAX_DIMENSION), Image.Resampling.LANCZOS
+            )
+        image = ImageOps.exif_transpose(raw_image)
+        if image.mode not in ('L', 'RGB'):
+            image = image.convert('RGB')
+        gray = image.convert('L')
+        width, height = gray.size
+        max_side = max(width, height)
+        if max_side < _OCR_MIN_DIMENSION:
+            scale = _OCR_MIN_DIMENSION / max_side
+            gray = gray.resize((round(width * scale), round(height * scale)), Image.Resampling.LANCZOS)
+        gray.load()
+        return gray
+
+
 def _ocr_image_to_text(image_path, lang=None, timeout=60):
     """Run Tesseract on a prepared image file with EXIF correction and bounded size."""
     import pytesseract
-    from PIL import Image, ImageOps, UnidentifiedImageError
+    from PIL import Image, UnidentifiedImageError
 
     ocr_lang = _resolve_ocr_languages(lang)
     try:
-        with Image.open(image_path) as raw_image:
-            # Header-only check: raw_image.size is known before decoding, so
-            # an oversized image is rejected without allocating its bitmap.
-            width, height = raw_image.size
-            if width <= 0 or height <= 0:
-                raise _OcrInvalidImageError('Empty image dimensions')
-            if width * height > _OCR_MAX_PIXELS or max(width, height) > _OCR_MAX_SIDE_PIXELS:
-                raise _OcrInvalidImageError('Image dimensions are too large to scan')
-            # Downscale before the EXIF transpose and grayscale conversion so
-            # those transforms never run at full photo dimensions. The square
-            # target box makes this orientation-safe: EXIF rotation swaps the
-            # sides, and both sides are bounded by the same limit.
-            if max(width, height) > _OCR_MAX_DIMENSION:
-                raw_image.thumbnail(
-                    (_OCR_MAX_DIMENSION, _OCR_MAX_DIMENSION), Image.Resampling.LANCZOS
-                )
-            image = ImageOps.exif_transpose(raw_image)
-            if image.mode not in ('L', 'RGB'):
-                image = image.convert('RGB')
-            gray = image.convert('L')
-            width, height = gray.size
-            max_side = max(width, height)
-            if max_side < _OCR_MIN_DIMENSION:
-                scale = _OCR_MIN_DIMENSION / max_side
-                gray = gray.resize((round(width * scale), round(height * scale)), Image.Resampling.LANCZOS)
-            try:
-                return pytesseract.image_to_string(gray, lang=ocr_lang, config='--psm 6', timeout=timeout)
-            except pytesseract.TesseractNotFoundError as exc:
-                raise _OcrUnavailableError('Tesseract executable not found') from exc
-            except RuntimeError as exc:
-                if 'timeout' in str(exc).lower():
-                    raise _OcrTimeoutError('Tesseract timed out') from exc
-                raise
+        gray = _prepare_ocr_image(image_path)
+        try:
+            return pytesseract.image_to_string(gray, lang=ocr_lang, config='--psm 6', timeout=timeout)
+        except pytesseract.TesseractNotFoundError as exc:
+            raise _OcrUnavailableError('Tesseract executable not found') from exc
+        except RuntimeError as exc:
+            if 'timeout' in str(exc).lower():
+                raise _OcrTimeoutError('Tesseract timed out') from exc
+            raise
     except (_OcrInvalidImageError, _OcrTimeoutError, _OcrUnavailableError):
         raise
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:

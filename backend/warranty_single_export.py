@@ -35,10 +35,24 @@ CSV_HEADERS = [
 _XLSX_ILLEGAL_CHARS_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
 
 # Same decompression-bomb guard as the OCR endpoint (GHSA-cch8-fx37-qrr3):
-# reject stored photos over 50M pixels from the header, before decoding.
-# Oversized photos are skipped, matching unreadable-photo handling below.
+# restrict Pillow decoders to the allowed photo formats, lower Pillow's
+# built-in bomb cutoff before Image.open(), and reject oversized stored
+# photos from the header before decoding. Oversized photos are skipped,
+# matching unreadable-photo handling below.
+_ALLOWED_PHOTO_FORMATS = ('PNG', 'JPEG', 'WEBP', 'GIF')
 _MAX_PHOTO_PIXELS = 50_000_000
+_MAX_NON_JPEG_PHOTO_PIXELS = 25_000_000
 _MAX_PHOTO_SIDE_PIXELS = 20_000
+_PILLOW_MAX_IMAGE_PIXELS = 25_000_000
+
+
+def _ensure_pillow_pixel_limit():
+    """Bound Pillow's global decompression-bomb cutoff before Image.open()."""
+    if PilImage.MAX_IMAGE_PIXELS is None or PilImage.MAX_IMAGE_PIXELS > _PILLOW_MAX_IMAGE_PIXELS:
+        PilImage.MAX_IMAGE_PIXELS = _PILLOW_MAX_IMAGE_PIXELS
+
+
+_ensure_pillow_pixel_limit()
 
 
 def warranty_deep_link(base_url, warranty_id):
@@ -224,6 +238,38 @@ def build_single_xlsx(warranty, claims, documents, status=''):
     return buffer.getvalue()
 
 
+def _prepare_pdf_photo(photo_path):
+    """Validate header dimensions, downscale, EXIF-transpose, and JPEG-encode a PDF photo."""
+    _ensure_pillow_pixel_limit()
+    with PilImage.open(photo_path, formats=_ALLOWED_PHOTO_FORMATS) as raw_image:
+        photo_width, photo_height = raw_image.size
+        if photo_width <= 0 or photo_height <= 0:
+            raise ValueError('Empty photo dimensions')
+        is_jpeg = raw_image.format in ('JPEG', 'MPO')
+        max_pixels = (
+            _MAX_PHOTO_PIXELS
+            if is_jpeg
+            else min(_MAX_PHOTO_PIXELS, _MAX_NON_JPEG_PHOTO_PIXELS)
+        )
+        if (
+            photo_width * photo_height > max_pixels
+            or max(photo_width, photo_height) > _MAX_PHOTO_SIDE_PIXELS
+        ):
+            raise ValueError('Photo dimensions are too large to export')
+        if is_jpeg:
+            raw_image.draft('RGB', (1200, 1200))
+        # Square target box, so downscaling before the EXIF transpose
+        # stays orientation-safe and avoids full-size transforms.
+        if max(raw_image.size) > 1200:
+            raw_image.thumbnail((1200, 1200))
+        image = ImageOps.exif_transpose(raw_image)
+        photo_buffer = io.BytesIO()
+        image.convert('RGB').save(photo_buffer, format='JPEG', quality=80)
+        photo_buffer.seek(0)
+        width, height = image.size
+        return photo_buffer, width, height
+
+
 def build_single_pdf(warranty, claims, documents, qr_png, status='', photo_path=None):
     buffer = io.BytesIO()
     product_name = str(warranty.get('product_name') or '')
@@ -239,23 +285,7 @@ def build_single_pdf(warranty, claims, documents, qr_png, status='', photo_path=
         story.append(Spacer(1, 0.1 * inch))
     if photo_path:
         try:
-            with PilImage.open(photo_path) as raw_image:
-                photo_width, photo_height = raw_image.size
-                if (
-                    photo_width <= 0
-                    or photo_height <= 0
-                    or photo_width * photo_height > _MAX_PHOTO_PIXELS
-                    or max(photo_width, photo_height) > _MAX_PHOTO_SIDE_PIXELS
-                ):
-                    raise ValueError('Photo dimensions are too large to export')
-                # Square target box, so downscaling before the EXIF transpose
-                # stays orientation-safe and avoids full-size transforms.
-                raw_image.thumbnail((1200, 1200))
-                image = ImageOps.exif_transpose(raw_image)
-                photo_buffer = io.BytesIO()
-                image.convert('RGB').save(photo_buffer, format='JPEG', quality=80)
-                photo_buffer.seek(0)
-                width, height = image.size
+            photo_buffer, width, height = _prepare_pdf_photo(photo_path)
             max_box = 3.0 * inch
             scale = min(max_box / max(width, 1), max_box / max(height, 1))
             story.append(PdfImage(photo_buffer, width=width * scale, height=height * scale))

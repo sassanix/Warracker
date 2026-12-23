@@ -584,3 +584,137 @@ def test_ocr_accepts_image_at_pixel_cap_and_downscales_before_ocr(tmp_path, monk
     Image.new('L', (6400, 3200), color=255).save(large)
     warranties_routes._ocr_image_to_text(str(large))
     assert max(seen_sizes[-1]) == warranties_routes._OCR_MAX_DIMENSION
+
+
+def test_ocr_rejects_disguised_ico_oversized_webp_and_non_jpeg_cap(tmp_path, monkeypatch):
+    import struct
+    import pytesseract
+    from PIL import IcoImagePlugin, WebPImagePlugin
+
+    monkeypatch.setattr(warranties_routes, '_resolve_ocr_languages', lambda lang=None: 'eng')
+    monkeypatch.setattr(
+        pytesseract, 'image_to_string',
+        lambda image, **kwargs: 'ACME Total $1.00',
+    )
+
+    # Disguised ICO file (e.g. ICO wrapping an oversized PNG with a .png extension)
+    # must be rejected via formats= before IcoImageFile._open() can call self.load().
+    png_buf = io.BytesIO()
+    Image.new('L', (32, 32), color=255).save(png_buf, format='PNG')
+    png_bytes = png_buf.getvalue()
+    ico_path = tmp_path / 'disguised.png'
+    ico_path.write_bytes(
+        struct.pack('<HHH', 0, 1, 1)
+        + struct.pack('<BBBBHHII', 32, 32, 0, 0, 1, 32, len(png_bytes), 22)
+        + png_bytes
+    )
+    monkeypatch.setattr(
+        IcoImagePlugin.IcoImageFile, '_open',
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('ICO decoder must not run')),
+    )
+    with pytest.raises(warranties_routes._OcrInvalidImageError):
+        warranties_routes._ocr_image_to_text(str(ico_path))
+
+    # A 30-byte VP8X WebP header claiming 13000x13000 must fail Pillow's
+    # decompression-bomb check before WebPAnimDecoder allocates canvas buffers.
+    w_minus_1 = (13000 - 1).to_bytes(3, 'little')
+    h_minus_1 = (13000 - 1).to_bytes(3, 'little')
+    vp8x_header = b'RIFF' + struct.pack('<I', 22) + b'WEBPVP8X' + struct.pack('<I', 10) + b'\x00\x00\x00\x00' + w_minus_1 + h_minus_1
+    webp_bomb = tmp_path / 'bomb.webp'
+    webp_bomb.write_bytes(vp8x_header)
+    monkeypatch.setattr(
+        WebPImagePlugin._webp, 'WebPAnimDecoder',
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('WebPAnimDecoder must not run')),
+    )
+    with pytest.raises(warranties_routes._OcrInvalidImageError):
+        warranties_routes._ocr_image_to_text(str(webp_bomb))
+
+    # Non-JPEG formats (PNG/WebP/GIF) use the tighter _OCR_MAX_NON_JPEG_PIXELS
+    # cap while JPEG remains allowed up to _OCR_MAX_PIXELS via libjpeg draft().
+    monkeypatch.setattr(warranties_routes, '_OCR_MAX_PIXELS', 40_000)
+    monkeypatch.setattr(warranties_routes, '_OCR_MAX_NON_JPEG_PIXELS', 20_000)
+    mid_jpg = tmp_path / 'mid.jpg'
+    mid_png = tmp_path / 'mid.png'
+    Image.new('RGB', (150, 150), color='white').save(mid_jpg, format='JPEG')
+    Image.new('RGB', (150, 150), color='white').save(mid_png, format='PNG')
+    assert warranties_routes._ocr_image_to_text(str(mid_jpg)) == 'ACME Total $1.00'
+    with pytest.raises(warranties_routes._OcrInvalidImageError):
+        warranties_routes._ocr_image_to_text(str(mid_png))
+
+
+def test_ocr_downscales_before_exif_transpose_for_large_rotated_images(tmp_path, monkeypatch):
+    import pytesseract
+
+    monkeypatch.setattr(warranties_routes, '_resolve_ocr_languages', lambda lang=None: 'eng')
+    captured = []
+
+    def capture_image(image, **kwargs):
+        captured.append((image.mode, image.size, image.getpixel((5, 5)), image.getpixel((image.width - 5, image.height - 5))))
+        return 'OK'
+
+    monkeypatch.setattr(pytesseract, 'image_to_string', capture_image)
+
+    # Upright image is 4000x2000 (> _OCR_MAX_DIMENSION=3200) with a dark block
+    # in the top-left corner, saved rotated 90 CCW with EXIF Orientation=6.
+    upright = Image.new('RGB', (4000, 2000), color='white')
+    for x in range(120):
+        for y in range(120):
+            upright.putpixel((x, y), (0, 0, 0))
+    rotated = upright.rotate(90, expand=True)  # 2000x4000
+    exif = rotated.getexif()
+    exif[274] = 6
+
+    for ext, fmt in (('jpg', 'JPEG'), ('png', 'PNG')):
+        path = tmp_path / f'large_rotated.{ext}'
+        rotated.save(path, format=fmt, exif=exif)
+        assert warranties_routes._ocr_image_to_text(str(path)) == 'OK'
+        mode, size, top_left, bottom_right = captured[-1]
+        assert mode == 'L'
+        assert size == (warranties_routes._OCR_MAX_DIMENSION, warranties_routes._OCR_MAX_DIMENSION // 2)
+        assert top_left < 32
+        assert bottom_right > 220
+
+
+def test_ocr_invoice_endpoint_returns_400_for_oversized_and_disguised_uploads(monkeypatch):
+    import struct
+    from flask import Flask
+
+    app = Flask(__name__)
+    monkeypatch.setattr(warranties_routes.shutil, 'which', lambda cmd: f'/usr/bin/{cmd}')
+    monkeypatch.setattr(warranties_routes, '_resolve_ocr_languages', lambda lang=None: 'eng')
+
+    # Oversized PNG (> _OCR_MAX_NON_JPEG_PIXELS) returns HTTP 400 cleanly.
+    big_buf = io.BytesIO()
+    Image.new('L', (6000, 5000), color=255).save(big_buf, format='PNG')
+    big_bytes = big_buf.getvalue()
+
+    with app.test_request_context(
+        '/api/warranties/ocr/invoice',
+        method='POST',
+        data={'invoice': (io.BytesIO(big_bytes), 'huge.png')},
+        content_type='multipart/form-data',
+    ):
+        from flask import request
+        request.user = {'id': 999997}
+        resp, status = warranties_routes.ocr_invoice.__wrapped__()
+        assert status == 400
+        assert resp.get_json() == {'error': 'Invalid or unreadable image file'}
+
+    # Disguised ICO uploaded with a .png extension also returns HTTP 400.
+    ico_bytes = (
+        struct.pack('<HHH', 0, 1, 1)
+        + struct.pack('<BBBBHHII', 16, 16, 0, 0, 1, 32, len(big_bytes), 22)
+        + big_bytes
+    )
+    with app.test_request_context(
+        '/api/warranties/ocr/invoice',
+        method='POST',
+        data={'invoice': (io.BytesIO(ico_bytes), 'fake.png')},
+        content_type='multipart/form-data',
+    ):
+        from flask import request
+        request.user = {'id': 999996}
+        resp, status = warranties_routes.ocr_invoice.__wrapped__()
+        assert status == 400
+        assert resp.get_json() == {'error': 'Invalid or unreadable image file'}
+
