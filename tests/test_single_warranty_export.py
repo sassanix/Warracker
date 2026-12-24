@@ -382,3 +382,94 @@ if (!sharedSrc.includes('id="ocrReviewModal"') || !sharedSrc.includes('ocrReview
 """
     proc = subprocess.run(['node', '-e', node_code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_single_pdf_skips_oversized_photo_instead_of_decoding_it(tmp_path, monkeypatch):
+    import backend.warranty_single_export as single_export
+
+    photo_file = tmp_path / 'oversized.png'
+    PilImage.new('RGB', (8000, 8000), color=(40, 120, 200)).save(photo_file)
+    assert photo_file.stat().st_size < 300_000
+
+    qr = build_qr_png('https://example.com/index.html?warranty=1')
+    with_photo = build_single_pdf(WARRANTY, [], [], qr, 'active', str(photo_file))
+    assert with_photo[:5] == b'%PDF-'
+    # Only the QR code image is embedded; the oversized photo is skipped.
+    assert with_photo.count(b'/Subtype /Image') == 1
+
+    # A normal photo under the cap is still embedded alongside the QR code.
+    normal_file = tmp_path / 'normal.jpg'
+    PilImage.new('RGB', (400, 300), color=(40, 120, 200)).save(normal_file)
+    normal_pdf = build_single_pdf(WARRANTY, [], [], qr, 'active', str(normal_file))
+    assert normal_pdf.count(b'/Subtype /Image') == 2
+
+    # Boundary: exactly at a lowered cap embeds, one pixel over skips.
+    monkeypatch.setattr(single_export, '_MAX_PHOTO_PIXELS', 120_000)
+    at_cap = build_single_pdf(WARRANTY, [], [], qr, 'active', str(normal_file))
+    assert at_cap.count(b'/Subtype /Image') == 2
+    monkeypatch.setattr(single_export, '_MAX_PHOTO_PIXELS', 119_999)
+    over_cap = build_single_pdf(WARRANTY, [], [], qr, 'active', str(normal_file))
+    assert over_cap.count(b'/Subtype /Image') == 1
+
+
+def test_single_pdf_rejects_disguised_ico_oversized_webp_and_non_jpeg_cap(tmp_path, monkeypatch):
+    import struct
+    from PIL import IcoImagePlugin, WebPImagePlugin
+    import backend.warranty_single_export as single_export
+
+    qr = build_qr_png('https://example.com/index.html?warranty=1')
+
+    # Disguised ICO renamed to .png must be skipped without invoking IcoImageFile._open().
+    png_buf = io.BytesIO()
+    PilImage.new('RGB', (32, 32), color=(40, 120, 200)).save(png_buf, format='PNG')
+    png_bytes = png_buf.getvalue()
+    ico_file = tmp_path / 'disguised.png'
+    ico_file.write_bytes(
+        struct.pack('<HHH', 0, 1, 1)
+        + struct.pack('<BBBBHHII', 32, 32, 0, 0, 1, 32, len(png_bytes), 22)
+        + png_bytes
+    )
+    monkeypatch.setattr(
+        IcoImagePlugin.IcoImageFile, '_open',
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('ICO decoder must not run')),
+    )
+    ico_pdf = build_single_pdf(WARRANTY, [], [], qr, 'active', str(ico_file))
+    assert ico_pdf[:5] == b'%PDF-'
+    assert ico_pdf.count(b'/Subtype /Image') == 1
+
+    # 30-byte VP8X WebP header claiming 13000x13000 must fail before WebPAnimDecoder runs.
+    w_minus_1 = (13000 - 1).to_bytes(3, 'little')
+    h_minus_1 = (13000 - 1).to_bytes(3, 'little')
+    webp_bomb = tmp_path / 'bomb.webp'
+    webp_bomb.write_bytes(
+        b'RIFF' + struct.pack('<I', 22) + b'WEBPVP8X' + struct.pack('<I', 10)
+        + b'\x00\x00\x00\x00' + w_minus_1 + h_minus_1
+    )
+    monkeypatch.setattr(
+        WebPImagePlugin._webp, 'WebPAnimDecoder',
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('WebPAnimDecoder must not run')),
+    )
+    webp_pdf = build_single_pdf(WARRANTY, [], [], qr, 'active', str(webp_bomb))
+    assert webp_pdf[:5] == b'%PDF-'
+    assert webp_pdf.count(b'/Subtype /Image') == 1
+
+    # Non-JPEG cap is enforced separately from the JPEG cap.
+    monkeypatch.setattr(single_export, '_MAX_PHOTO_PIXELS', 120_000)
+    monkeypatch.setattr(single_export, '_MAX_NON_JPEG_PHOTO_PIXELS', 50_000)
+    jpg_file = tmp_path / 'ok.jpg'
+    png_file = tmp_path / 'too_big.png'
+    PilImage.new('RGB', (400, 300), color=(40, 120, 200)).save(jpg_file, format='JPEG')
+    PilImage.new('RGB', (400, 300), color=(40, 120, 200)).save(png_file, format='PNG')
+    assert build_single_pdf(WARRANTY, [], [], qr, 'active', str(jpg_file)).count(b'/Subtype /Image') == 2
+    assert build_single_pdf(WARRANTY, [], [], qr, 'active', str(png_file)).count(b'/Subtype /Image') == 1
+
+    # Large EXIF-rotated JPEG (>1200 px) drafts, downscales, transposes, and embeds cleanly.
+    monkeypatch.setattr(single_export, '_MAX_PHOTO_PIXELS', 50_000_000)
+    large_jpg = tmp_path / 'large_rotated.jpg'
+    im = PilImage.new('RGB', (1600, 2400), color=(40, 120, 200))
+    exif = im.getexif()
+    exif[274] = 6
+    im.save(large_jpg, format='JPEG', exif=exif)
+    rotated_pdf = build_single_pdf(WARRANTY, [], [], qr, 'active', str(large_jpg))
+    assert rotated_pdf.count(b'/Subtype /Image') == 2
+
