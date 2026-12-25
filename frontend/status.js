@@ -68,6 +68,10 @@
             const t = Date.parse(dateStr);
             return Number.isNaN(t) ? 0 : t;
         }
+        if (typeof dateStr === 'string') {
+            const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]00:00:00(?:\.0+)?)?$/.exec(dateStr.trim());
+            if (m) return new Date(+m[1], +m[2] - 1, +m[3]).getTime();
+        }
         const d = new Date(dateStr);
         return isNaN(d.getTime()) ? NaN : new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime();
     }

@@ -275,6 +275,57 @@ def test_frontend_counts_calendar_days_to_expiry_in_any_timezone(tz: str, today:
     assert res["statusPage"] == expected
 
 
+@pytest.mark.parametrize("tz", ["America/New_York", "Pacific/Honolulu", "UTC", "Europe/Berlin", "Pacific/Auckland"])
+def test_frontend_dates_helpers_and_naive_iso_are_timezone_independent(tz: str):
+    bridge = get_node_bridge()
+
+    # Exact-date duration must match calendar months/days west of UTC too
+    # (2026-02-01 -> 2026-03-01 previously returned 28 days west of UTC).
+    dur_res = bridge.call(
+        "dates_in_timezone",
+        tz=tz,
+        today="2026-12-25",
+        start="2026-02-01",
+        end="2026-03-01",
+        formatInput="2026-12-25T00:00:00",
+    )
+    assert dur_res["duration"] == {"years": 0, "months": 1, "days": 0}
+    assert dur_res["formatted"] == "Dec 25, 2026"
+
+    # Product age must agree on the same calendar day regardless of local hour or offset
+    # (early morning in Auckland UTC+13 or evening in Honolulu UTC-10).
+    for local_hour in (2, 22):
+        same_day = bridge.call(
+            "dates_in_timezone", tz=tz, today="2026-12-25", localHour=local_hour, purchase="2026-12-25"
+        )
+        assert same_day["ageText"] == "Today"
+        assert same_day["ageDays"] == 0
+
+        yesterday = bridge.call(
+            "dates_in_timezone", tz=tz, today="2026-12-25", localHour=local_hour, purchase="2026-12-24"
+        )
+        assert yesterday["ageText"] == "1 day"
+        assert yesterday["ageDays"] == 1
+
+        future = bridge.call(
+            "dates_in_timezone", tz=tz, today="2026-12-25", localHour=local_hour, purchase="2026-12-26"
+        )
+        assert future["ageText"] == "Unknown"
+        assert future["ageDays"] == 0
+
+    # DST-spanning product age in days must be exact.
+    dst_age = bridge.call(
+        "dates_in_timezone", tz=tz, today="2026-11-15", localHour=12, purchase="2026-10-01"
+    )
+    assert dst_age["ageDays"] == 45
+
+    # Naive ISO midnight timestamps (without Z) must not shift back a day east of UTC.
+    naive_exp = bridge.call("expiry_in_timezone", tz=tz, today="2026-12-25", expiry="2026-12-25T00:00:00")
+    assert naive_exp["daysRemaining"] == 0
+    assert naive_exp["status"] == "expiring"
+    assert naive_exp["statusPage"] == "expiring"
+
+
 # ---------------------------------------------------------------------------
 # 4. Frontend CSV Export Filter Alignment (0.10.1.14, #304 ac79bfe)
 # ---------------------------------------------------------------------------

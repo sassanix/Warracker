@@ -499,6 +499,24 @@ function handleRequest(req) {
         else process.env.TZ = previous;
       }
     }
+    case 'dates_in_timezone': {
+      const previous = process.env.TZ;
+      process.env.TZ = args.tz;
+      try {
+        const [y, m, d] = args.today.split('-').map(Number);
+        const hour = args.localHour !== undefined ? args.localHour : 12;
+        const now = new Date(y, m - 1, d, hour, 0, 0);
+        return {
+          duration: args.start && args.end ? datesMod.calculateDurationFromDates(args.start, args.end) : null,
+          ageText: args.purchase ? datesMod.calculateProductAge(args.purchase, now) : null,
+          ageDays: args.purchase ? datesMod.calculateProductAgeInDays(args.purchase, now) : null,
+          formatted: args.formatInput ? datesMod.formatDate(args.formatInput) : null,
+        };
+      } finally {
+        if (previous === undefined) delete process.env.TZ;
+        else process.env.TZ = previous;
+      }
+    }
     case 'filter_warranties_export': {
       return importExportMod.filterWarrantiesForExport(
         args.warranties,
