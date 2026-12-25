@@ -69,7 +69,7 @@
             return Number.isNaN(t) ? 0 : t;
         }
         const d = new Date(dateStr);
-        return isNaN(d.getTime()) ? NaN : d.setHours(0, 0, 0, 0);
+        return isNaN(d.getTime()) ? NaN : new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime();
     }
 
     const formatDateStr = (s) => {
@@ -320,7 +320,7 @@
         const expTime = typeof w._expMidnightTs === 'number' ? w._expMidnightTs : parseDateMs(w.expiration_date, true);
         if (Number.isNaN(expTime)) return 'unknown';
         if (expTime < todayTime) return 'expired';
-        return Math.ceil((expTime - todayTime) / 86400000) <= EXPIRING_SOON_DAYS ? 'expiring' : 'active';
+        return Math.round((expTime - todayTime) / 86400000) <= EXPIRING_SOON_DAYS ? 'expiring' : 'active';
     }
 
     function getWarrantyStatusInfo(warranty, todayMs = null, labels = null) {
@@ -393,7 +393,7 @@
                 else if (w.is_lifetime) w._sortPriority = 0;
                 else {
                     const exp = typeof w._expMidnightTs === 'number' ? w._expMidnightTs : parseDateMs(w.expiration_date, true);
-                    w._sortPriority = Number.isNaN(exp) ? 4 : (exp < todayTime ? 3 : (Math.ceil((exp - todayTime) / 86400000) <= EXPIRING_SOON_DAYS ? 2 : 1));
+                    w._sortPriority = Number.isNaN(exp) ? 4 : (exp < todayTime ? 3 : (Math.round((exp - todayTime) / 86400000) <= EXPIRING_SOON_DAYS ? 2 : 1));
                 }
             }
         }
