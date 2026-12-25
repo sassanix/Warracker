@@ -3,6 +3,7 @@ from functools import wraps
 import logging
 import os
 import re
+import time
 import urllib.parse
 
 from flask import Blueprint, current_app, jsonify, request
@@ -23,6 +24,7 @@ from .db_handler import (
     release_db_connection,
 )
 from .oidc_handler import oidc_env_overrides, oidc_env_values
+from .utils import validate_admin_http_url, validate_apprise_url_safe
 
 admin_bp = Blueprint('admin_bp', __name__)
 logger = logging.getLogger(__name__)
@@ -56,6 +58,12 @@ SITE_SETTING_KEYS = frozenset({
 
 _SENSITIVE_SETTING_KEYS = frozenset({'apprise_urls'})
 _SECRET_SETTINGS = frozenset({'oidc_client_secret', 'paperless_api_token'})
+_INTERNAL_SETTING_KEYS = frozenset({'oidc_config_version', 'apprise_config_version'})
+_HTTP_URL_SETTING_LABELS = {
+    'paperless_url': 'Paperless URL',
+    'email_base_url': 'Email base URL',
+    'oidc_issuer_url': 'OIDC issuer URL',
+}
 BOOLEAN_SITE_SETTING_KEYS = frozenset({
     'registration_enabled', 'oidc_enabled', 'oidc_only_mode', 'oidc_skip_login_screen',
     'apprise_enabled', 'global_view_enabled', 'global_view_admin_only',
@@ -351,7 +359,7 @@ def get_site_settings():
 
             settings_to_return = {}
             for key, value in raw_settings.items():
-                if key in _SECRET_SETTINGS:
+                if key in _SECRET_SETTINGS or key in _INTERNAL_SETTING_KEYS:
                     continue
                 settings_to_return[key] = (
                     ('true' if str(value).lower() == 'true' else 'false')
@@ -404,6 +412,7 @@ def update_site_settings():
         env_overrides = oidc_env_overrides()
         rows_to_upsert, updated_keys, ignored_keys = [], [], []
         oidc_updates = {}
+        apprise_updated = False
 
         for key, value in data.items():
             if key not in SITE_SETTING_KEYS or key in env_overrides:
@@ -413,13 +422,30 @@ def update_site_settings():
                 value = 'true' if str(value).lower() == 'true' else 'false'
             if key in _SECRET_SETTINGS and not value:
                 continue
+            if key in _HTTP_URL_SETTING_LABELS:
+                try:
+                    value = validate_admin_http_url(value, _HTTP_URL_SETTING_LABELS[key], allow_empty=True)
+                except ValueError as url_err:
+                    return jsonify({"message": str(url_err)}), 400
+            if key == 'apprise_urls' and value:
+                for raw_url in str(value).split(','):
+                    raw_url = raw_url.strip()
+                    if not raw_url:
+                        continue
+                    try:
+                        validate_apprise_url_safe(raw_url)
+                    except ValueError as url_err:
+                        return jsonify({"message": str(url_err)}), 400
             str_val = str(value)
             rows_to_upsert.append((key, str_val))
             updated_keys.append(key)
             if key.startswith('oidc_'):
                 oidc_updates[key] = str_val
+            if key.startswith('apprise_'):
+                apprise_updated = True
 
         oidc_values_changed = False
+        keys_to_invalidate = list(updated_keys)
         with db_cursor() as (cur, conn):
             if oidc_updates:
                 try:
@@ -434,6 +460,13 @@ def update_site_settings():
                     cur.execute(_CREATE_SITE_SETTINGS_SQL)
                     oidc_values_changed = True
 
+            if oidc_values_changed:
+                rows_to_upsert.append(('oidc_config_version', str(time.time_ns())))
+                keys_to_invalidate.append('oidc_config_version')
+            if apprise_updated:
+                rows_to_upsert.append(('apprise_config_version', str(time.time_ns())))
+                keys_to_invalidate.append('apprise_config_version')
+
             if rows_to_upsert:
                 _upsert_site_settings(cur, conn, rows_to_upsert)
 
@@ -445,7 +478,7 @@ def update_site_settings():
                 create_audit_logs_batch(audit_entries, cur=cur)
 
             conn.commit()
-            invalidate_site_settings_cache(updated_keys)
+            invalidate_site_settings_cache(keys_to_invalidate)
 
         # DB connection is released before any outbound OIDC discovery I/O.
         response_message = "Settings updated successfully."
@@ -549,6 +582,11 @@ def test_apprise_notification():
     try:
         data = request.get_json()
         test_url = data.get('test_url') if data else None
+        if test_url:
+            try:
+                validate_apprise_url_safe(test_url)
+            except ValueError as url_err:
+                return jsonify({'success': False, 'message': str(url_err)}), 400
         success = apprise_handler.send_test_notification(test_url)
         create_audit_log(
             'APPRISE_TEST', target_type='Apprise', target_id='test-notification',
@@ -600,13 +638,17 @@ def trigger_apprise_expiration_notifications():
         warranty_scope = get_site_setting('apprise_warranty_scope', 'all') or 'all'
         eligible_user_ids = None
         if warranty_scope == 'admin':
+            # Fail closed: never broadcast all users' warranties if admin lookup fails.
+            eligible_user_ids = []
             try:
                 with db_cursor(autocommit=True) as (cur, _):
                     admin_user_id = find_primary_admin_user_id(cur)
                 if admin_user_id:
                     eligible_user_ids = [admin_user_id]
+                else:
+                    logger.warning("apprise_warranty_scope='admin' but no primary admin user found; failing closed.")
             except Exception as e:
-                logger.error(f"Error finding admin user ID for warranty scope filtering: {e}")
+                logger.error(f"Error finding admin user ID for warranty scope filtering; failing closed: {e}")
 
         results = apprise_handler.send_expiration_notifications(eligible_user_ids=eligible_user_ids)
         return jsonify({
@@ -624,8 +666,15 @@ def trigger_apprise_expiration_notifications():
 @admin_required
 @_require_apprise({'success': False, 'message': 'Apprise notifications are not available'})
 def reload_apprise_configuration():
-    """Reload Apprise configuration from database and environment."""
+    """Reload Apprise configuration from database and environment across workers."""
     try:
+        try:
+            with db_cursor() as (cur, conn):
+                _upsert_site_settings(cur, conn, [('apprise_config_version', str(time.time_ns()))])
+                conn.commit()
+            invalidate_site_settings_cache(['apprise_config_version'])
+        except Exception as ver_err:
+            logger.warning(f"Could not bump apprise_config_version on reload: {ver_err}")
         apprise_handler.reload_configuration()
         return jsonify({
             'success': True,
@@ -648,6 +697,13 @@ def send_custom_apprise_notification():
         title, message, urls = data.get('title'), data.get('message'), data.get('urls')
         if not title or not message:
             return jsonify({'success': False, 'message': 'Title and message are required'}), 400
+        if urls:
+            url_list = [urls] if isinstance(urls, str) else urls
+            for raw_url in url_list:
+                try:
+                    validate_apprise_url_safe(raw_url)
+                except ValueError as url_err:
+                    return jsonify({'success': False, 'message': str(url_err)}), 400
 
         success = apprise_handler.send_custom_notification(title, message, urls)
         create_audit_log(

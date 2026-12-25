@@ -116,10 +116,19 @@ def _extract_oidc_email(id_token_claims, userinfo):
 
 def _provider_supports_pkce(issuer_url):
     """True when the provider discovery document advertises PKCE S256 (#288)."""
-    metadata_url = f"{issuer_url.rstrip('/')}/.well-known/openid-configuration"
+    from .utils import validate_admin_http_url
     try:
-        response = requests.get(metadata_url, timeout=5)
+        safe_issuer = validate_admin_http_url(issuer_url, 'OIDC issuer URL', allow_empty=False)
+    except ValueError as e:
+        logger.warning(f"[OIDC_INIT] Rejecting unsafe OIDC issuer URL ({e}); continuing without PKCE.")
+        return False
+    metadata_url = f"{safe_issuer.rstrip('/')}/.well-known/openid-configuration"
+    try:
+        response = requests.get(metadata_url, timeout=5, allow_redirects=False)
         response.raise_for_status()
+        if 300 <= getattr(response, 'status_code', 200) < 400:
+            logger.warning(f"[OIDC_INIT] Discovery document at {metadata_url} returned redirect; continuing without PKCE.")
+            return False
         methods = response.json().get('code_challenge_methods_supported') or []
     except (requests.RequestException, ValueError, AttributeError) as e:
         logger.warning(f"[OIDC_INIT] Could not read discovery document at {metadata_url} ({e}); continuing without PKCE.")
@@ -127,8 +136,20 @@ def _provider_supports_pkce(issuer_url):
     return 'S256' in methods
 
 
+_last_oidc_config_version = None
+
+
+def ensure_oidc_client_current():
+    """Reload the process-local Authlib client if another worker updated OIDC settings."""
+    from .db_handler import get_db_connection, get_site_setting, release_db_connection
+    db_version = get_site_setting('oidc_config_version', '')
+    if db_version and db_version != _last_oidc_config_version:
+        init_oidc_client(current_app._get_current_object(), get_db_connection, release_db_connection)
+
+
 def init_oidc_client(current_app_instance, db_conn_func, db_release_func):
     """Initialize the Authlib OIDC client from environment variables and site_settings."""
+    global _last_oidc_config_version
     conn = None
     oidc_db_settings = {}
     try:
@@ -142,6 +163,9 @@ def init_oidc_client(current_app_instance, db_conn_func, db_release_func):
     finally:
         if conn:
             db_release_func(conn)
+
+    if 'oidc_config_version' in oidc_db_settings:
+        _last_oidc_config_version = oidc_db_settings['oidc_config_version']
 
     is_enabled = _env_or_db('OIDC_ENABLED', oidc_db_settings, 'oidc_enabled', 'false').lower() == 'true'
     current_app_instance.config['OIDC_ENABLED'] = is_enabled
@@ -183,6 +207,7 @@ def init_oidc_client(current_app_instance, db_conn_func, db_release_func):
 
 @oidc_bp.route('/oidc/login')
 def oidc_login_route():
+    ensure_oidc_client_current()
     if not current_app.config.get('OIDC_ENABLED'):
         return jsonify({'message': 'OIDC (SSO) login is not enabled.'}), 403
     provider = current_app.config.get('OIDC_PROVIDER_NAME')
@@ -221,6 +246,7 @@ def _registration_enabled(cur):
 
 @oidc_bp.route('/oidc/callback')
 def oidc_callback_route():
+    ensure_oidc_client_current()
     if not current_app.config.get('OIDC_ENABLED'):
         return _oidc_error_redirect("oidc_error=oidc_disabled")
     provider = current_app.config.get('OIDC_PROVIDER_NAME')

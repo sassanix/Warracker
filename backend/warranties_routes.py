@@ -669,9 +669,30 @@ def convert_decimals(obj):
     elif isinstance(obj, list):
         return [convert_decimals(i) for i in obj]
     elif isinstance(obj, Decimal):
-        return float(obj)
+        num = float(obj)
+        return num if math.isfinite(num) else None
     else:
         return obj
+
+def _parse_purchase_price(raw_value):
+    """Parse an optional purchase price into a finite float in [0, 1e8), or raise ValueError."""
+    if raw_value is None:
+        return None
+    text = str(raw_value).strip()
+    if not text:
+        return None
+    try:
+        price = float(text)
+    except ValueError as exc:
+        raise ValueError("Purchase price must be a valid number") from exc
+    if not math.isfinite(price):
+        raise ValueError("Purchase price must be a finite number")
+    if price < 0:
+        raise ValueError("Purchase price cannot be negative")
+    if price >= 1e8:
+        raise ValueError("Purchase price must be less than 100,000,000")
+    return price
+
 
 def _hydrate_warranty_rows(
     cur,
@@ -702,8 +723,9 @@ def _hydrate_warranty_rows(
             if value is not None:
                 if isinstance(value, (datetime, date)):
                     warranty_dict[key] = value.isoformat()
-                elif isinstance(value, Decimal):
-                    warranty_dict[key] = float(value)
+                elif isinstance(value, (Decimal, float)):
+                    num = float(value)
+                    warranty_dict[key] = num if (num == num and abs(num) != float('inf')) else None
         warranties_list.append(warranty_dict)
         warranty_ids.append(warranty_dict['id'])
 
@@ -2513,6 +2535,7 @@ def import_backup_zip():
             claim_count = 0
             skipped_documents = 0
             failed_rows = []
+            deferred_old_files = []
 
             with conn.cursor() as cur:
                 cur.execute('SELECT currency_symbol FROM user_preferences WHERE user_id = %s', (user_id,))
@@ -2693,6 +2716,7 @@ def import_backup_zip():
 
                         row_new_tags = {}
                         row_saved_files = []
+                        row_replaced_files = []
                         row_document_count = 0
                         row_claim_count = 0
                         row_skipped_documents = 0
@@ -2707,7 +2731,7 @@ def import_backup_zip():
                         row_documents = documents_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
                         row_external = external_by_warranty.get(source_warranty_id, []) if source_warranty_id is not None else []
 
-                        def attach_claims_and_docs(target_wid, *, dedupe_existing_claims=False):
+                        def attach_claims_and_docs(target_wid, *, dedupe_existing_claims=False, replaced_files=None):
                             nonlocal row_claim_count, row_document_count, row_skipped_documents
                             existing_claim_sigs = set()
                             if dedupe_existing_claims and row_claims:
@@ -2717,6 +2741,24 @@ def import_backup_zip():
                                     WHERE warranty_id = %s
                                 ''', (target_wid,))
                                 existing_claim_sigs = set(cur.fetchall())
+
+                            existing_doc_paths = {}
+                            if replaced_files is not None and any(
+                                entry.get('document_type') in document_columns for entry in row_documents
+                            ):
+                                cur.execute(
+                                    'SELECT invoice_path, manual_path, other_document_path, product_photo_path '
+                                    'FROM warranties WHERE id = %s AND user_id = %s',
+                                    (target_wid, user_id),
+                                )
+                                existing_doc_row = cur.fetchone()
+                                if existing_doc_row:
+                                    existing_doc_paths = {
+                                        'invoice': existing_doc_row[0],
+                                        'manual': existing_doc_row[1],
+                                        'other': existing_doc_row[2],
+                                        'photo': existing_doc_row[3],
+                                    }
 
                             claim_id_map = {}
                             for claim in row_claims:
@@ -2768,6 +2810,10 @@ def import_backup_zip():
                                             f'UPDATE warranties SET {document_columns[document_type]} = %s WHERE id = %s AND user_id = %s',
                                             (stored_path, target_wid, user_id),
                                         )
+                                        if replaced_files is not None:
+                                            old_path = existing_doc_paths.get(document_type)
+                                            if old_path and old_path != stored_path:
+                                                replaced_files.append(old_path)
                                         attached_doc_types.add(document_type)
                                         row_document_count += 1
                                     else:
@@ -2886,11 +2932,12 @@ def import_backup_zip():
                                             record_paperless_document_owner(cur, pl_id, user_id)
                                         elif raw_pl_id not in (None, ''):
                                             row_skipped_documents += 1
-                                    attach_claims_and_docs(target_id, dedupe_existing_claims=True)
+                                    attach_claims_and_docs(target_id, dedupe_existing_claims=True, replaced_files=row_replaced_files)
 
                                 cur.execute('RELEASE SAVEPOINT backup_row')
                                 existing_tags.update(row_new_tags)
                                 saved_files.extend(row_saved_files)
+                                deferred_old_files.extend(row_replaced_files)
                                 taken_name_date_pairs.add((merged['product_name'], purchase_date))
                                 existing_by_id[target_id] = normalize_warranty_snapshot({
                                     'id': target_id,
@@ -3017,6 +3064,13 @@ def import_backup_zip():
                 _cleanup_files(saved_files)
                 return jsonify({'error': 'Backup import failed. No warranties were imported.', 'success_count': 0, 'imported_count': 0, 'updated_count': 0, 'skipped_count': 0, 'failure_count': len(failed_rows), 'errors': failed_rows}), 400
             conn.commit()
+            if deferred_old_files:
+                try:
+                    with conn.cursor() as cleanup_cur:
+                        _delete_stored_files(cleanup_cur, deferred_old_files)
+                    conn.rollback()
+                except Exception as cleanup_err:
+                    logger.error(f'Error cleaning up replaced backup files: {cleanup_err}')
             return jsonify({
                 'message': 'Backup imported.',
                 'success_count': total_applied,
@@ -3232,15 +3286,13 @@ def add_warranty():
             except json.JSONDecodeError:
                 return jsonify({"error": "tag_ids must be a valid JSON array"}), 400
         
-        # Handle purchase price (optional)
+        # Handle purchase price (optional; reject NaN/Infinity/negative/overflow)
         purchase_price = None
         if request.form.get('purchase_price'):
             try:
-                purchase_price = float(request.form.get('purchase_price'))
-                if purchase_price < 0:
-                    return jsonify({"error": "Purchase price cannot be negative"}), 400
-            except ValueError:
-                return jsonify({"error": "Purchase price must be a valid number"}), 400
+                purchase_price = _parse_purchase_price(request.form.get('purchase_price'))
+            except ValueError as price_err:
+                return jsonify({"error": str(price_err)}), 400
         
         # Handle currency (optional, defaults to the user's preferred currency)
         currency = request.form.get('currency') or get_user_currency_code(user_id)
@@ -3327,12 +3379,25 @@ def add_warranty():
             finally:
                 release_db_connection(_vconn)
 
+        # Track every file written to UPLOAD_FOLDER so any later validation or
+        # DB failure cleans them up instead of leaving orphaned files on disk.
+        newly_saved_files = []
+
+        def _cleanup_new_files():
+            for saved_path in newly_saved_files:
+                try:
+                    if os.path.exists(saved_path):
+                        os.remove(saved_path)
+                except OSError as cleanup_err:
+                    logger.error(f"Error cleaning up newly saved file {saved_path}: {cleanup_err}")
+
         # Handle invoice file upload (only if not stored in Paperless-ngx)
         db_invoice_path = None
         if not paperless_invoice_id and 'invoice' in request.files:
             invoice = request.files['invoice']
             if invoice.filename != '':
                 if not allowed_file(invoice.filename):
+                    _cleanup_new_files()
                     return jsonify({"error": "File type not allowed. Use PDF, PNG, JPG, or JPEG"}), 400
                     
                 filename = unique_upload_filename(invoice.filename)
@@ -3341,11 +3406,12 @@ def add_warranty():
                 logger.info(f"Attempting to save invoice to: {invoice_path}")
                 try:
                     invoice.save(invoice_path)
+                    newly_saved_files.append(invoice_path)
                     db_invoice_path = os.path.join('uploads', filename)
                     logger.info(f"Successfully saved invoice: {db_invoice_path}")
                 except Exception as e:
                     logger.error(f"Error saving invoice {filename} to {invoice_path}: {e}")
-                    # Optionally, decide if you want to return an error here or continue
+                    _cleanup_new_files()
                     return jsonify({"error": "Failed to save invoice."}), 500
         elif paperless_invoice_id:
             logger.info(f"Invoice stored in Paperless-ngx with ID: {paperless_invoice_id}")
@@ -3356,6 +3422,7 @@ def add_warranty():
             manual = request.files['manual']
             if manual.filename != '':
                 if not allowed_file(manual.filename):
+                    _cleanup_new_files()
                     return jsonify({"error": "File type not allowed. Use PDF, PNG, JPG, or JPEG"}), 400
                     
                 filename = unique_upload_filename(manual.filename, "manual_")
@@ -3363,10 +3430,12 @@ def add_warranty():
                 logger.info(f"Attempting to save manual to: {manual_path}")
                 try:
                     manual.save(manual_path)
+                    newly_saved_files.append(manual_path)
                     db_manual_path = os.path.join('uploads', filename)
                     logger.info(f"Successfully saved manual: {db_manual_path}")
                 except Exception as e:
                     logger.error(f"Error saving manual {filename} to {manual_path}: {e}")
+                    _cleanup_new_files()
                     return jsonify({"error": "Failed to save manual."}), 500
         elif paperless_manual_id:
             logger.info(f"Manual stored in Paperless-ngx with ID: {paperless_manual_id}")
@@ -3377,6 +3446,7 @@ def add_warranty():
             other_document = request.files['other_document']
             if other_document.filename != '':
                 if not allowed_file(other_document.filename):
+                    _cleanup_new_files()
                     return jsonify({"error": "File type not allowed for other document. Use PDF, PNG, JPG, JPEG, ZIP, or RAR"}), 400
                     
                 filename = unique_upload_filename(other_document.filename, "other_")
@@ -3384,10 +3454,12 @@ def add_warranty():
                 logger.info(f"Attempting to save other_document to: {other_document_path_on_disk}")
                 try:
                     other_document.save(other_document_path_on_disk)
+                    newly_saved_files.append(other_document_path_on_disk)
                     db_other_document_path = os.path.join('uploads', filename)
                     logger.info(f"Successfully saved other_document: {db_other_document_path}")
                 except Exception as e:
                     logger.error(f"Error saving other_document {filename} to {other_document_path_on_disk}: {e}")
+                    _cleanup_new_files()
                     return jsonify({"error": "Failed to save other_document."}), 500
         elif paperless_other_id:
             logger.info(f"Other document stored in Paperless-ngx with ID: {paperless_other_id}")
@@ -3399,6 +3471,7 @@ def add_warranty():
             if product_photo.filename != '':
                 # Check if it's an image file
                 if not (product_photo.filename.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif'))):
+                    _cleanup_new_files()
                     return jsonify({"error": "Product photo must be an image file (PNG, JPG, JPEG, WEBP, GIF)"}), 400
                     
                 filename = unique_upload_filename(product_photo.filename, "photo_")
@@ -3406,10 +3479,12 @@ def add_warranty():
                 logger.info(f"Attempting to save product_photo to: {product_photo_path_on_disk}")
                 try:
                     product_photo.save(product_photo_path_on_disk)
+                    newly_saved_files.append(product_photo_path_on_disk)
                     db_product_photo_path = os.path.join('uploads', filename)
                     logger.info(f"Successfully saved product_photo: {db_product_photo_path}")
                 except Exception as e:
                     logger.error(f"Error saving product_photo {filename} to {product_photo_path_on_disk}: {e}")
+                    _cleanup_new_files()
                     return jsonify({"error": "Failed to save product_photo."}), 500
         elif paperless_photo_id:
             logger.info(f"Product photo stored in Paperless-ngx with ID: {paperless_photo_id}")
@@ -3422,74 +3497,81 @@ def add_warranty():
             try:
                 photo_bytes, photo_ext = download_product_photo(product_photo_url)
             except ValueError as e:
+                _cleanup_new_files()
                 return jsonify({"error": str(e)}), 400
             filename = unique_upload_filename(f"downloaded{photo_ext}", "photo_")
             product_photo_path_on_disk = os.path.join(current_app.config['UPLOAD_FOLDER'], filename)
             try:
                 with open(product_photo_path_on_disk, 'wb') as fh:
                     fh.write(photo_bytes)
+                newly_saved_files.append(product_photo_path_on_disk)
                 db_product_photo_path = os.path.join('uploads', filename)
                 logger.info(f"Successfully saved product_photo from URL: {db_product_photo_path}")
             except Exception as e:
                 logger.error(f"Error saving product_photo from URL {filename}: {e}")
+                _cleanup_new_files()
                 return jsonify({"error": "Failed to save product_photo."}), 500
 
 
 
         # Save to database
-        conn = get_db_connection()
-        with conn.cursor() as cur:
-            # Insert warranty
-            cur.execute('''
-                INSERT INTO warranties (
-                    product_name, purchase_date, expiration_date, 
-                    invoice_path, manual_path, other_document_path, product_url, purchase_price, user_id, is_lifetime, notes, vendor, warranty_type,
-                    warranty_duration_years, warranty_duration_months, warranty_duration_days, product_photo_path, currency,
+        try:
+            conn = get_db_connection()
+            with conn.cursor() as cur:
+                # Insert warranty
+                cur.execute('''
+                    INSERT INTO warranties (
+                        product_name, purchase_date, expiration_date, 
+                        invoice_path, manual_path, other_document_path, product_url, purchase_price, user_id, is_lifetime, notes, vendor, warranty_type,
+                        warranty_duration_years, warranty_duration_months, warranty_duration_days, product_photo_path, currency,
+                        paperless_invoice_id, paperless_manual_id, paperless_photo_id, paperless_other_id,
+                        invoice_url, manual_url, other_document_url, model_number
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING id
+                ''', (
+                    product_name, purchase_date, expiration_date,
+                    db_invoice_path, db_manual_path, db_other_document_path, product_url, purchase_price, user_id, is_lifetime, notes, vendor, warranty_type,
+                    warranty_duration_years, warranty_duration_months, warranty_duration_days, db_product_photo_path, currency,
                     paperless_invoice_id, paperless_manual_id, paperless_photo_id, paperless_other_id,
                     invoice_url, manual_url, other_document_url, model_number
-                )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING id
-            ''', (
-                product_name, purchase_date, expiration_date,
-                db_invoice_path, db_manual_path, db_other_document_path, product_url, purchase_price, user_id, is_lifetime, notes, vendor, warranty_type,
-                warranty_duration_years, warranty_duration_months, warranty_duration_days, db_product_photo_path, currency,
-                paperless_invoice_id, paperless_manual_id, paperless_photo_id, paperless_other_id,
-                invoice_url, manual_url, other_document_url, model_number
-            ))
-            warranty_id = cur.fetchone()[0]
+                ))
+                warranty_id = cur.fetchone()[0]
 
-            # Claim ownership of any Paperless documents linked above
-            for _pid in (paperless_invoice_id, paperless_manual_id,
-                         paperless_photo_id, paperless_other_id):
-                if _pid is not None:
-                    record_paperless_document_owner(cur, _pid, user_id)
+                # Claim ownership of any Paperless documents linked above
+                for _pid in (paperless_invoice_id, paperless_manual_id,
+                             paperless_photo_id, paperless_other_id):
+                    if _pid is not None:
+                        record_paperless_document_owner(cur, _pid, user_id)
 
-            # Insert serial numbers
-            if serial_numbers:
-                for serial_number in serial_numbers:
-                    if serial_number.strip():  # Only insert non-empty serial numbers
-                        cur.execute('''
-                            INSERT INTO serial_numbers (warranty_id, serial_number)
-                            VALUES (%s, %s)
-                        ''', (warranty_id, serial_number.strip()))
-            
-            # Insert tags if provided
-            if tag_ids:
-                for tag_id in tag_ids:
-                    # Verify tag exists and belongs to this user (FILE-03):
-                    # linking another user's tag by ID disclosed its name
-                    # and color. The tag picker only ever shows own tags.
-                    cur.execute('SELECT id FROM tags WHERE id = %s AND user_id = %s', (tag_id, user_id))
-                    if cur.fetchone():
-                        cur.execute('''
-                            INSERT INTO warranty_tags (warranty_id, tag_id)
-                            VALUES (%s, %s)
-                        ''', (warranty_id, tag_id))
-                    else:
-                        logger.warning(f"Skipping non-existent or foreign tag ID: {tag_id}")
-            
-            conn.commit()
+                # Insert serial numbers
+                if serial_numbers:
+                    for serial_number in serial_numbers:
+                        if serial_number.strip():  # Only insert non-empty serial numbers
+                            cur.execute('''
+                                INSERT INTO serial_numbers (warranty_id, serial_number)
+                                VALUES (%s, %s)
+                            ''', (warranty_id, serial_number.strip()))
+                
+                # Insert tags if provided
+                if tag_ids:
+                    for tag_id in tag_ids:
+                        # Verify tag exists and belongs to this user (FILE-03):
+                        # linking another user's tag by ID disclosed its name
+                        # and color. The tag picker only ever shows own tags.
+                        cur.execute('SELECT id FROM tags WHERE id = %s AND user_id = %s', (tag_id, user_id))
+                        if cur.fetchone():
+                            cur.execute('''
+                                INSERT INTO warranty_tags (warranty_id, tag_id)
+                                VALUES (%s, %s)
+                            ''', (warranty_id, tag_id))
+                        else:
+                            logger.warning(f"Skipping non-existent or foreign tag ID: {tag_id}")
+                
+                conn.commit()
+        except Exception:
+            _cleanup_new_files()
+            raise
             
         return jsonify({
             'message': 'Warranty added successfully',
@@ -3811,14 +3893,10 @@ def update_warranty(warranty_id):
                         return jsonify({"error": "tag_ids must be a JSON array"}), 400
                 except json.JSONDecodeError:
                     return jsonify({"error": "tag_ids must be a valid JSON array"}), 400
-            purchase_price = None
-            if request.form.get('purchase_price'):
-                try:
-                    purchase_price = float(request.form.get('purchase_price'))
-                    if purchase_price < 0:
-                        return jsonify({"error": "Purchase price cannot be negative"}), 400
-                except ValueError:
-                    return jsonify({"error": "Purchase price must be a valid number"}), 400
+            try:
+                purchase_price = _parse_purchase_price(request.form.get('purchase_price'))
+            except ValueError as price_err:
+                return jsonify({"error": str(price_err)}), 400
             
             # Handle currency (optional, keep existing, else user's preferred currency)
             currency = request.form.get('currency') or existing_currency or get_user_currency_code(user_id)
@@ -4137,8 +4215,7 @@ def update_warranty(warranty_id):
                 sql_values.append(warranty_id)
                 update_sql = f"UPDATE warranties SET {', '.join(sql_fields)} WHERE id = %s"
                 cur.execute(update_sql, sql_values)
-                logger.info(f"Updated warranty with SQL: {update_sql}")
-                logger.info(f"Parameters: {sql_values}")
+                logger.info(f"Updated warranty {warranty_id} ({len(sql_fields)} fields)")
 
                 # Record expiration date or lifetime transitions (issue #209)
                 new_is_lifetime = bool(is_lifetime)
@@ -4440,11 +4517,9 @@ def import_warranties():
                     purchase_price = None
                     if purchase_price_str:
                         try:
-                            purchase_price = float(purchase_price_str)
-                            if purchase_price < 0:
-                                errors.append("PurchasePrice cannot be negative.")
-                        except ValueError:
-                            errors.append("PurchasePrice must be a valid number.")
+                            purchase_price = _parse_purchase_price(purchase_price_str)
+                        except ValueError as price_err:
+                            errors.append(f"{price_err}.")
 
                     # Calculate expiration date if valid
                     if not errors and not is_lifetime and purchase_date:
@@ -5198,8 +5273,9 @@ def get_warranty_debug(warranty_id):
                 if isinstance(value, (datetime, date)):
                     warranty_dict[key] = value.isoformat()
                 # Convert Decimal objects to float for JSON serialization
-                elif isinstance(value, Decimal):
-                    warranty_dict[key] = float(value)
+                elif isinstance(value, (Decimal, float)):
+                    num = float(value)
+                    warranty_dict[key] = num if math.isfinite(num) else None
             
             # Get serial numbers for this warranty
             cur.execute('SELECT serial_number FROM serial_numbers WHERE warranty_id = %s', (warranty_id,))
@@ -6185,10 +6261,7 @@ def get_claim_documents(warranty_id, claim_id):
             WHERE w.id = %s AND c.id = %s
         """, (warranty_id, claim_id))
         owner_row = cur.fetchone()
-        if not owner_row:
-            return jsonify({'error': 'Warranty or claim not found'}), 404
-
-        if owner_row[0] != user_id and not is_admin:
+        if not owner_row or (owner_row[0] != user_id and not is_admin):
             return jsonify({'error': 'Warranty or claim not found or access denied'}), 404
 
         cur.execute("""

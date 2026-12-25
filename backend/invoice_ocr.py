@@ -108,7 +108,7 @@ _GENERIC_DESCRIPTION_RE = re.compile(
     r'^(?:unit\s+price|item\s+price|purchase\s+price|sale\s+price|price|amount(?:\s+paid)?|cost|total|subtotal)$',
     re.I,
 )
-_URL_OR_EMAIL_RE = re.compile(r'(?:https?://|www\.|\S+@\S+\.\S+)', re.I)
+_URL_OR_EMAIL_RE = re.compile(r'(?:https?://|www\.|[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+)', re.I)
 _POSTAL_CODE_RE = re.compile(
     r'(?:,\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?\b|\b[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]\s+\d[ABCEGHJ-NPRSTV-Z]\d\b)',
 )
@@ -376,6 +376,11 @@ def find_product_name(lines, vendor=''):
     for index, line in enumerate(lines):
         if vendor and line.lower() == vendor.lower():
             continue
+        words = line.split()
+        if len(line) < 8 or len(line) > 120 or len(words) < 2:
+            continue
+        if not any(ch.isalpha() for ch in line):
+            continue
         if _GENERIC_HEADER_RE.match(line) or _METADATA_LINE_RE.match(line):
             continue
         if _GENERIC_DESCRIPTION_RE.match(line.rstrip(' :#')):
@@ -394,11 +399,6 @@ def find_product_name(lines, vendor=''):
         ):
             continue
         if any(pattern.search(line) for pattern in _DATE_PATTERNS):
-            continue
-        words = line.split()
-        if len(line) < 8 or len(line) > 120 or len(words) < 2:
-            continue
-        if not any(ch.isalpha() for ch in line):
             continue
         score = min(len(words), 6) * 2
         if any(ch.isdigit() for ch in line):

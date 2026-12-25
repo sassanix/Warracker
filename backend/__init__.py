@@ -6,6 +6,7 @@ import os
 from flask import Flask, current_app, jsonify, send_from_directory
 import psycopg2.errors
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import safe_join
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +21,21 @@ _TRUSTED_PROXY_NETWORKS = (
     ipaddress.ip_network('fc00::/7'),
     ipaddress.ip_network('fe80::/10'),
 )
+
+_NO_STORE_HTML_FILES = frozenset({'reset-password.html', 'auth-redirect.html'})
+
+
+def _proxy_fix_x_for():
+    """Number of trusted X-Forwarded-For hops to strip (default 1; set 2 behind outer proxy + nginx)."""
+    raw = (os.environ.get('PROXY_FIX_X_FOR') or '').strip()
+    if not raw:
+        return 1
+    try:
+        val = int(raw)
+    except ValueError:
+        logger.warning(f"Invalid PROXY_FIX_X_FOR={raw!r}; defaulting to 1.")
+        return 1
+    return max(0, min(val, 10))
 
 
 def _forwarded_headers_trusted(remote_addr):
@@ -137,7 +153,7 @@ def create_app(config_name=None):
     app.json.sort_keys = False
     app.json.compact = True
     app.wsgi_app = _ForwardedHeaderGuard(
-        ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+        ProxyFix(app.wsgi_app, x_for=_proxy_fix_x_for(), x_proto=1, x_host=1, x_prefix=1)
     )
 
     @app.after_request
@@ -178,16 +194,22 @@ def create_app(config_name=None):
             app.register_blueprint(bp, url_prefix=prefix)
 
         if os.environ.get('DISABLE_NGINX', 'false').lower() == 'true':
-            frontend_dir = '/var/www/html'
+            frontend_dir = os.environ.get('FRONTEND_DIR', '/var/www/html')
 
             @app.route('/', defaults={'path': ''})
             @app.route('/<path:path>')
             def serve_frontend(path):
                 if path.startswith('api/'):
                     return jsonify({'error': 'Not found'}), 404
-                full = os.path.join(frontend_dir, path)
-                target = path if (path and os.path.isfile(full)) else 'index.html'
+                # Contain path inside frontend_dir BEFORE touching the filesystem so
+                # dot-segments cannot probe arbitrary files via 404 vs 200 responses.
+                safe_full = safe_join(frontend_dir, path) if path else None
+                target = path if (safe_full and os.path.isfile(safe_full)) else 'index.html'
                 lower = target.lower()
+                if lower in _NO_STORE_HTML_FILES:
+                    resp = send_from_directory(frontend_dir, target, max_age=0)
+                    resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+                    return resp
                 if lower.endswith(('.html', '.js')) or lower == 'sw.js':
                     max_age = 0
                 elif lower.startswith('locales/'):

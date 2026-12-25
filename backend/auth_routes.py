@@ -1,6 +1,7 @@
 # backend/auth_routes.py
 from datetime import UTC, datetime, timedelta
 import hashlib
+import html
 import json
 import os
 import re
@@ -35,7 +36,9 @@ from .rate_limit import (
     record_password_verification_failure,
     record_registration_attempt,
     record_reset_request,
+    record_reset_request_ip,
     registration_limited,
+    reset_request_ip_limited,
     reset_request_limited,
 )
 from .utils import send_html_email
@@ -475,9 +478,15 @@ def get_user():
 def request_password_reset():
     try:
         data = request.get_json()
-        if not data.get('email'):
+        if not data or not data.get('email'):
             return jsonify({'message': 'Email is required!'}), 400
         email = data['email']
+
+        client_ip = request.remote_addr
+        if reset_request_ip_limited(client_ip):
+            current_app.logger.warning("Password reset requests rate-limited for client IP.")
+            return jsonify({'message': _GENERIC_RESET_MSG}), 200
+        record_reset_request_ip(client_ip)
 
         with db_cursor() as (cur, conn):
             cur.execute('SELECT id, oidc_sub, email FROM users WHERE LOWER(email) = LOWER(%s)', (email,))
@@ -768,12 +777,13 @@ def change_password():
 
 def send_password_reset_email(recipient_email, reset_link):
     """Send the password reset email."""
+    safe_reset_link = html.escape(reset_link, quote=True)
     html_content = f"""
         <html><body>
             <p>Hello,</p>
             <p>You have requested a password reset for your Warracker account.</p>
             <p>Please click the link below to reset your password:</p>
-            <p><a href="{reset_link}">Reset Password</a></p>
+            <p><a href="{safe_reset_link}">Reset Password</a></p>
             <p>If you did not request this password reset, please ignore this email.</p>
             <p>This link will expire in 1 hour.</p>
             <p>Thanks,<br>The Warracker Team</p>
@@ -790,10 +800,11 @@ def send_password_reset_email(recipient_email, reset_link):
 
 def send_email_change_notice(old_email, new_email):
     """Best-effort notification to the previous email address on email change (AUTH-09)."""
+    safe_new_email = html.escape(str(new_email), quote=True)
     html_content = f"""
         <html><body>
             <p>Hello,</p>
-            <p>The email address on your Warracker account was changed to {new_email}.</p>
+            <p>The email address on your Warracker account was changed to {safe_new_email}.</p>
             <p>If you did not make this change, please contact your administrator right away: someone with access to your account may have changed it.</p>
             <p>Thanks,<br>The Warracker Team</p>
         </body></html>

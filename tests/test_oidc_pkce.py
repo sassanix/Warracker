@@ -35,8 +35,8 @@ class FakeResponse:
 def _stub_discovery(monkeypatch, payload, error=None):
     calls = []
 
-    def fake_get(url, timeout=None):
-        calls.append((url, timeout))
+    def fake_get(url, timeout=None, allow_redirects=True):
+        calls.append((url, timeout, allow_redirects))
         return FakeResponse(payload, error=error)
 
     monkeypatch.setattr(oidc_handler.requests, "get", fake_get)
@@ -47,7 +47,7 @@ def test_pkce_supported_when_s256_advertised(monkeypatch):
     calls = _stub_discovery(
         monkeypatch, {"code_challenge_methods_supported": ["plain", "S256"]})
     assert oidc_handler._provider_supports_pkce(ISSUER + "/") is True
-    assert calls == [(METADATA_URL, 5)]
+    assert calls == [(METADATA_URL, 5, False)]
 
 
 def test_pkce_not_supported_with_plain_only(monkeypatch):
@@ -61,7 +61,7 @@ def test_pkce_not_supported_when_methods_missing(monkeypatch):
 
 
 def test_pkce_falls_back_when_discovery_unreachable(monkeypatch):
-    def fake_get(url, timeout=None):
+    def fake_get(url, timeout=None, allow_redirects=True):
         raise requests.ConnectionError("no route to host")
 
     monkeypatch.setattr(oidc_handler.requests, "get", fake_get)

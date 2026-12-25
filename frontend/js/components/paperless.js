@@ -257,7 +257,20 @@ function extractFilenameFromResponse(response, fallbackName) {
   return plain?.[1] ? plain[1].trim() : fallbackName;
 }
 
-function openExternalTab(url, blockedMsg) {
+function isSafeHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function openExternalTab(url, blockedMsg, { external = false } = {}) {
+  if (external) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
+  }
   const win = window.open(url, '_blank');
   if (win) {
     try { win.opener = null; } catch {}
@@ -307,7 +320,14 @@ export async function openPaperlessDocument(paperlessId, warrantyContext = null)
     const result = await res.json();
     if (!result.success) throw new Error(result.message || 'Failed to get Paperless-ngx URL');
     const docUrl = `${result.url.replace(/\/$/, '')}/documents/${paperlessId}/details`;
-    openExternalTab(docUrl, tr('paperless.popup_blocked', 'Please allow popups to view documents in Paperless-ngx'));
+    if (!isSafeHttpUrl(docUrl)) {
+      throw new Error('Invalid Paperless-ngx URL');
+    }
+    openExternalTab(
+      docUrl,
+      tr('paperless.popup_blocked', 'Please allow popups to view documents in Paperless-ngx'),
+      { external: true },
+    );
   } catch (error) {
     console.error('[paperless] openPaperlessDocument failed', error);
     showToast(error.message || 'Error opening document', 'error');

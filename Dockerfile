@@ -103,11 +103,16 @@ RUN apt-get update && \
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Configure directories with proper permissions
-RUN mkdir -p /app /var/www/html /var/log/supervisor /run/nginx /run/nginx-init && \
-    chown -R root:root /app /var/www/html /run/nginx-init && \
+# Configure directories with proper permissions.
+# Keep /var/log/supervisor, /run/nginx, and /var/log/nginx owned by root so
+# the unprivileged gunicorn worker (warracker) cannot tamper with files opened
+# by root-executed nginx, supervisord, or logrotate.
+RUN mkdir -p /app /var/www/html /var/log/supervisor /run/nginx /run/nginx-init /var/log/nginx && \
+    chown -R root:root /app /var/www/html /run/nginx-init /var/log/supervisor /run/nginx && \
+    chown -R root:adm /var/log/nginx && \
+    chmod 755 /var/log/nginx && \
     chmod 700 /run/nginx-init && \
-    chown -R warracker:warracker /var/log/supervisor /run/nginx /home/warracker /var/log/nginx
+    chown -R warracker:warracker /home/warracker
 
 # Set working directory
 WORKDIR /app
