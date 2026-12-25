@@ -255,6 +255,26 @@ def test_prop_process_warranty_data_status_void_expiry_today_and_input_method(
         assert res["original_input_method"] == expected_method
 
 
+@pytest.mark.parametrize("tz", ["America/New_York", "Pacific/Honolulu", "UTC", "Europe/Berlin", "Pacific/Auckland"])
+@pytest.mark.parametrize(
+    "today,expiry,days",
+    [
+        ("2026-12-25", "2026-12-24", -1),
+        ("2026-12-25", "2026-12-25", 0),
+        ("2026-12-25", "2026-12-26", 1),
+        ("2026-03-01", "2026-04-15", 45),  # spans a DST change
+        ("2026-10-01", "2026-11-15", 45),  # spans a DST change
+    ],
+)
+def test_frontend_counts_calendar_days_to_expiry_in_any_timezone(tz: str, today: str, expiry: str, days: int):
+    res = get_node_bridge().call("expiry_in_timezone", tz=tz, today=today, expiry=expiry)
+
+    assert res["daysRemaining"] == days
+    expected = "expired" if days < 0 else "expiring" if days < 30 else "active"
+    assert res["status"] == expected
+    assert res["statusPage"] == expected
+
+
 # ---------------------------------------------------------------------------
 # 4. Frontend CSV Export Filter Alignment (0.10.1.14, #304 ac79bfe)
 # ---------------------------------------------------------------------------

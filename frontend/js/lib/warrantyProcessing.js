@@ -59,9 +59,9 @@ export function processWarrantyData(warranty, sharedToday = null) {
       original_input_method: 'duration',
     });
   } else if (p.expirationDate && !Number.isNaN(p.expirationDate.getTime())) {
-    const expDay = new Date(p.expirationDate.getTime());
-    expDay.setHours(0, 0, 0, 0);
-    const daysRemaining = Math.ceil((expDay.getTime() - today.getTime()) / 86400000);
+    const e = p.expirationDate;
+    const expDay = new Date(e.getUTCFullYear(), e.getUTCMonth(), e.getUTCDate());
+    const daysRemaining = Math.round((expDay.getTime() - today.getTime()) / 86400000);
     p.daysRemaining = daysRemaining;
     if (daysRemaining < 0) {
       p.status = 'expired';

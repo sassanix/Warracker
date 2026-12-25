@@ -376,6 +376,13 @@ const sanitizeUrlStatus = compileFn(
   'sanitizeUrl'
 );
 
+const classifyStatusPage = compileFn(
+  `const EXPIRING_SOON_DAYS = 30;
+  ${extractMatch(statusSrc, /function parseDateMs\(dateStr, midnight = false\) \{[\s\S]*?\n    \}/, 'status.parseDateMs')}
+  ${extractMatch(statusSrc, /function classifyStatus\(w, todayTime\) \{[\s\S]*?\n    \}/, 'status.classifyStatus')}`,
+  'classifyStatus'
+);
+
 const secureFilePathFn = compileFn(
   extractMatch(fileUtilsSrc, /function secureFilePath\(path\) \{[\s\S]*?\n\}/, 'file-utils.secureFilePath'),
   'secureFilePath'
@@ -472,6 +479,25 @@ function handleRequest(req) {
         is_archived: res.is_archived,
         is_voided: res.is_voided,
       };
+    }
+    case 'expiry_in_timezone': {
+      storeMod.setExpiringSoonDays(30);
+      const previous = process.env.TZ;
+      process.env.TZ = args.tz;
+      try {
+        const [y, m, d] = args.today.split('-').map(Number);
+        const today = new Date(y, m - 1, d);
+        const warranty = { expiration_date: args.expiry };
+        const res = processingMod.processWarrantyData(warranty, today);
+        return {
+          daysRemaining: res.daysRemaining,
+          status: res.status,
+          statusPage: classifyStatusPage(warranty, today.getTime()),
+        };
+      } finally {
+        if (previous === undefined) delete process.env.TZ;
+        else process.env.TZ = previous;
+      }
     }
     case 'filter_warranties_export': {
       return importExportMod.filterWarrantiesForExport(
