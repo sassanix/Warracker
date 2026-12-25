@@ -8,13 +8,43 @@ function safeI18n(key, fallback, options) {
 	return fallback;
 }
 
-function diffYMD(start, end) {
-	let years = end.getFullYear() - start.getFullYear();
-	let months = end.getMonth() - start.getMonth();
-	let days = end.getDate() - start.getDate();
+const ISO_CALENDAR_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]00:00:00(?:\.0+)?)?$/;
+
+function parseCalendarDateParts(value) {
+	if (!value) return null;
+	if (typeof value === 'string') {
+		const m = ISO_CALENDAR_RE.exec(value.trim());
+		if (m) {
+			const year = Number(m[1]);
+			const month = Number(m[2]) - 1;
+			const day = Number(m[3]);
+			const check = new Date(Date.UTC(year, month, day));
+			if (
+				!Number.isNaN(check.getTime()) &&
+				check.getUTCFullYear() === year &&
+				check.getUTCMonth() === month &&
+				check.getUTCDate() === day
+			) {
+				return { year, month, day };
+			}
+		}
+	}
+	const parsed = value instanceof Date ? value : new Date(value);
+	if (Number.isNaN(parsed.getTime())) return null;
+	return {
+		year: parsed.getUTCFullYear(),
+		month: parsed.getUTCMonth(),
+		day: parsed.getUTCDate(),
+	};
+}
+
+function diffYMDParts(start, end) {
+	let years = end.year - start.year;
+	let months = end.month - start.month;
+	let days = end.day - start.day;
 	if (days < 0) {
 		months -= 1;
-		days += new Date(end.getFullYear(), end.getMonth(), 0).getDate();
+		days += new Date(Date.UTC(end.year, end.month, 0)).getUTCDate();
 	}
 	if (months < 0) {
 		years -= 1;
@@ -24,10 +54,9 @@ function diffYMD(start, end) {
 }
 
 export function formatDate(value) {
-	if (!value) return safeI18n('dates.unknown', 'Unknown');
-	const d = value instanceof Date ? value : new Date(value);
-	if (Number.isNaN(d.getTime())) return safeI18n('dates.unknown', 'Unknown');
-	return `${MONTH_NAMES[d.getUTCMonth()]} ${String(d.getUTCDate()).padStart(2, '0')}, ${d.getUTCFullYear()}`;
+	const parts = parseCalendarDateParts(value);
+	if (!parts) return safeI18n('dates.unknown', 'Unknown');
+	return `${MONTH_NAMES[parts.month]} ${String(parts.day).padStart(2, '0')}, ${parts.year}`;
 }
 
 export function formatDateYYYYMMDD(date) {
@@ -35,12 +64,16 @@ export function formatDateYYYYMMDD(date) {
 	return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
 }
 
-export function calculateProductAge(purchaseDate) {
-	if (!purchaseDate) return safeI18n('warranties.unknown_age', 'Unknown');
-	const purchase = new Date(purchaseDate);
-	const now = new Date();
-	if (Number.isNaN(purchase.getTime()) || purchase > now) return safeI18n('warranties.unknown_age', 'Unknown');
-	const { years, months, days } = diffYMD(purchase, now);
+export function calculateProductAge(purchaseDate, now = new Date()) {
+	const purchase = parseCalendarDateParts(purchaseDate);
+	if (!purchase) return safeI18n('warranties.unknown_age', 'Unknown');
+	const ref = now instanceof Date ? now : new Date(now);
+	if (Number.isNaN(ref.getTime())) return safeI18n('warranties.unknown_age', 'Unknown');
+	const today = { year: ref.getFullYear(), month: ref.getMonth(), day: ref.getDate() };
+	if (Date.UTC(purchase.year, purchase.month, purchase.day) > Date.UTC(today.year, today.month, today.day)) {
+		return safeI18n('warranties.unknown_age', 'Unknown');
+	}
+	const { years, months, days } = diffYMDParts(purchase, today);
 	const parts = [];
 	if (years > 0) parts.push(`${years} ${safeI18n('warranties.year', `year${years !== 1 ? 's' : ''}`, { count: years })}`);
 	if (months > 0) parts.push(`${months} ${safeI18n('warranties.month', `month${months !== 1 ? 's' : ''}`, { count: months })}`);
@@ -48,20 +81,22 @@ export function calculateProductAge(purchaseDate) {
 	return parts.length ? parts.join(', ') : safeI18n('dates.today', 'Today');
 }
 
-export function calculateProductAgeInDays(purchaseDate) {
-	if (!purchaseDate) return 0;
-	const purchase = new Date(purchaseDate);
-	const now = new Date();
-	if (Number.isNaN(purchase.getTime()) || purchase > now) return 0;
-	return Math.floor((now.getTime() - purchase.getTime()) / 86400000);
+export function calculateProductAgeInDays(purchaseDate, now = new Date()) {
+	const purchase = parseCalendarDateParts(purchaseDate);
+	if (!purchase) return 0;
+	const ref = now instanceof Date ? now : new Date(now);
+	if (Number.isNaN(ref.getTime())) return 0;
+	const purchaseUtc = Date.UTC(purchase.year, purchase.month, purchase.day);
+	const todayUtc = Date.UTC(ref.getFullYear(), ref.getMonth(), ref.getDate());
+	if (purchaseUtc > todayUtc) return 0;
+	return Math.round((todayUtc - purchaseUtc) / 86400000);
 }
 
 export function calculateDurationFromDates(startDate, endDate) {
-	if (!startDate || !endDate) return null;
-	const start = new Date(startDate);
-	const end = new Date(endDate);
-	if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
-	return diffYMD(start, end);
+	const start = parseCalendarDateParts(startDate);
+	const end = parseCalendarDateParts(endDate);
+	if (!start || !end) return null;
+	return diffYMDParts(start, end);
 }
 
 export default { formatDate, formatDateYYYYMMDD, calculateProductAge, calculateProductAgeInDays, calculateDurationFromDates };
