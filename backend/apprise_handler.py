@@ -9,7 +9,8 @@ import os
 from typing import Dict, List, Optional
 from urllib.parse import urlparse
 
-from .db_handler import get_expiring_warranties, get_site_settings
+from .db_handler import get_expiring_warranties, get_site_setting, get_site_settings
+from .utils import validate_apprise_url_safe
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ class AppriseNotificationHandler:
         self.expiration_days: List[int] = [7, 30]
         self.notification_time = "09:00"
         self.title_prefix = "[Warracker]"
+        self._last_config_version: Optional[str] = None
 
         if APPRISE_AVAILABLE:
             try:
@@ -48,6 +50,17 @@ class AppriseNotificationHandler:
         else:
             logger.warning("Apprise not available - notifications disabled")
 
+    def _ensure_config_current(self):
+        """Reload process-local Apprise configuration if another worker bumped apprise_config_version."""
+        if not APPRISE_AVAILABLE or not hasattr(self, '_last_config_version'):
+            return
+        try:
+            db_version = get_site_setting('apprise_config_version', '')
+        except Exception:
+            return
+        if db_version and db_version != self._last_config_version:
+            self._load_configuration()
+
     def _load_configuration(self):
         """Load Apprise configuration with precedence: Environment > DB > Default."""
         if not APPRISE_AVAILABLE:
@@ -56,7 +69,10 @@ class AppriseNotificationHandler:
             env_vals = {db_key: os.getenv(env_var) for db_key, env_var, _ in _CONFIG_SPEC}
             defaults = {db_key: default for db_key, _, default in _CONFIG_SPEC}
             needed = [k for k, v in env_vals.items() if v is None]
-            db_vals = get_site_settings(needed, defaults) if needed else {}
+            fetch_keys = list(needed) + ['apprise_config_version']
+            db_vals = get_site_settings(fetch_keys, defaults)
+            if db_vals.get('apprise_config_version'):
+                self._last_config_version = db_vals['apprise_config_version']
             resolved = {
                 db_key: (env_vals[db_key] if env_vals[db_key] is not None else db_vals.get(db_key, default))
                 for db_key, _, default in _CONFIG_SPEC
@@ -76,6 +92,8 @@ class AppriseNotificationHandler:
 
             if self.enabled and self.notification_urls:
                 self._initialize_apprise()
+            else:
+                self.apprise_obj = None
 
             logger.info(f"Apprise config loaded: enabled={self.enabled}, urls={len(self.notification_urls)}")
         except Exception as e:
@@ -90,6 +108,11 @@ class AppriseNotificationHandler:
             for url in self.notification_urls:
                 if url:
                     scheme = self._safe_url_scheme(url)
+                    try:
+                        validate_apprise_url_safe(url)
+                    except ValueError as err:
+                        logger.warning(f"Skipping blocked Apprise URL (scheme: {scheme}): {err}")
+                        continue
                     if self.apprise_obj.add(url):
                         logger.info(f"Added Apprise URL (scheme: {scheme})")
                     else:
@@ -113,6 +136,7 @@ class AppriseNotificationHandler:
         return APPRISE_AVAILABLE and self.enabled and self.apprise_obj is not None
 
     def get_status(self) -> Dict:
+        self._ensure_config_current()
         if not APPRISE_AVAILABLE:
             return {
                 "available": False,
@@ -136,10 +160,12 @@ class AppriseNotificationHandler:
     def send_test_notification(self, test_url: Optional[str] = None) -> bool:
         if not APPRISE_AVAILABLE:
             return False
+        self._ensure_config_current()
         title = f"{self.title_prefix} Test Notification"
         body = "This is a test notification from Warracker to verify your Apprise configuration is working correctly."
         try:
             if test_url:
+                validate_apprise_url_safe(test_url)
                 target = apprise.Apprise()
                 if not target.add(test_url):
                     logger.error(f"Failed to add test Apprise URL (scheme: {self._safe_url_scheme(test_url)})")
@@ -154,6 +180,7 @@ class AppriseNotificationHandler:
 
     def send_expiration_notifications(self, eligible_user_ids: Optional[List[int]] = None) -> Dict[str, int]:
         """Send notifications for warranties expiring within configured day thresholds."""
+        self._ensure_config_current()
         if not self.is_available():
             return {"sent": 0, "errors": 0}
 
@@ -220,11 +247,13 @@ class AppriseNotificationHandler:
     def send_custom_notification(self, title: str, message: str, urls: Optional[List[str]] = None) -> bool:
         if not APPRISE_AVAILABLE:
             return False
+        self._ensure_config_current()
         full_title = f"{self.title_prefix} {title}"
         try:
             if urls:
                 target = apprise.Apprise()
                 for url in urls:
+                    validate_apprise_url_safe(url)
                     target.add(url)
                 if len(target) == 0:
                     return False
@@ -240,6 +269,7 @@ class AppriseNotificationHandler:
         if not APPRISE_AVAILABLE:
             return False
         try:
+            validate_apprise_url_safe(url)
             return apprise.Apprise().add(url)
         except Exception as e:
             logger.error(f"Error validating URL: {e}")

@@ -1,11 +1,23 @@
 from datetime import date, timedelta
 from decimal import Decimal
 import logging
+import math
 
 from flask import Blueprint, jsonify, request
 
 from .auth_utils import token_required
 from .db_handler import check_global_view_access, db_cursor
+
+
+def _finite_float_or(value, fallback=None):
+    """Convert numeric DB values to finite JSON-safe floats."""
+    if value is None:
+        return fallback
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return fallback
+    return num if math.isfinite(num) else fallback
 
 statistics_bp = Blueprint('statistics_bp', __name__)
 logger = logging.getLogger(__name__)
@@ -123,8 +135,9 @@ def _batch_hydrate_stats_warranties(
             if isinstance(val, date):
                 warranty[key] = val.isoformat()
         pp = warranty.get('purchase_price')
-        if isinstance(pp, Decimal):
-            warranty['purchase_price'] = float(pp)
+        if isinstance(pp, (Decimal, float)):
+            num = float(pp)
+            warranty['purchase_price'] = num if (num == num and abs(num) != float('inf')) else None
         warranties_list.append(warranty)
         warranty_ids.append(warranty['id'])
 
@@ -269,7 +282,7 @@ def _build_statistics_response(*, is_global):
             'expiring_soon': expiring_soon,
             'archived': archived,
             'voided': voided,
-            'total_value': float(total_value) if isinstance(total_value, Decimal) else total_value,
+            'total_value': _finite_float_or(total_value, 0.0) if isinstance(total_value, (Decimal, float)) else total_value,
             'timeline': timeline,
             'recent_warranties': recent_warranties,
             'all_warranties': all_warranties_list,

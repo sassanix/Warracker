@@ -120,10 +120,27 @@ case "${TRUST_PROXY_MODE,,}" in
         ;;
 esac
 mkdir -p -m 700 /run/nginx-init
+REAL_IP_SNIPPET=""
+if [ -n "${TRUSTED_PROXY_IPS:-}" ]; then
+    VALID_REAL_IP_LINES=""
+    IFS=', ' read -r -a _proxy_entries <<< "${TRUSTED_PROXY_IPS}"
+    for _cidr in "${_proxy_entries[@]}"; do
+        [ -z "${_cidr}" ] && continue
+        if echo "${_cidr}" | grep -Eq '^[0-9a-fA-F.:/]+$'; then
+            VALID_REAL_IP_LINES="${VALID_REAL_IP_LINES}    set_real_ip_from ${_cidr};\n"
+        else
+            log "Warning: Ignoring invalid TRUSTED_PROXY_IPS entry: ${_cidr}"
+        fi
+    done
+    if [ -n "${VALID_REAL_IP_LINES}" ]; then
+        REAL_IP_SNIPPET="${VALID_REAL_IP_LINES}    real_ip_header X-Forwarded-For;\n    real_ip_recursive on;"
+    fi
+fi
 sed \
     -e "s|__NGINX_MAX_BODY_SIZE_CONFIG_VALUE__|${EFFECTIVE_SIZE}|g" \
     -e "s|__NGINX_TRUST_ALL_PROXIES__|${NGINX_TRUST_ALL_PROXIES}|g" \
     -e "s|__NGINX_TRUST_PRIVATE_PROXIES__|${NGINX_TRUST_PRIVATE_PROXIES}|g" \
+    -e "s|__NGINX_REAL_IP_CONFIG__|${REAL_IP_SNIPPET}|g" \
     /etc/nginx/conf.d/default.conf.template > /run/nginx-init/default.conf
 
 log "Nginx config prepared (size: ${EFFECTIVE_SIZE})"

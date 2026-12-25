@@ -1,4 +1,4 @@
-const CACHE_NAME = 'warracker-cache-v20261220001';
+const CACHE_NAME = 'warracker-cache-v20261225001';
 const urlsToCache = [
   './',
   './index.html',
@@ -18,6 +18,16 @@ const urlsToCache = [
   './favicon.ico',
   './img/favicon-32x32.png?v=2'
 ];
+
+const SENSITIVE_DOCUMENT_PATHS = new Set([
+  '/reset-password.html',
+  '/auth-redirect.html',
+  '/login.html',
+  '/register.html',
+]);
+
+const isCacheableDocumentRequest = (requestUrl) =>
+  !requestUrl.search && !SENSITIVE_DOCUMENT_PATHS.has(requestUrl.pathname);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -43,6 +53,9 @@ self.addEventListener('fetch', (event) => {
   const requestUrl = new URL(event.request.url);
   const isSameOrigin = requestUrl.origin === self.location.origin;
   if (isSameOrigin && requestUrl.pathname.startsWith('/api/')) return;
+  if (isSameOrigin && event.request.destination === 'document' && !isCacheableDocumentRequest(requestUrl)) {
+    return;
+  }
 
   if (event.request.destination === 'script') {
     if (isSameOrigin && requestUrl.searchParams.has('v')) {
@@ -65,7 +78,10 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cached) => {
       const network = fetch(event.request)
         .then((res) => {
-          if (isSameOrigin && responseAllowsCaching(res) && ['document', 'style', 'image', 'font'].includes(event.request.destination)) {
+          const canCacheDest = event.request.destination === 'document'
+            ? isCacheableDocumentRequest(requestUrl)
+            : ['style', 'image', 'font'].includes(event.request.destination);
+          if (isSameOrigin && responseAllowsCaching(res) && canCacheDest) {
             putInCache(event.request, res);
           }
           return res;

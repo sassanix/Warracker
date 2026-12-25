@@ -20,7 +20,7 @@ from .paperless_access import (
     visible_paperless_document_ids,
 )
 from .paperless_handler import PaperlessHandler, get_paperless_handler
-from .utils import allowed_file
+from .utils import allowed_file, validate_admin_http_url
 
 file_bp = Blueprint('file_bp', __name__)
 logger = logging.getLogger(__name__)
@@ -372,9 +372,18 @@ def test_paperless_connection():
         url = (data.get('url') or '').strip()
         api_token = (data.get('api_token') or '').strip()
         if url and api_token:
+            try:
+                url = validate_admin_http_url(url, 'Paperless URL', allow_empty=False)
+            except ValueError as err:
+                return jsonify({"success": False, "error": str(err)}), 400
             paperless_handler = PaperlessHandler(url, api_token)
         else:
             paperless_handler, _ = _acquire_paperless_handler()
+            if paperless_handler:
+                try:
+                    validate_admin_http_url(paperless_handler.base_url, 'Paperless URL', allow_empty=False)
+                except ValueError as err:
+                    return jsonify({"success": False, "error": str(err)}), 400
 
         if not paperless_handler:
             return jsonify({"error": "Paperless-ngx integration is not enabled or configured"}), 400
@@ -743,7 +752,14 @@ def get_paperless_url():
         paperless_handler, _ = _acquire_paperless_handler()
         if not paperless_handler:
             return jsonify({'success': False, 'message': 'Paperless-ngx not configured'}), 400
-        return jsonify({'success': True, 'url': paperless_handler.base_url})
+        try:
+            safe_url = validate_admin_http_url(
+                paperless_handler.base_url, 'Paperless URL', allow_empty=False, check_metadata=False
+            )
+        except ValueError:
+            logger.warning("Refusing to serve invalid Paperless URL scheme from site_settings")
+            return jsonify({'success': False, 'message': 'Paperless-ngx URL is invalid'}), 400
+        return jsonify({'success': True, 'url': safe_url})
     except Exception as e:
         logger.error(f"Error getting Paperless URL: {e}")
         return jsonify({'success': False, 'message': 'Failed to retrieve Paperless URL'}), 500

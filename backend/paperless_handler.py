@@ -66,8 +66,9 @@ class PaperlessHandler:
         response = self.session.request(method, self._build_url(url_or_path), headers=merged_headers, **kwargs)
         if 300 <= response.status_code < 400:
             location = response.headers.get('Location', '')
+            logger.warning("Paperless request received unexpected redirect (HTTP %s) to %r", response.status_code, location)
             raise requests.exceptions.HTTPError(
-                f"Unexpected redirect (HTTP {response.status_code}) to '{location}'. Token auth likely rejected.",
+                f"Unexpected redirect (HTTP {response.status_code}). Token auth likely rejected.",
                 response=response,
             )
         return response
@@ -86,13 +87,18 @@ class PaperlessHandler:
         except requests.exceptions.Timeout:
             return False, "Connection timeout. Paperless-ngx instance might be slow or unresponsive."
         except requests.exceptions.HTTPError as e:
-            if e.response.status_code == 401:
+            status_code = e.response.status_code if e.response is not None else 'unknown'
+            if status_code == 401:
                 return False, "Authentication failed. Check your API token."
-            if e.response.status_code == 403:
+            if status_code == 403:
                 return False, "Access forbidden. Check your API token permissions."
-            return False, f"HTTP error: {e.response.status_code} - {e.response.reason}"
+            if isinstance(status_code, int) and 300 <= status_code < 400:
+                return False, f"Unexpected redirect (HTTP {status_code}). Check your URL and API token."
+            logger.warning("Paperless connection test HTTP error: %s", e)
+            return False, f"HTTP error: {status_code}"
         except Exception as e:
-            return False, f"Unexpected error: {e}"
+            logger.error("Unexpected Paperless connection test error: %s", e)
+            return False, "Unexpected error while testing Paperless-ngx connection."
 
     def find_document_by_checksum(self, checksum: str) -> Tuple[bool, Optional[int], str]:
         """Find an existing document by MD5 checksum in Paperless-ngx."""

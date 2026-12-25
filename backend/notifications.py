@@ -455,8 +455,10 @@ def process_apprise_notifications(all_warranties, eligible_user_ids, is_manual, 
             if warranty_scope == 'admin':
                 with conn.cursor() as cur:
                     admin_user_id = find_primary_admin_user_id(cur)
-                if admin_user_id:
-                    warranties_for_apprise = [w for w in warranties_for_apprise if w['user_id'] == admin_user_id]
+                if not admin_user_id:
+                    logger.warning("apprise_warranty_scope='admin' but no primary admin user found; skipping Apprise send.")
+                    return
+                warranties_for_apprise = [w for w in warranties_for_apprise if w['user_id'] == admin_user_id]
                 if not warranties_for_apprise:
                     return
             due_pairs = filter_to_due_thresholds(warranties_for_apprise, handler.expiration_days, 'apprise', conn)
