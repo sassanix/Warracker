@@ -87,9 +87,11 @@ function bindStorageSync() {
 
 function registerServiceWorker() {
 	if (!('serviceWorker' in navigator)) return;
-	window.addEventListener('load', () => {
+	const register = () => {
 		navigator.serviceWorker.register('./sw.js').catch((err) => console.error('[bootstrap] SW failed:', err));
-	});
+	};
+	if (document.readyState === 'complete') register();
+	else window.addEventListener('load', register, { once: true });
 }
 
 function handleAuthState(event) {
@@ -110,14 +112,19 @@ function handleAuthState(event) {
 export function initBootstrap() {
 	if (bootstrapInitialized) return;
 	bootstrapInitialized = true;
-	authService.initAuth();
 	bindStorageSync();
-	document.addEventListener('DOMContentLoaded', () => {
+	window.addEventListener('authStateReady', handleAuthState);
+	authService.initAuth();
+	const initDom = () => {
 		initializeTheme();
 		bindThemeToggle();
 		registerServiceWorker();
-	});
-	window.addEventListener('authStateReady', handleAuthState);
+	};
+	if (!document.readyState || document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', initDom, { once: true });
+	} else {
+		initDom();
+	}
 }
 
 export default { initBootstrap };

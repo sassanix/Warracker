@@ -526,3 +526,92 @@ def test_dynamic_i18n_fields_are_not_overwritten_back_to_loading():
     assert result.returncode == 0, f"Node test failed:\n{result.stdout}\n{result.stderr}"
 
 
+def test_price_input_uses_inflow_flex_without_currency_overlap():
+    """Issue #354: multi-char currency symbols must not overlap price digits."""
+    css = (FRONTEND / "style.css").read_text(encoding="utf-8")
+    assert ".price-input-wrapper .form-control { padding-left: 25px; }" not in css
+    assert ".price-input-wrapper.currency-right .form-control { padding-left: 12px; padding-right: 25px; }" not in css
+    assert ".price-input-wrapper.currency-right { flex-direction: row-reverse; }" in css
+
+    symbol_block = re.search(r"\.price-input-wrapper \.currency-symbol\s*\{([^}]+)\}", css)
+    assert symbol_block is not None
+    assert "position: static;" in symbol_block.group(1)
+    assert "flex-shrink: 0;" in symbol_block.group(1)
+    assert "white-space: nowrap;" in symbol_block.group(1)
+
+    assert ':root[data-theme="dark"] #editModal .price-input-wrapper .form-control,' in css
+
+    currency_js = (FRONTEND / "js" / "lib" / "currency.js").read_text(encoding="utf-8")
+    assert "wrapper.offsetWidth - paddingLeft - textWidth - 24" not in currency_js
+    assert "export function updatePriceInputCurrency(" in currency_js
+    assert "export function resolveFormCurrencySymbol(" in currency_js
+    assert "currencySymbol.style.right = '';" in currency_js
+    assert "opt.dataset.symbol = c.symbol || c.code;" in currency_js
+
+    add_js = (FRONTEND / "js" / "components" / "addWarrantyForm.js").read_text(encoding="utf-8")
+    assert "bindOnce($('currency'), 'change', syncAddCurrencySymbol);" in add_js
+    assert "control.closest('.price-input-wrapper') || control" in add_js
+
+    edit_js = (FRONTEND / "js" / "components" / "editModal.js").read_text(encoding="utf-8")
+    assert "bindOnce($('editCurrency'), 'change', syncEditCurrencySymbol);" in edit_js
+    assert "syncEditCurrencySymbol();" in edit_js
+
+
+def test_modals_reset_scroll_position_on_open_and_tab_switch():
+    """Issue #355: reopening Add/Edit/OCR modals must reset scroll back to the top."""
+    ui_js = (FRONTEND / "js" / "components" / "ui.js").read_text(encoding="utf-8")
+    assert "export function resetModalScroll(modal)" in ui_js
+    assert "modal.querySelectorAll('.modal, .modal-body')" in ui_js
+    assert "node.scrollTop = 0;" in ui_js
+
+    add_js = (FRONTEND / "js" / "components" / "addWarrantyForm.js").read_text(encoding="utf-8")
+    open_modal_body = add_js[add_js.index("function openModal()"):add_js.index("function closeModal()")]
+    assert "state.modal?.classList.add('active');" in open_modal_body
+    assert open_modal_body.index("state.modal?.classList.add('active');") < open_modal_body.index("resetModalScroll(state.modal);")
+
+    dup_body = add_js[add_js.index("export function openDuplicateForm("):add_js.index("function syncAddCurrencySymbol()")]
+    assert dup_body.index("state.modal?.classList.add('active');") < dup_body.index("resetModalScroll(state.modal);")
+
+    switch_body = add_js[add_js.index("export function switchToTab("):add_js.index("export function updateNavigationButtons()")]
+    assert "resetModalScroll(state.modal);" in switch_body
+
+    ocr_body = add_js[add_js.index("function showOcrReview("):add_js.index("function closeOcrReviewModal()")]
+    assert ocr_body.index("modal.classList.add('active');") < ocr_body.index("resetModalScroll(modal);")
+
+    edit_js = (FRONTEND / "js" / "components" / "editModal.js").read_text(encoding="utf-8")
+    open_edit_body = edit_js[edit_js.index("export async function openEditModal("):edit_js.index("function fillWarrantyFields(")]
+    assert open_edit_body.index("editState.modal?.classList.add('active');") < open_edit_body.index("resetModalScroll(editState.modal);")
+
+    activate_body = edit_js[edit_js.index("function activateTab("):edit_js.index("function bindFileInput(")]
+    assert "resetModalScroll(editState.modal);" in activate_body
+
+
+def test_frontend_init_guards_ready_state_and_cache_versions_bumped():
+    """Issue #353: late-loaded scripts must still initialize and stale cache versions must be bumped."""
+    for rel_path in (
+        "js/index.js",
+        "js/bootstrap.js",
+        "js/services/authService.js",
+        "mobile-menu.js",
+    ):
+        src = (FRONTEND / rel_path).read_text(encoding="utf-8")
+        assert "document.readyState === 'loading'" in src, f"{rel_path} lacks readyState guard"
+
+    bootstrap_src = (FRONTEND / "js" / "bootstrap.js").read_text(encoding="utf-8")
+    assert "document.readyState === 'complete'" in bootstrap_src
+
+    sw_src = (FRONTEND / "sw.js").read_text(encoding="utf-8")
+    assert "theme-loader.js?v=20250119001" not in sw_src
+    sw_ver_match = re.search(r"CACHE_NAME\s*=\s*'warracker-cache-v(\d+)'", sw_src)
+    assert sw_ver_match is not None
+    expected_ver = sw_ver_match.group(1)
+
+    for asset in ("style.css", "theme-loader.js", "mobile-menu.js", "js/services/authService.js"):
+        assert f"./{asset}?v={expected_ver}" in sw_src, f"sw.js missing bumped {asset}"
+
+    for html_path in sorted(FRONTEND.glob("*.html")):
+        html = html_path.read_text(encoding="utf-8")
+        assert "theme-loader.js?v=20250119001" not in html, f"{html_path.name} still references stale theme-loader.js"
+        for asset in ("style.css", "theme-loader.js", "mobile-menu.js", "js/services/authService.js", "js/index.js"):
+            for match in re.findall(rf"{re.escape(asset)}\?v=(\d+)", html):
+                assert match == expected_ver, f"{html_path.name} has {asset}?v={match}, expected {expected_ver}"

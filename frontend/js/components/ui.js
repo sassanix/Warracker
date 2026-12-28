@@ -83,8 +83,16 @@ export function renderEmptyState(container, message) {
   container.appendChild(wrap);
 }
 
+export function resetModalScroll(modal) {
+  if (!modal) return;
+  modal.scrollTop = 0;
+  modal.querySelectorAll('.modal, .modal-body').forEach((node) => {
+    node.scrollTop = 0;
+  });
+}
+
 if (typeof window !== 'undefined') {
   window.components = window.components || {};
-  window.components.ui = { renderEmptyState, showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showToast, apiErrorMessage };
+  window.components.ui = { renderEmptyState, showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showToast, apiErrorMessage, resetModalScroll };
   Object.assign(window, { showLoading, hideLoading, showLoadingSpinner, hideLoadingSpinner, showToast });
 }

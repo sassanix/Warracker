@@ -53,18 +53,6 @@ const CODE_TO_SYMBOL = Object.assign(
 const CURRENCY_NUMBER_FORMAT = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const HTML_ESCAPE_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
-let measureCanvasCtx = null;
-function measureTextWidthFast(text, font) {
-	if (typeof document !== 'undefined') {
-		measureCanvasCtx = measureCanvasCtx || document.createElement('canvas')?.getContext?.('2d') || null;
-		if (measureCanvasCtx) {
-			measureCanvasCtx.font = font;
-			return measureCanvasCtx.measureText(text).width;
-		}
-	}
-	return text.length * 8;
-}
-
 export function getCurrencyCode() {
 	return localStorage.getItem(`${resolvePreferencePrefix()}currencyCode`) || map[getCurrencySymbol()] || 'USD';
 }
@@ -80,41 +68,36 @@ export function formatCurrencyHTML(amount, symbol, position) {
 		: `<span class="currency-symbol">${safeSymbol}</span><span>${formatted}</span>`;
 }
 
-export function setupDynamicCurrencyPosition(input, currencySymbol) {
-	if (!input || !currencySymbol) return;
-	const updatePosition = () => {
-		const wrapper = input.closest('.price-input-wrapper');
-		if (!wrapper?.classList.contains('currency-right') || wrapper.offsetWidth === 0) return;
-		const style = window.getComputedStyle(input);
-		const textWidth = measureTextWidthFast(input.value || input.placeholder || '0.00', style.font);
-		const paddingLeft = Number.parseInt(style.paddingLeft, 10) || 12;
-		currencySymbol.style.right = `${Math.max(8, wrapper.offsetWidth - paddingLeft - textWidth - 24)}px`;
-	};
-	input._updateDynamicCurrencyPosition = updatePosition;
-	if (!input._dynamicCurrencyBound) {
-		['input', 'focus', 'blur'].forEach((ev) => input.addEventListener(ev, () => input._updateDynamicCurrencyPosition?.()));
-		const wrapper = input.closest('.price-input-wrapper');
-		if (wrapper && typeof ResizeObserver !== 'undefined' && !wrapper._currencyResizeObserver) {
-			const ro = new ResizeObserver((entries) => { if (entries[0]?.contentRect.width > 0) input._updateDynamicCurrencyPosition?.(); });
-			ro.observe(wrapper);
-			wrapper._currencyResizeObserver = ro;
-		}
-		input._dynamicCurrencyBound = true;
+export function setupDynamicCurrencyPosition(_input, currencySymbol) {
+	// Layout is handled in-flow by .price-input-wrapper CSS flex rules;
+	// clear any stale inline offsets so left/right positioning never overlaps digits.
+	if (currencySymbol?.style) {
+		currencySymbol.style.right = '';
+		currencySymbol.style.left = '';
 	}
-	requestAnimationFrame(updatePosition);
+}
+
+export function resolveFormCurrencySymbol(selectEl) {
+	const code = selectEl?.value || '';
+	const preferredCode = getCurrencyCode();
+	if (!code || code === preferredCode) return getCurrencySymbol();
+	const selectedOpt = selectEl?.selectedOptions?.[0];
+	return selectedOpt?.dataset?.symbol || getCurrencySymbolByCode(code) || getCurrencySymbol();
+}
+
+export function updatePriceInputCurrency(wrapperId, symbolId, symbol, position = getCurrencyPosition()) {
+	const wrapper = document.getElementById(wrapperId);
+	const symbolEl = document.getElementById(symbolId);
+	if (!wrapper || !symbolEl) return;
+	symbolEl.textContent = symbol;
+	symbolEl.style.right = '';
+	symbolEl.style.left = '';
+	wrapper.classList.toggle('currency-right', position === 'right');
 }
 
 export function updateFormCurrencyPosition(symbol, position) {
-	[['addPriceInputWrapper', 'addCurrencySymbol', 'purchasePrice'], ['editPriceInputWrapper', 'editCurrencySymbol', 'editPurchasePrice']].forEach(([wId, sId, iId]) => {
-		const wrapper = document.getElementById(wId);
-		const symbolEl = document.getElementById(sId);
-		const input = document.getElementById(iId);
-		if (!wrapper || !symbolEl) return;
-		symbolEl.textContent = symbol;
-		wrapper.classList.toggle('currency-right', position === 'right');
-		if (position === 'right' && input) setupDynamicCurrencyPosition(input, symbolEl);
-		else symbolEl.style.right = '';
-	});
+	updatePriceInputCurrency('addPriceInputWrapper', 'addCurrencySymbol', symbol, position);
+	updatePriceInputCurrency('editPriceInputWrapper', 'editCurrencySymbol', symbol, position);
 }
 
 export function updateCurrencySymbols() {
@@ -142,6 +125,7 @@ export async function loadCurrencies() {
 				currencies.forEach((c) => {
 					const opt = document.createElement('option');
 					opt.value = c.code;
+					opt.dataset.symbol = c.symbol || c.code;
 					opt.textContent = `${c.code} - ${c.name} (${c.symbol})`;
 					frag.appendChild(opt);
 				});
@@ -153,7 +137,7 @@ export async function loadCurrencies() {
 			}
 		} catch (error) {
 			console.error('[currency] Failed to load currencies', error);
-			[addSelect, editSelect].forEach((s) => { if (s) s.innerHTML = '<option value="USD">USD - US Dollar ($)</option>'; });
+			[addSelect, editSelect].forEach((s) => { if (s) s.innerHTML = '<option value="USD" data-symbol="$">USD - US Dollar ($)</option>'; });
 		} finally {
 			currenciesLoadPromise = null;
 		}
@@ -162,7 +146,7 @@ export async function loadCurrencies() {
 }
 
 if (typeof window !== 'undefined') {
-	Object.assign(window, { getCurrencySymbol, getCurrencyCode, getCurrencySymbolByCode, getCurrencyPosition, formatCurrencyHTML, updateCurrencySymbols, updateFormCurrencyPosition });
+	Object.assign(window, { getCurrencySymbol, getCurrencyCode, getCurrencySymbolByCode, getCurrencyPosition, formatCurrencyHTML, updateCurrencySymbols, updateFormCurrencyPosition, updatePriceInputCurrency, resolveFormCurrencySymbol });
 }
 
-export default { getCurrencySymbol, getCurrencyCode, getCurrencySymbolByCode, getCurrencyPosition, formatCurrencyHTML, updateCurrencySymbols, updateFormCurrencyPosition, setupDynamicCurrencyPosition, loadCurrencies };
+export default { getCurrencySymbol, getCurrencyCode, getCurrencySymbolByCode, getCurrencyPosition, formatCurrencyHTML, updateCurrencySymbols, updateFormCurrencyPosition, updatePriceInputCurrency, resolveFormCurrencySymbol, setupDynamicCurrencyPosition, loadCurrencies };

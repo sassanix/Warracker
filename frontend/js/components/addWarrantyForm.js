@@ -1,8 +1,8 @@
-import { el, tr, showToast, showLoadingSpinner, hideLoadingSpinner, apiErrorMessage } from './ui.js';
+import { el, tr, showToast, showLoadingSpinner, hideLoadingSpinner, apiErrorMessage, resetModalScroll } from './ui.js';
 import { createWarranty } from '../services/apiService.js';
 import { loadWarranties } from '../controllers/warrantyListController.js';
 import { processPaperlessUploads, clearPaperlessSelection, getStorageOption, autoLinkRecentDocuments } from './paperless.js';
-import { getCurrencySymbol, getCurrencySymbolByCode, getCurrencyCode, getCurrencyPosition, formatCurrencyHTML, updateFormCurrencyPosition } from '../lib/currency.js';
+import { getCurrencySymbol, getCurrencySymbolByCode, getCurrencyCode, getCurrencyPosition, formatCurrencyHTML, updateFormCurrencyPosition, updatePriceInputCurrency, resolveFormCurrencySymbol } from '../lib/currency.js';
 import { getSelectedTags, setSelectedTags, StoreEvents } from '../store.js';
 import { renderSelectedTags } from './tagManager.js';
 import { setupPhotoCapture } from '../lib/photoCapture.js';
@@ -88,6 +88,7 @@ function bindEvents() {
   bindOnce($('scanInvoiceFirstBtn'), 'click', () => $('scanInvoiceInput')?.click());
   bindOnce($('scanInvoiceInput'), 'change', (e) => handleScanInvoiceFileForTarget(e, 'add'));
   ensureOcrReviewModalBound();
+  bindOnce($('currency'), 'change', syncAddCurrencySymbol);
   bindOnce(state.nextBtn, 'click', () => handleTabClick(state.currentTabIndex + 1));
   bindOnce(state.prevBtn, 'click', () => switchToTab(state.currentTabIndex - 1));
 
@@ -127,6 +128,7 @@ export function switchToTab(index) {
   updateCompletedTabs();
   updateNavigationButtons();
   if (index === state.tabs.length - 1) updateSummary();
+  resetModalScroll(state.modal);
 }
 
 export function updateNavigationButtons() {
@@ -343,6 +345,7 @@ export async function handleFormSubmit(event) {
     const created = await createWarranty(formData);
     hideLoadingSpinner();
     showToast(tr('messages.warranty_added_successfully', 'Warranty added successfully'), 'success');
+    resetModalScroll(state.modal);
     state.modal?.classList.remove('active');
     resetAddWarrantyWizard();
     await loadWarranties(true);
@@ -533,9 +536,11 @@ function openModal() {
   updateCurrencyDefaults();
   syncOcrButtonAvailability();
   state.modal?.classList.add('active');
+  resetModalScroll(state.modal);
 }
 
 function closeModal() {
+  resetModalScroll(state.modal);
   state.modal?.classList.remove('active');
   resetAddWarrantyWizard();
 }
@@ -551,6 +556,7 @@ export function openDuplicateForm(warranty) {
   setVal('vendor', warranty.vendor || '');
   setVal('purchasePrice', warranty.purchase_price || '');
   if (warranty.currency) setVal('currency', warranty.currency);
+  syncAddCurrencySymbol();
   setVal('purchaseDate', warranty.purchase_date ? String(warranty.purchase_date).split('T')[0] : '');
 
   const serials = Array.isArray(warranty.serial_numbers)
@@ -590,7 +596,12 @@ export function openDuplicateForm(warranty) {
   renderSelectedTags();
   updateSummary();
   state.modal?.classList.add('active');
+  resetModalScroll(state.modal);
   showToast(tr('messages.details_copied', 'Details copied. Adjust anything that differs, then save.'), 'success');
+}
+
+function syncAddCurrencySymbol() {
+  updatePriceInputCurrency('addPriceInputWrapper', 'addCurrencySymbol', resolveFormCurrencySymbol($('currency')), getCurrencyPosition());
 }
 
 function updateCurrencyDefaults() {
@@ -598,6 +609,7 @@ function updateCurrencyDefaults() {
   const preferred = getCurrencyCode();
   if (select && preferred) select.value = preferred;
   updateFormCurrencyPosition(getCurrencySymbol(), getCurrencyPosition());
+  syncAddCurrencySymbol();
 }
 
 function validateWarrantySelection() {
@@ -776,10 +788,13 @@ function showOcrReview(result) {
   }
   if (rawEl) rawEl.textContent = result.text || '';
   modal.classList.add('active');
+  resetModalScroll(modal);
 }
 
 function closeOcrReviewModal() {
-  $('ocrReviewModal')?.classList.remove('active');
+  const modal = $('ocrReviewModal');
+  resetModalScroll(modal);
+  modal?.classList.remove('active');
 }
 
 function applyOcrValues() {
@@ -862,16 +877,18 @@ function updateFileDisplay(entry) {
 
 function markInvalid(control, message) {
   control.classList.add('invalid');
-  let msgEl = control.nextElementSibling;
+  const anchor = control.closest('.price-input-wrapper') || control;
+  let msgEl = anchor.nextElementSibling;
   if (!msgEl?.classList.contains('validation-message')) {
     msgEl = el('div', 'validation-message');
-    control.parentNode.insertBefore(msgEl, control.nextSibling);
+    anchor.parentNode.insertBefore(msgEl, anchor.nextSibling);
   }
   msgEl.textContent = message;
 }
 
 const removeValidationMessage = (control) => {
-  if (control?.nextElementSibling?.classList.contains('validation-message')) control.nextElementSibling.remove();
+  const anchor = control?.closest?.('.price-input-wrapper') || control;
+  if (anchor?.nextElementSibling?.classList.contains('validation-message')) anchor.nextElementSibling.remove();
 };
 
 const clearDurationFields = () => ['warrantyDurationYears', 'warrantyDurationMonths', 'warrantyDurationDays'].forEach((id) => setVal(id, ''));
