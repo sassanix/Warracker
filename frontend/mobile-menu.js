@@ -114,5 +114,9 @@
     }
 
     window.initializeMobileMenu = initializeMobileMenu;
-    document.addEventListener('DOMContentLoaded', initializeMobileMenu);
+    if (!document.readyState || document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initializeMobileMenu, { once: true });
+    } else {
+        initializeMobileMenu();
+    }
 })();

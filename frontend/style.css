@@ -256,11 +256,60 @@ input.invalid {
 .document-url-link i { margin-right: 4px; font-size: 0.8em; }
 
 /* Price, Duration, Warranty Method & Serial Inputs */
-.price-input-wrapper { position: relative; display: flex; align-items: center; }
-.price-input-wrapper .currency-symbol { position: absolute; left: 12px; color: var(--dark-gray); font-weight: 500; z-index: 1; }
-.price-input-wrapper.currency-right .currency-symbol { left: auto; right: 12px; pointer-events: none; }
-.price-input-wrapper .form-control { padding-left: 25px; }
-.price-input-wrapper.currency-right .form-control { padding-left: 12px; padding-right: 25px; }
+.price-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  border: 1px solid var(--medium-gray);
+  border-radius: var(--border-radius);
+  background-color: var(--input-background, #ffffff);
+  transition: var(--transition);
+}
+.price-input-wrapper:focus-within {
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.25);
+}
+.price-input-wrapper:has(.form-control.invalid) {
+  border-color: var(--danger-color);
+  box-shadow: 0 0 0 2px rgba(231, 76, 60, 0.25);
+  background-color: rgba(231, 76, 60, 0.05);
+}
+.price-input-wrapper.currency-right { flex-direction: row-reverse; }
+.price-input-wrapper .currency-symbol {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin: 0;
+  padding-block: 0;
+  padding-inline: 12px 6px;
+  color: var(--dark-gray);
+  font-weight: 500;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+.price-input-wrapper.currency-right .currency-symbol { padding-inline: 6px 12px; }
+.price-input-wrapper .form-control {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  color: var(--text-color);
+  box-shadow: none;
+  padding-block: 12px;
+  padding-inline: 4px 12px;
+}
+.price-input-wrapper.currency-right .form-control { padding-inline: 12px 4px; }
+.price-input-wrapper .form-control:focus,
+.price-input-wrapper .form-control.invalid {
+  border-color: transparent;
+  box-shadow: none;
+  background-color: transparent;
+}
 .currency-symbol { display: inline; margin-right: 0.2em; }
 .currency-symbol.currency-right { margin-right: 0; margin-left: 0.2em; }
 
@@ -977,6 +1026,8 @@ tr.status-expiring { background-color: rgba(255, 152, 0, 0.05); }
 @keyframes editTabFade { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 #editWarrantyForm input.invalid { border-color: var(--danger-color); background-color: rgba(255, 0, 0, 0.03); }
 #editWarrantyForm input.invalid:focus { box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25); }
+#editWarrantyForm .price-input-wrapper input.invalid,
+#editWarrantyForm .price-input-wrapper input.invalid:focus { border-color: transparent; background-color: transparent; box-shadow: none; }
 
 :root[data-theme="dark"] #editModal .modal,
 :root[data-theme="dark"] #editModal .modal-header,
@@ -986,6 +1037,10 @@ tr.status-expiring { background-color: rgba(255, 152, 0, 0.05); }
 :root[data-theme="dark"] #editModal .form-control,
 :root[data-theme="dark"] .serial-number-input .form-control { background-color: var(--input-background); color: var(--text-color); border-color: var(--border-color); }
 :root[data-theme="dark"] #editModal .form-control:focus { border-color: var(--primary-color); box-shadow: 0 0 0 2px rgba(52, 152, 219, 0.25); }
+:root[data-theme="dark"] #editModal .price-input-wrapper { background-color: var(--input-background); border-color: var(--border-color); }
+:root[data-theme="dark"] #editModal .price-input-wrapper:focus-within { border-color: var(--primary-color); box-shadow: 0 0 0 2px rgba(52, 152, 219, 0.25); }
+:root[data-theme="dark"] #editModal .price-input-wrapper .form-control,
+:root[data-theme="dark"] #editModal .price-input-wrapper .form-control:focus { background-color: transparent; border: none; box-shadow: none; }
 :root[data-theme="dark"] #editModal label,
 :root[data-theme="dark"] .edit-tab-btn:hover,
 :root[data-theme="dark"] .currency-symbol,

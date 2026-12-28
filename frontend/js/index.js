@@ -16,9 +16,13 @@ import { init as initExpiryHistory } from './components/expiryHistory.js';
 import { ensureSharedModals } from './components/sharedModals.js';
 import './components/serialNumbers.js';
 
+window.addEventListener('authStateReady', (event) => {
+	loadWarranties(Boolean(event.detail?.isAuthenticated));
+});
+
 initBootstrap();
 
-document.addEventListener('DOMContentLoaded', () => {
+function initApp() {
 	ensureSharedModals();
 	initListController();
 	initTagManager();
@@ -30,8 +34,10 @@ document.addEventListener('DOMContentLoaded', () => {
 	initViewControls();
 	loadFilterAndSortPreferences();
 	loadViewPreference();
-});
+}
 
-window.addEventListener('authStateReady', (event) => {
-	loadWarranties(Boolean(event.detail?.isAuthenticated));
-});
+if (!document.readyState || document.readyState === 'loading') {
+	document.addEventListener('DOMContentLoaded', initApp, { once: true });
+} else {
+	initApp();
+}

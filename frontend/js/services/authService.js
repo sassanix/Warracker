@@ -111,6 +111,7 @@ class AuthManager {
   }
 
   immediateCssToggle() {
+    if (typeof document === 'undefined' || !document.head) return;
     let style = document.getElementById('auth-ui-style');
     if (!style) {
       style = document.createElement('style');
@@ -303,8 +304,13 @@ window.auth = {
   checkAuthState: () => authService.initAuth(),
 };
 
-document.addEventListener('DOMContentLoaded', () => {
+const runInitAuth = () => {
   authService.initAuth();
-});
+};
+if (!document.readyState || document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', runInitAuth, { once: true });
+} else {
+  runInitAuth();
+}
 
 export default authService;

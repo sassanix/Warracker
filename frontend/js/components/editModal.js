@@ -1,11 +1,11 @@
 // Edit modal helper components (DOM-based, no template interpolation for inputs)
 import { updateWarranty } from '../services/apiService.js';
-import { el, tr, showToast, showLoadingSpinner, hideLoadingSpinner, apiErrorMessage } from './ui.js';
+import { el, tr, showToast, showLoadingSpinner, hideLoadingSpinner, apiErrorMessage, resetModalScroll } from './ui.js';
 import { autoLinkRecentDocuments, processEditPaperlessUploads, loadSecureImages, clearPaperlessSelection } from './paperless.js';
 import { loadWarranties } from '../controllers/warrantyListController.js';
 import { getCurrentWarrantyId, setCurrentWarrantyId, getEditSelectedTags, setEditSelectedTags } from '../store.js';
 import { renderEditTagsList, renderEditSelectedTags, loadTags, openTagManagementModal } from './tagManager.js';
-import { loadCurrencies } from '../lib/currency.js';
+import { loadCurrencies, getCurrencyPosition, updatePriceInputCurrency, resolveFormCurrencySymbol } from '../lib/currency.js';
 import { initEditExpiryTracking, getEditExpiryChangeReason } from './expiryHistory.js';
 import { setupPhotoCapture } from '../lib/photoCapture.js';
 import { ensureSharedModals } from './sharedModals.js';
@@ -163,15 +163,21 @@ function ensureInitialized() {
   }
   setupPhotoCapture('editProductPhoto');
   registerEditOcrSerialsHandler((serials) => renderSerialNumbers($('editSerialNumbersContainer'), serials, window.i18next));
+  bindOnce($('editCurrency'), 'change', syncEditCurrencySymbol);
   bindOnce($('editScanInvoiceBtn'), 'click', () => $('editScanInvoiceInput')?.click());
   bindOnce($('editScanInvoiceInput'), 'change', (e) => handleScanInvoiceFileForTarget(e, 'edit'));
   editState.initialized = true;
+}
+
+function syncEditCurrencySymbol() {
+  updatePriceInputCurrency('editPriceInputWrapper', 'editCurrencySymbol', resolveFormCurrencySymbol($('editCurrency')), getCurrencyPosition());
 }
 
 function activateTab(tabId) {
   if (!tabId) return;
   editState.tabs.forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabId));
   editState.contents.forEach((c) => c.classList.toggle('active', c.id === tabId));
+  resetModalScroll(editState.modal);
 }
 
 function bindFileInput(inputId, labelId, previewWrapperId, previewImgId) {
@@ -270,6 +276,7 @@ export async function openEditModal(warranty) {
   syncOcrButtonAvailability();
   activateTab('edit-product-info');
   editState.modal?.classList.add('active');
+  resetModalScroll(editState.modal);
   setTimeout(() => loadSecureImages(), 100);
 }
 
@@ -281,6 +288,7 @@ function fillWarrantyFields(warranty) {
   setVal('editVendor', warranty.vendor || '');
   setVal('editPurchasePrice', warranty.purchase_price || '');
   setVal('editCurrency', warranty.currency || '');
+  syncEditCurrencySymbol();
   setVal('editPurchaseDate', formatDateInput(warranty.purchase_date));
 
   const lifetimeCb = $('editIsLifetime');
@@ -480,7 +488,11 @@ export async function saveWarranty() {
   }
 }
 
-export const closeEditModal = () => $('editModal')?.classList.remove('active');
+export const closeEditModal = () => {
+  const modal = $('editModal');
+  resetModalScroll(modal);
+  modal?.classList.remove('active');
+};
 export const init = () => ensureInitialized();
 
 if (typeof window !== 'undefined') {
