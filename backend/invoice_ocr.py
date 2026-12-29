@@ -45,7 +45,8 @@ _TOTAL_LINE_RE = re.compile(
 _NON_ITEM_LINE_RE = re.compile(
     r'\b(?:sub[\s-]*total|sales\s+tax|tax|vat|gst|hst|pst|shipping|delivery|freight|handling|'
     r'discount|promo|coupon|savings|tip|gratuity|change\s+due|cash(?:\s+tendered)?|'
-    r'payment|paid|tendered|credit\s+card|debit\s+card|card\s+ending|visa|mastercard|amex|discover)\b',
+    r'payment|paid|tendered|credit\s+card|debit\s+card|card\s+ending|visa|mastercard|amex|discover|'
+    r'zwischensumme|gesamtbetrag|gesamtsumme|mwst|ust|versand|rabatt)\b',
     re.I,
 )
 _ADDRESS_LIKE = re.compile(
@@ -64,16 +65,29 @@ _GENERIC_HEADER_RE = re.compile(
     r'(?:invoice|order|purchase)?\s*date\s*[:#]?.*)$',
     re.I,
 )
-_PURCHASE_DATE_LINE_RE = re.compile(r'\b(?:purchase|order|invoice|receipt|transaction|bill|sale)\s*date\b|\bdate\s*[:#]', re.I)
-_DUE_OR_EXPIRY_DATE_LINE_RE = re.compile(r'\b(?:due\s+date|payment\s+due|valid\s+until|expir(?:es|ation|y))\b', re.I)
+_PURCHASE_DATE_LINE_RE = re.compile(
+    r'\b(?:purchase|order|invoice|receipt|transaction|bill|sale)\s*date\b|'
+    r'\b(?:rechnungsdatum|kaufdatum|bestelldatum|belegdatum)\b|'
+    r'\bdatum\s*[:#]|\bdate\s*[:#]',
+    re.I,
+)
+_DUE_OR_EXPIRY_DATE_LINE_RE = re.compile(
+    r'\b(?:due\s+date|payment\s+due|valid\s+until|expir(?:es|ation|y)|'
+    r'zahlbar\s+bis|fällig\s+am|fälligkeitsdatum)\b',
+    re.I,
+)
+
+# Swiss-style thousands use straight or typographic apostrophe before grouped digits.
+_THOUSANDS_SEP_EU = r".\s'\u2019"
+_THOUSANDS_SEP_US = r",\s'\u2019"
 
 _AMOUNT_RE = re.compile(
     rf'(?P<pre_sym>{_CURRENCY_SYM_PAT})?\s*'
     rf'(?:(?P<pre_code>\b{_CURRENCY_CODE_PAT})\s+)?'
     rf'(?<![\d.,])(?:'
-    rf'(?P<eu_whole>\d{{1,3}}(?:[.\s]\d{{3}})+|\d+),(?P<eu_dec>\d{{2}})'
+    rf'(?P<eu_whole>\d{{1,3}}(?:[{_THOUSANDS_SEP_EU}]\d{{3}})+|\d+),(?P<eu_dec>\d{{2}})'
     rf'|'
-    rf'(?P<us_whole>\d{{1,3}}(?:[,\s]\d{{3}})+|\d+)\.(?P<us_dec>\d{{2}})'
+    rf'(?P<us_whole>\d{{1,3}}(?:[{_THOUSANDS_SEP_US}]\d{{3}})+|\d+)\.(?P<us_dec>\d{{2}})'
     rf')(?![\d.,])'
     rf'(?:\s*(?P<post_code>{_CURRENCY_CODE_PAT})\b|\s*(?P<post_sym>{_CURRENCY_SYM_PAT}))?',
 )
@@ -188,12 +202,18 @@ def find_dates(text):
     return best.isoformat(), ambiguous, sorted(all_parsed)
 
 
+def _strip_thousands_separators(whole):
+    for ch in (".", ",", " ", "'", "\u2019"):
+        whole = whole.replace(ch, '')
+    return whole
+
+
 def _amount_value(match):
     if match.group('eu_whole') is not None:
-        whole = match.group('eu_whole').replace('.', '').replace(' ', '')
+        whole = _strip_thousands_separators(match.group('eu_whole'))
         dec = match.group('eu_dec')
     else:
-        whole = match.group('us_whole').replace(',', '').replace(' ', '')
+        whole = _strip_thousands_separators(match.group('us_whole'))
         dec = match.group('us_dec')
     try:
         return float(f'{whole}.{dec}')

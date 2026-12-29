@@ -262,6 +262,51 @@ Total: 177,31
     assert res_eur['fields']['currency'] == 'EUR'
 
 
+def test_swiss_apostrophe_thousands_separator_in_amounts():
+    swiss = """\
+Interdiscount
+Bahnhofstrasse 1
+4500 Solothurn
+Samsung TV 55 Zoll 1'299.00
+Total CHF 1'299.00
+Kaufdatum 24.10.2026
+"""
+    result = parse_invoice_text(swiss)
+    assert result['fields']['product_name'] == 'Samsung TV 55 Zoll'
+    assert result['fields']['purchase_price'] == 1299.00
+    assert result['confidence']['purchase_price'] == 'high'
+    assert result['fields']['purchase_date'] == '2026-10-24'
+
+    typographic = swiss.replace("1'299.00", "1\u2019299.00")
+    res_typo = parse_invoice_text(typographic)
+    assert res_typo['fields']['purchase_price'] == 1299.00
+    assert res_typo['line_items'][0]['price'] == 1299.00
+
+
+def test_german_invoice_dates_and_summary_lines():
+    text = """\
+Digitec Galaxus AG
+Pfingstweidstrasse 60b
+8005 Zürich
+Rechnung
+Rechnungsdatum: 05.11.2026
+Zahlbar bis 05.12.2026
+1 Bosch Akkuschrauber GSR 18V 249.00
+Zwischensumme 249.00
+MwSt 8.1% 18.66
+Gesamtbetrag CHF 249.00
+"""
+    result = parse_invoice_text(text)
+    assert result['fields']['purchase_date'] == '2026-11-05'
+    assert result['fields']['purchase_price'] == 249.00
+    descriptions = [item['description'] for item in result['line_items']]
+    assert descriptions == ['1 Bosch Akkuschrauber GSR 18V']
+    assert all(
+        word not in ' '.join(descriptions).lower()
+        for word in ('zwischensumme', 'mwst', 'gesamtbetrag')
+    )
+
+
 def test_unreadable_text_reports_no_fields():
     result = parse_invoice_text('asdf qwer zxcv\n')
     assert 'no_fields_found' in result['warnings']
