@@ -98,7 +98,7 @@
         <div class="main-content" style="display: block;">
             <div class="about-hero">
                 <h1><i class="fas fa-shield-alt"></i> Warracker</h1>
-                <div class="version" id="versionDisplay" data-i18n="about.version">Version v1.1.0</div>
+                <div class="version" id="versionDisplay" data-i18n="about.version">Version v1.1.1</div>
                 <p class="description" data-i18n="about.description">
                     A comprehensive warranty management system designed to help you track, organize, and manage all your product warranties in one secure, user-friendly platform.
                 </p>
@@ -152,7 +152,7 @@
     </div>
 
     <script type="module" src="js/services/authService.js?v=20261228001"></script>
-    <script src="version-checker.js?v=20261220001" defer></script>
+    <script src="version-checker.js?v=20261229001" defer></script>
     <footer class="warracker-footer" id="warrackerFooter">
         <p>Powered by <a href="https://warracker.com" target="_blank" rel="noopener noreferrer" id="warrackerFooterLink">Warracker</a></p>
     </footer>
@@ -160,7 +160,7 @@
         document.addEventListener('DOMContentLoaded', () => {
             const versionDisplay = document.getElementById('versionDisplay');
             if (versionDisplay && window.i18next && window.i18next.isInitialized) {
-                const currentVersion = '1.1.0';
+                const currentVersion = '1.1.1';
                 const label = window.i18next.t('about.version');
                 versionDisplay.removeAttribute('data-i18n');
                 versionDisplay.textContent = (label && label !== 'about.version' ? label : 'Version') + ' v' + currentVersion;

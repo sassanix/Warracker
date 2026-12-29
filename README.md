@@ -100,7 +100,7 @@ More screenshots, including the table view, the card menu, and dark mode, are in
 
 ## 🗺️Roadmap
 
-The current release is **1.1.0**. Planned work and the feature requests under consideration live on the [Roadmap](https://github.com/sassanix/Warracker/wiki/Roadmap) page in the wiki. Shipped work is in the [changelog](CHANGELOG.md) and the [releases](https://github.com/sassanix/Warracker/releases).
+The current release is **1.1.1**. Planned work and the feature requests under consideration live on the [Roadmap](https://github.com/sassanix/Warracker/wiki/Roadmap) page in the wiki. Shipped work is in the [changelog](CHANGELOG.md) and the [releases](https://github.com/sassanix/Warracker/releases).
 
 ## 🚀Setup
 
@@ -289,6 +289,7 @@ This project is licensed under the GNU Affero General Public License v3.0 - see 
 *   [humidnhefty](https://github.com/humidnhefty) (Malik Abdullah, Lupine Security) — for the responsible disclosure of an authorization bypass on the `/api/files/` document-serving route.
 *   [abyilmaz-BatuhanYILMAZ](https://github.com/abyilmaz-BatuhanYILMAZ) (Batuhan Yilmaz), for the responsible disclosure of an SSRF DNS rebinding issue in product photo URL fetching.
 *   [gzhk9190](https://github.com/gzhk9190), for the responsible disclosure of seven security issues fixed in 1.1.0, covering Paperless document ownership, global-view write and claim access, OIDC email verification, JWT session revocation, rate limiting, and global-view settings handling.
+*   Antoine Gaubil (Konvu), for the responsible disclosure of an invoice OCR and PDF photo oversized-image memory exhaustion issue fixed in 1.1.1 (`GHSA-cch8-fx37-qrr3`).
 
 
 ## ⭐Star History
